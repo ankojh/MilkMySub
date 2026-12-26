@@ -614,3 +614,125 @@ fn setup_is_kept_without_touching_scheduling_and_a_reset_clears_it() {
     db.reset().unwrap();
     assert_eq!(db.setup().unwrap(), Setup::default());
 }
+
+fn window(seen: UtcInstant, reset: UtcInstant) -> Snapshot {
+    let mut snapshot = fixture();
+    let Field::Known(pools) = &mut snapshot.pools else {
+        unreachable!()
+    };
+    let Field::Known(meters) = &mut pools[0].meters else {
+        unreachable!()
+    };
+    meters[0].observed_at = Field::Known(seen);
+    meters[0].reset_at = Field::Known(reset);
+    snapshot
+}
+
+fn accepted(db: &mut Store, slot: Slot) -> AttemptId {
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    for (state, reason) in [
+        (State::Dispatching, Reason::Approved),
+        (State::Accepted, Reason::ProviderAccepted),
+    ] {
+        db.transition(id, state, at(7), reason).unwrap();
+    }
+    id
+}
+
+#[test]
+fn an_upgrade_keeps_attempts_and_a_later_reading_confirms_only_their_own_period() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let id = accepted(&mut db, slot);
+    let before = db.history(id).unwrap();
+    db.0.execute_batch("DROP TABLE confirmations; PRAGMA user_version=5")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    assert_eq!(db.history(id).unwrap(), before);
+    // Without samples the confirmation still arrives.
+    db.set_preferences(&Preferences {
+        scheduling: true,
+        retention_days: 0,
+    })
+    .unwrap();
+    // Read before the request ended, and periods that began before or after it.
+    for (seen, reset) in [(6, 11), (8, 11), (9, 13)] {
+        db.record(&window(at(seen), at(reset))).unwrap();
+        assert_eq!(db.confirmed_reset(id).unwrap(), None);
+    }
+    for reset in ["2026-01-01T12:00:20Z", "2026-01-01T12:00:40Z"] {
+        let reset = reset.to_owned().try_into().unwrap();
+        db.record(&window(at(8), reset)).unwrap();
+    }
+    let first = "2026-01-01T12:00:20Z".to_owned().try_into().unwrap();
+    assert_eq!(db.confirmed_reset(id).unwrap(), Some(first));
+    // Acceptance stays as it was.
+    assert_eq!(db.history(id).unwrap(), before);
+    db.reset().unwrap();
+    let left = "SELECT count(*) FROM confirmations";
+    let left: i64 = db.0.query_row(left, [], |row| row.get(0)).unwrap();
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn only_an_accepted_request_can_be_confirmed() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    db.transition(id, State::Dispatching, at(7), Reason::Approved)
+        .unwrap();
+    db.transition(id, State::Uncertain, at(7), Reason::UnknownDelivery)
+        .unwrap();
+    db.confirm(id, at(12)).unwrap();
+    db.record(&window(at(8), at(12))).unwrap();
+    assert_eq!(db.confirmed_reset(id).unwrap(), None);
+
+    let tomorrow = Slot {
+        start: at(13),
+        until: at(18),
+        work_date: date!(2026 - 01 - 02),
+        ..slot
+    };
+    let id = accepted(&mut db, tomorrow);
+    db.confirm(id, at(12)).unwrap();
+    db.confirm(id, at(13)).unwrap();
+    assert_eq!(db.confirmed_reset(id).unwrap(), Some(at(12)));
+}
+
+#[test]
+fn a_restart_closes_open_attempts_once_and_never_frees_a_dispatched_one() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let other = Slot {
+        pool: fixture().confirmed_pool(1).unwrap(),
+        ..slot
+    };
+    let claimed = db.claim(other, at(7)).unwrap().unwrap();
+    let sending = db.claim(slot, at(7)).unwrap().unwrap();
+    db.transition(sending, State::Dispatching, at(7), Reason::Approved)
+        .unwrap();
+    drop(db);
+
+    let mut db = Store::open(dir.path()).unwrap();
+    let closed = [
+        (claimed, other.pool, State::Skipped),
+        (sending, slot.pool, State::Uncertain),
+    ];
+    assert_eq!(db.reconcile(at(8)).unwrap(), closed);
+    assert_eq!(db.reconcile(at(9)).unwrap(), []);
+    for (id, _, state) in closed {
+        let last = db.history(id).unwrap().pop().unwrap();
+        assert_eq!((last.state, last.reason), (state, Reason::Interrupted));
+    }
+    let later = |slot| Slot {
+        start: at(13),
+        until: at(18),
+        ..slot
+    };
+    assert!(db.claim(slot, at(8)).unwrap().is_none());
+    assert!(db.claim(later(slot), at(8)).unwrap().is_none());
+    // The claim was never sent, so only its own slot is used up.
+    assert!(db.claim(other, at(8)).unwrap().is_none());
+    assert!(db.claim(later(other), at(8)).unwrap().is_some());
+}

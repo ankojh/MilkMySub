@@ -69,6 +69,8 @@ struct Source {
     passive: bool,
     /// The newest attempt that still runs.
     running: Option<u64>,
+    /// A start waits for the reading that runs, so it never queues.
+    urgent: bool,
     /// Results of attempts below this are too old to use.
     floor: u64,
     /// The attempt that gave the data below.
@@ -176,6 +178,7 @@ impl Refresher {
             on: false,
             passive: true,
             running: None,
+            urgent: false,
             floor: 0,
             adopted: 0,
             raw: None,
@@ -291,7 +294,7 @@ impl Refresher {
         if now < source.hold {
             return None;
         }
-        source.running = Some(next);
+        (source.running, source.urgent) = (Some(next), false);
         let (adapter, raw) = (source.adapter.clone(), source.raw.clone());
         state.attempt();
         drop(state);
@@ -299,7 +302,9 @@ impl Refresher {
         let work = move || {
             let read = || this.read(provider, next, &*adapter, raw);
             // A broken adapter must not leave its source busy for good.
-            let result = this.call(read).unwrap_or(Err(AdapterError::Cancelled));
+            let result = this
+                .call(provider, read)
+                .unwrap_or(Err(AdapterError::Cancelled));
             this.settle(provider, next, result);
         };
         if thread::Builder::new().spawn(work).is_err() {
@@ -338,10 +343,13 @@ impl Refresher {
         Ok(answer.unwrap_or_else(|panic| resume_unwind(panic)))
     }
 
-    /// Runs one reading when fewer than [`AT_ONCE`] others run.
-    fn call<T>(&self, work: impl FnOnce() -> T) -> thread::Result<T> {
+    /// Runs one reading when fewer than [`AT_ONCE`] others run, or at once when
+    /// a start waits for it.
+    fn call<T>(&self, provider: ProviderId, work: impl FnOnce() -> T) -> thread::Result<T> {
         let state = locked(&self.state);
-        let full = |state: &mut State| state.calls >= AT_ONCE;
+        let full = |state: &mut State| {
+            state.calls >= AT_ONCE && !state.source(provider).is_some_and(|s| s.urgent)
+        };
         let waited = self.changed.wait_while(state, full);
         waited.unwrap_or_else(|e| e.into_inner()).calls += 1;
         let result = catch_unwind(AssertUnwindSafe(work));
@@ -565,6 +573,11 @@ impl Refresher {
             return Err(NotReady::Off);
         }
         let pending = self.begin(state, provider).ok_or(NotReady::TooEarly)?;
+        // It may wait for its turn, also when it was running before.
+        if let Some(source) = locked(&self.state).source(provider) {
+            source.urgent = source.running == Some(pending.number);
+        }
+        self.changed.notify_all();
         let mut state = self.idle(provider);
         let source = state.source(provider).filter(|source| source.on);
         let source = source.ok_or(NotReady::Off)?;

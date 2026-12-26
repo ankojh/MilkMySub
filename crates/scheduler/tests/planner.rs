@@ -633,3 +633,24 @@ fn two_weeks_have_one_request_per_workday() {
     assert_eq!(requests[4], "2026-03-06T12:00:00Z");
     assert_eq!(requests[5], "2026-03-09T11:00:00Z");
 }
+
+/// Whether a start that is late still helps.
+#[test]
+fn a_start_now_is_compared_at_the_current_time() {
+    let day = |now| {
+        let mut day = case(9 * HOUR, 17 * HOUR).active(Some(120)).now(now);
+        day.start = Start::Now;
+        day.plan(DAY)
+    };
+    let plan = day("2026-03-02T06:07:00Z").unwrap();
+    assert_eq!(
+        plan.suggestion.unwrap().at,
+        utc("2026-03-02T06:07:00Z"),
+        "exactly now, not rounded"
+    );
+    let days = plan.comparison.unwrap();
+    assert!(days.planned.wait < days.baseline.wait);
+    // The first ordinary request is as good.
+    let days = day("2026-03-02T09:00:00Z").unwrap().comparison.unwrap();
+    assert_eq!(days.planned.wait, days.baseline.wait);
+}

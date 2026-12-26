@@ -17,6 +17,10 @@ pub struct Status {
 }
 
 impl Status {
+    pub fn paused(self) -> bool {
+        self.paused
+    }
+
     fn label(self) -> &'static str {
         if !self.saved {
             "Paused this session only · Check storage"
@@ -140,6 +144,7 @@ pub fn desktop_action<R: Runtime>(app: AppHandle<R>, action: Action) -> Status {
         open(&app);
     }
     let _ = app.emit("desktop-status", status);
+    schedule::wake(&app);
     status
 }
 

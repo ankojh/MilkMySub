@@ -45,6 +45,8 @@ pub enum Start {
     /// The last time the local clock shows this minute before work, or as it
     /// starts. That can be on the previous day.
     Manual { minute: u16 },
+    /// At [`Input::now`], to see whether a late start still helps.
+    Now,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -293,10 +295,14 @@ pub fn plan(input: &Input<'_>, work_date: Date) -> Result<Plan, Reason> {
             }
             (best.0, Some((baseline, best.1)))
         }
-        (Start::Manual { minute }, active) => {
-            let at = day::request(input.schedule, &zone, work_date, minute)?;
-            adjustments.extend(at.adjustment(LocalTime::Request, minute)?);
-            let at = at.unix;
+        (Start::Manual { .. } | Start::Now, active) => {
+            let at = if let Start::Manual { minute } = input.start {
+                let at = day::request(input.schedule, &zone, work_date, minute)?;
+                adjustments.extend(at.adjustment(LocalTime::Request, minute)?);
+                at.unix
+            } else {
+                now
+            };
             if shift.start - at >= length {
                 return Err(Reason::LeadTooLong);
             }

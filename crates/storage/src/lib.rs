@@ -65,6 +65,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("003.sql"),
     include_str!("004.sql"),
     include_str!("005.sql"),
+    include_str!("006.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -163,6 +164,7 @@ fn record(tx: &Connection, snapshot: &Snapshot) -> Result<()> {
                     "INSERT INTO sightings VALUES(?,?) ON CONFLICT DO NOTHING",
                     params![id, pool_key],
                 )?;
+                ledger::confirm_reading(tx, &pool_key, &pool.meters)?;
                 if keep && let Field::Known(meters) = &pool.meters {
                     for meter in meters {
                         let Field::Known(at) = meter.observed_at else {

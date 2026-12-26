@@ -2,13 +2,14 @@
 use super::*;
 use mms_domain::{AccountId, AccountRef, AllowanceId, InstallationId, WorkspaceId};
 
-const POOL: &str = "json_quote(p.account),json_quote(p.workspace),json_quote(p.allowance)";
+pub(super) const POOL: &str =
+    "json_quote(p.account),json_quote(p.workspace),json_quote(p.allowance)";
 
 /// Reads the columns of [`POOL`], which start at `first`.
-fn pool(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<[String; 3]> {
+pub(super) fn pool(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<[String; 3]> {
     Ok([row.get(first)?, row.get(first + 1)?, row.get(first + 2)?])
 }
-fn decode_pool([account, workspace, allowance]: [String; 3]) -> Result<PoolId> {
+pub(super) fn decode_pool([account, workspace, allowance]: [String; 3]) -> Result<PoolId> {
     Ok(PoolId {
         account: AccountRef {
             billing_account: decode::<AccountId>(account)?,

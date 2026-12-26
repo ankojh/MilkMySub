@@ -1,0 +1,390 @@
+//! One start, from the first check to its saved result.
+use crate::{Change, Claim, Dispatcher, Job, Phase, locked};
+use mms_domain::{
+    Field, Meter, PoolId, ProviderId, Snapshot, StartEvidence, UtcInstant,
+    adapter::{Adapter, AdapterError, Outcome, Receipt, Request},
+};
+use mms_refresh::{NotReady, Problem};
+use mms_scheduler::{
+    Input as Day, Start,
+    decide::{self, Allowed, Blocked, Decision, Input, MAX_AGE, Pause, decide},
+    plan,
+};
+use mms_storage::{AttemptId, Error, Reason, State};
+use std::{
+    num::NonZeroU32,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::Mutex,
+    time::Duration,
+};
+
+/// The first pause between two tries. Each one is twice as long as the last.
+const PAUSE: Duration = Duration::from_secs(5);
+const LONGEST_PAUSE: Duration = Duration::from_secs(60);
+/// How long the provider's CLI may take to answer.
+const TIMEOUT_MS: NonZeroU32 = NonZeroU32::new(2 * 60 * 1000).unwrap();
+const MAX_OUTPUT: NonZeroU32 = NonZeroU32::new(1024 * 1024).unwrap();
+/// While a CLI runs it asks many times a second whether to stop. The store and
+/// the plans are read only this often.
+const LOOK: Duration = Duration::from_millis(250);
+
+pub(crate) fn meters(snapshot: &Snapshot, pool: PoolId) -> Option<&Field<Vec<Meter>>> {
+    let Field::Known(pools) = &snapshot.pools else {
+        return None;
+    };
+    let index = (0..pools.len()).find(|index| snapshot.confirmed_pool(*index) == Some(pool))?;
+    Some(&pools[index].meters)
+}
+
+impl Dispatcher {
+    /// Says how the entry goes on. No lock is held while a provider works.
+    pub(crate) fn run(&self, job: &Job, claim: Option<Claim>) -> Phase {
+        let pool = job.setup.pool;
+        let Some(adapter) = self.adapter(job.setup.provider) else {
+            return Phase::Over;
+        };
+        let claim = match claim {
+            Some(claim) => claim,
+            // The clock was set back before the first check.
+            None if !job.passed(self.now()) => return Phase::Waiting,
+            None => match self.claim(job, adapter) {
+                Some(claim) => claim,
+                None => return Phase::Over,
+            },
+        };
+        let id = claim.id;
+        let over = |reason| {
+            self.close(pool, id, reason);
+            Phase::Over
+        };
+        let withdrawn = || {
+            self.publish(pool, Some(id), Change::Withdrawn);
+            over(Reason::Ineligible)
+        };
+
+        if !self.in_force(job) {
+            return over(self.gone(job, id));
+        }
+        let provider = job.setup.provider;
+        let read = self.host.refresher.preflight(provider, pool, MAX_AGE);
+        let reading = match read {
+            Ok(snapshot) => Ok(snapshot),
+            Err(NotReady::Off) => return withdrawn(),
+            Err(NotReady::Failed(Problem::Provider(error))) => Err(error),
+            Err(NotReady::Failed(Problem::NotSaved)) => Err(AdapterError::Offline),
+            Err(NotReady::TooEarly) => Err(AdapterError::Throttled { retry_after: None }),
+            // The decision names what is wrong with it.
+            Err(NotReady::OtherPool | NotReady::NoRecentLimits) => {
+                self.known(provider).ok_or(AdapterError::AccountChanged)
+            }
+        };
+        let reading = reading.as_ref().map_err(|error| *error);
+        match (self.decide(job, Some(id), reading, adapter), reading) {
+            (Decision::Allow(_), Ok(snapshot)) => {
+                if !self.in_force(job) {
+                    return over(self.gone(job, id));
+                }
+                if !helps(job, snapshot, self.now()) {
+                    self.publish(pool, Some(id), Change::NoBenefit);
+                    return over(Reason::Expired);
+                }
+                self.send(job, id, snapshot, adapter);
+                Phase::Over
+            }
+            (Decision::Recheck { at, until, .. }, _) => {
+                let now = self.now();
+                let pause = PAUSE * 2u32.pow(claim.tries.min(8));
+                let ahead = Duration::try_from(at.value() - now.value()).unwrap_or_default();
+                let wait = pause.min(LONGEST_PAUSE).max(ahead);
+                let at = now.after(wait);
+                if at.value() >= until.value() {
+                    return over(Reason::Expired);
+                }
+                self.publish(pool, Some(id), Change::Retry { at });
+                Phase::Again(Claim {
+                    id,
+                    tries: claim.tries + 1,
+                    at: self.host.clock.elapsed() + wait,
+                })
+            }
+            (Decision::Skip(blocked), _) => {
+                let reason = why(&blocked);
+                self.publish(pool, Some(id), Change::Blocked(blocked));
+                over(reason)
+            }
+            // `decide` allows nothing without a reading.
+            (Decision::Allow(_), Err(_)) => over(Reason::Ineligible),
+        }
+    }
+
+    /// Checks everything that needs no new reading, and only then reserves the
+    /// slot. Without permission it ends here, and no provider is called.
+    fn claim(&self, job: &Job, adapter: &dyn Adapter) -> Option<Claim> {
+        let pool = job.setup.pool;
+        if !self.host.refresher.is_on(job.setup.provider) {
+            self.publish(pool, None, Change::Withdrawn);
+            return None;
+        }
+        // The last reading is too old to end a start, so it does not count.
+        let unread = Err(AdapterError::Offline);
+        if let Decision::Skip(blocked) = self.decide(job, None, unread, adapter) {
+            // It still tells what else is missing.
+            let known = self.known(job.setup.provider);
+            let all = known.map(|known| self.decide(job, None, Ok(&known), adapter));
+            let blocked = match all {
+                Some(Decision::Skip(mut all)) => {
+                    // It would have been read again.
+                    all.reasons.retain(|r| *r != decide::Reason::StaleReading);
+                    all
+                }
+                _ => blocked,
+            };
+            self.publish(pool, None, Change::Blocked(blocked));
+            return None;
+        }
+        let now = self.now();
+        match self.store(|store| store.claim(job.slot(), now)) {
+            Ok(Some(id)) => {
+                let (state, reason) = (State::Claimed, Reason::Reserved);
+                self.publish(pool, Some(id), Change::Saved { state, reason });
+                Some(Claim {
+                    id,
+                    tries: 0,
+                    at: Duration::ZERO,
+                })
+            }
+            Ok(None) => {
+                let blocked = Blocked {
+                    permission: None,
+                    reasons: vec![decide::Reason::AlreadyTried],
+                };
+                self.publish(pool, None, Change::Blocked(blocked));
+                None
+            }
+            Err(_) => {
+                self.publish(pool, None, Change::StorageError);
+                None
+            }
+        }
+    }
+
+    /// The only place that sends. Whatever happens, never twice.
+    fn send(&self, job: &Job, id: AttemptId, snapshot: &Snapshot, adapter: &dyn Adapter) {
+        let pool = job.setup.pool;
+        let at = self.now();
+        let message = self.store(|store| {
+            let same = store.schedule(pool)?.as_ref() == Some(&job.setup.schedule);
+            let message = store.message(pool)?.filter(|text| !text.trim().is_empty());
+            let (true, Some(message)) = (same, message) else {
+                return Err(Error::Blocked);
+            };
+            // Refuses when paused, or when the schedule has a newer revision.
+            // The message changes only with the revision.
+            store.transition(id, State::Dispatching, at, Reason::Approved)?;
+            Ok(message)
+        });
+        let message = match message {
+            Ok(message) => message,
+            Err(error) => {
+                let change = match error {
+                    Error::Blocked => Change::Withdrawn,
+                    _ => Change::StorageError,
+                };
+                self.publish(pool, Some(id), change);
+                self.close(pool, id, Reason::NotSent);
+                return;
+            }
+        };
+        let (state, reason) = (State::Dispatching, Reason::Approved);
+        self.publish(pool, Some(id), Change::Saved { state, reason });
+
+        // Again, because saving took time and the clock may have been set.
+        let result = match self.decide(job, Some(id), Ok(snapshot), adapter) {
+            Decision::Allow(allowed) if self.in_force(job) => {
+                self.execute(job, snapshot, &message, allowed, adapter)
+            }
+            _ => Err(AdapterError::Cancelled),
+        };
+        let (state, reason) = match result {
+            Ok(Receipt::Accepted { .. }) => (State::Accepted, Reason::ProviderAccepted),
+            Ok(Receipt::Rejected) => (State::Failed, Reason::ProviderRejected),
+            Ok(Receipt::Uncertain) => (State::Uncertain, Reason::UnknownDelivery),
+            // The adapter guarantees that nothing went out.
+            Err(_) => (State::Failed, Reason::NotSent),
+        };
+        let saved = self.save(pool, id, state, reason);
+        if let (true, Ok(Receipt::Accepted { reset_at: Some(at) })) = (saved, result) {
+            // A later reading can still confirm it.
+            let _ = self.store(|store| store.confirm(id, at));
+        }
+        if result.is_ok() && !self.stopped() {
+            // An ordinary reading, to see the new period.
+            drop(self.host.refresher.refresh(job.setup.provider));
+        }
+    }
+
+    fn execute(
+        &self,
+        job: &Job,
+        snapshot: &Snapshot,
+        message: &str,
+        allowed: Allowed,
+        adapter: &dyn Adapter,
+    ) -> Outcome<Receipt> {
+        let looked = Mutex::new(self.host.clock.elapsed());
+        let cancelled = || {
+            if self.halted(job) {
+                return true;
+            }
+            let now = self.host.clock.elapsed();
+            let mut looked = locked(&looked);
+            if now.saturating_sub(*looked) < LOOK {
+                return false;
+            }
+            *looked = now;
+            drop(looked);
+            !self.in_force(job) || self.saved(job) == Some(false)
+        };
+        let request = Request {
+            installation: snapshot.installation.id,
+            pool: job.setup.pool,
+            message,
+            until: allowed.until(),
+            timeout_ms: TIMEOUT_MS,
+            max_output_bytes: MAX_OUTPUT,
+            cancelled: &cancelled,
+        };
+        // A panic says nothing about what went out before it.
+        catch_unwind(AssertUnwindSafe(|| adapter.execute(request)))
+            .unwrap_or(Ok(Receipt::Uncertain))
+    }
+
+    fn adapter(&self, provider: ProviderId) -> Option<&dyn Adapter> {
+        let found = self.host.adapters.iter().find(|(p, _)| *p == provider);
+        found.map(|(_, adapter)| &**adapter)
+    }
+
+    fn known(&self, provider: ProviderId) -> Option<Snapshot> {
+        let known = self.host.refresher.subscriptions().subscriptions;
+        known.into_iter().find(|s| s.provider == provider)?.snapshot
+    }
+
+    /// Whether the app stops, is paused, or the provider was disconnected.
+    fn halted(&self, job: &Job) -> bool {
+        self.stopped()
+            || (self.host.paused)() != Some(false)
+            || !self.host.refresher.is_on(job.setup.provider)
+    }
+
+    /// Whether the plan is still the user's, apart from what the store says.
+    fn in_force(&self, job: &Job) -> bool {
+        !self.halted(job)
+            && (self.host.zone)().as_ref() == Some(&job.zone)
+            && (self.host.plans)(self.now(), &job.zone).contains(&job.setup)
+    }
+
+    /// Whether the store still has this schedule switched on.
+    fn saved(&self, job: &Job) -> Option<bool> {
+        let saved = self.store(|store| {
+            Ok(store.preferences()?.scheduling
+                && store.schedule(job.setup.pool)?.as_ref() == Some(&job.setup.schedule))
+        });
+        saved.ok()
+    }
+
+    /// Reports why a plan is not in force any more.
+    fn gone(&self, job: &Job, id: AttemptId) -> Reason {
+        self.publish(job.setup.pool, Some(id), Change::Withdrawn);
+        if (self.host.paused)() == Some(false) {
+            Reason::Ineligible
+        } else {
+            Reason::Paused
+        }
+    }
+
+    fn decide(
+        &self,
+        job: &Job,
+        own: Option<AttemptId>,
+        reading: Outcome<&Snapshot>,
+        adapter: &dyn Adapter,
+    ) -> Decision {
+        let provider = job.setup.provider;
+        let evidence = match reading {
+            Ok(snapshot) => {
+                let version = match &snapshot.installation.cli_version {
+                    Field::Known(version) => Some(version.as_str()),
+                    Field::Missing(_) => None,
+                };
+                (self.host.evidence)(provider, version)
+            }
+            // Nothing is allowed without a reading, so its version can wait.
+            Err(_) => StartEvidence::Verified,
+        };
+        let evidence = match evidence {
+            StartEvidence::Verified if !adapter.capabilities().execute => StartEvidence::Incomplete,
+            other => other,
+        };
+        let stored = self.store(|store| {
+            let schedule = store.schedule(job.setup.pool)?;
+            let message = store.message(job.setup.pool)?;
+            let message = message.is_some_and(|text| !text.trim().is_empty());
+            Ok((
+                !store.preferences()?.scheduling,
+                store.taken(job.slot(), own)?,
+                schedule.filter(|_| message),
+            ))
+        });
+        let (paused, taken, schedule) = match stored {
+            Ok((paused, taken, schedule)) => (Some(paused), Some(taken), schedule),
+            Err(_) => (None, None, None),
+        };
+        decide(&Input {
+            now: self.now(),
+            planned: job.planned(),
+            permission: (self.host.permission)(provider),
+            evidence,
+            consent: schedule.map(|schedule| schedule.revision),
+            pause: Pause::combined((self.host.paused)(), paused),
+            taken,
+            reading,
+            max_age: MAX_AGE,
+            reserve: job.setup.reserve,
+        })
+    }
+}
+
+/// How the ledger names a start that was blocked after its claim.
+fn why(blocked: &Blocked) -> Reason {
+    if blocked.reasons.contains(&decide::Reason::Paused) {
+        Reason::Paused
+    } else if blocked.reasons.contains(&decide::Reason::DeadlineMissed) {
+        Reason::Expired
+    } else {
+        Reason::Ineligible
+    }
+}
+
+/// Whether a request at this moment still reduces the waiting. Without the
+/// user's estimate, its period at least has to end during work.
+fn helps(job: &Job, snapshot: &Snapshot, now: UtcInstant) -> bool {
+    let Some(meters) = meters(snapshot, job.setup.pool) else {
+        return false;
+    };
+    let day = Day {
+        schedule: &job.setup.schedule,
+        breaks: &job.setup.breaks,
+        start: Start::Now,
+        active_minutes: job.setup.active_minutes,
+        meters,
+        now,
+    };
+    let Ok(plan) = plan(&day, job.work_date) else {
+        return false;
+    };
+    match (plan.comparison, plan.suggestion) {
+        (Some(days), _) => days.planned.wait < days.baseline.wait,
+        (None, Some(start)) => start.first_reset.at().value() < plan.work_end.value(),
+        (None, None) => false,
+    }
+}

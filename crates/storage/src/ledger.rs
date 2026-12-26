@@ -1,4 +1,6 @@
 use super::*;
+use crate::links::{POOL, decode_pool, pool};
+use mms_domain::{Freshness, Period, Rule, Window};
 use serde::Deserialize;
 use time::Date;
 
@@ -45,7 +47,7 @@ pub struct Slot {
     pub work_date: Date,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct AttemptId(i64);
 
 #[derive(Debug, PartialEq)]
@@ -103,7 +105,114 @@ fn conflicts(
     )?)
 }
 
+/// How far a provider's clock and rounding may differ from ours.
+const TOLERANCE: time::Duration = time::Duration::minutes(1);
+
+/// Records the reset of the period that an accepted request started, once a
+/// later reading shows it. Only a period that began while the request ran can
+/// be that one. This says nothing about an uncertain request and sends nothing.
+pub(super) fn confirm_reading(
+    db: &Connection,
+    pool: &str,
+    meters: &Field<Vec<Meter>>,
+) -> Result<()> {
+    let Field::Known(meters) = meters else {
+        return Ok(());
+    };
+    let mut short = meters
+        .iter()
+        .filter(|meter| meter.period == Field::Known(Period::Short));
+    let (Some(meter), None) = (short.next(), short.next()) else {
+        return Ok(());
+    };
+    let (Field::Known(seen), Field::Known(reset), Field::Known(length)) =
+        (&meter.observed_at, &meter.reset_at, &meter.duration_seconds)
+    else {
+        return Ok(());
+    };
+    let running = matches!(meter.window(), Window::Active | Window::Exhausted);
+    if meter.freshness != Freshness::Fresh
+        || meter.rule != Field::Known(Rule::FirstUse)
+        || !running
+        || reset.value() <= seen.value()
+    {
+        return Ok(());
+    }
+    let began = reset
+        .value()
+        .saturating_sub(time::Duration::seconds(length.get().into()));
+    db.execute(
+        "INSERT INTO confirmations(attempt,reset_at)
+         SELECT a.id,?1 FROM attempts a
+         JOIN transitions sent ON sent.attempt=a.id AND sent.state='dispatching'
+         JOIN transitions done ON done.attempt=a.id AND done.state='accepted'
+         WHERE a.pool=?2 AND done.at<=?3 AND sent.at<=?4 AND done.at>=?5
+         ON CONFLICT DO NOTHING",
+        params![
+            timestamp(reset.value()),
+            pool,
+            timestamp(seen.value()),
+            timestamp(began.saturating_add(TOLERANCE)),
+            timestamp(began.saturating_sub(TOLERANCE)),
+        ],
+    )?;
+    Ok(())
+}
+
 impl Store {
+    /// Closes what a crash or exit left open: a claim was never sent, and
+    /// nobody knows about an interrupted dispatch, which keeps counting as
+    /// sent. Only for the one running app, before it starts any work. A
+    /// second copy would close live claims of the first.
+    pub fn reconcile(&mut self, now: UtcInstant) -> Result<Vec<(AttemptId, PoolId, State)>> {
+        let tx = self.write()?;
+        let open = tx
+            .prepare(&format!(
+                "SELECT a.id,t.state='claimed',{POOL} FROM attempts a
+                 JOIN pools p ON p.id=a.pool JOIN transitions t ON t.id=
+                    (SELECT id FROM transitions WHERE attempt=a.id ORDER BY id DESC LIMIT 1)
+                 WHERE t.state IN ('claimed','dispatching') ORDER BY a.id"
+            ))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, pool(row, 2)?)))?
+            .collect::<rusqlite::Result<Vec<(i64, bool, _)>>>()?;
+        let mut closed = vec![];
+        for (id, claimed, pool) in open {
+            let state = if claimed {
+                State::Skipped
+            } else {
+                State::Uncertain
+            };
+            append(&tx, AttemptId(id), state, now, Reason::Interrupted)?;
+            closed.push((AttemptId(id), decode_pool(pool)?, state));
+        }
+        tx.commit()?;
+        Ok(closed)
+    }
+
+    /// The reset that the provider named in its answer to an accepted request.
+    pub fn confirm(&mut self, id: AttemptId, reset: UtcInstant) -> Result<()> {
+        let tx = self.write()?;
+        tx.execute(
+            "INSERT INTO confirmations(attempt,reset_at)
+             SELECT attempt,?2 FROM transitions WHERE attempt=?1 AND state='accepted'
+             ON CONFLICT DO NOTHING",
+            params![id.0, timestamp(reset.value())],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The confirmed reset of an accepted request, if the provider showed one.
+    pub fn confirmed_reset(&self, id: AttemptId) -> Result<Option<UtcInstant>> {
+        check_version(&self.0)?;
+        let found = self.0.query_row(
+            "SELECT json_quote(reset_at) FROM confirmations WHERE attempt=?",
+            [id.0],
+            |row| row.get(0),
+        );
+        found.optional()?.map(decode).transpose()
+    }
+
     /// Only Ok(Some(id)) represents a new, committed reservation. A duplicate
     /// or error must stop the caller before any provider operation.
     pub fn claim(&mut self, slot: Slot, now: UtcInstant) -> Result<Option<AttemptId>> {

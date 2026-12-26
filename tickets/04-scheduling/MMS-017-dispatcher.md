@@ -21,7 +21,7 @@ A sleeping laptop, a second application instance, or a restart cannot cause a bu
 
 ## Acceptance tests
 
-- [ ] Race two loops for one slot and two aliases of the same account. Record at most one generation. A different pool can still run.
-- [ ] Simulate sleep until 5 minutes late, 11 minutes late, and the next day. Recheck the first case. Skip expired slots in the other cases.
-- [ ] Crash before dispatch, after process start, and after a response but before persistence. Verify that uncertain sends never repeat.
-- [ ] Change time zone, edit the schedule, press Pause, disconnect the account, or start a manual session during preflight. Verify that a stale plan cannot send.
+- [x] Race two loops for one slot and two aliases of the same account. Record at most one generation. A different pool can still run.
+- [x] Simulate sleep until 5 minutes late, 11 minutes late, and the next day. Recheck the first case. Skip expired slots in the other cases.
+- [x] Crash before dispatch, after process start, and after a response but before persistence. Verify that uncertain sends never repeat.
+- [x] Change time zone, edit the schedule, press Pause, disconnect the account, or start a manual session during preflight. Verify that a stale plan cannot send.

@@ -8,6 +8,7 @@ default-run = "milkmysub"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mms-dispatch = { path = "../crates/dispatch" }
 mms-domain = { path = "../crates/domain" }
 mms-providers = { path = "../crates/providers" }
 mms-refresh = { path = "../crates/refresh" }
@@ -18,6 +19,7 @@ uuid = { version = "1", features = ["serde"] }
 tauri-plugin-dialog = "2.9"
 rfd = { version = "0.18", default-features = false }
 dirs = "6"
+iana-time-zone = "0.1"
 open = "5.4"
 
 [dev-dependencies]

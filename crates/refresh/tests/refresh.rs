@@ -680,6 +680,33 @@ fn an_older_result_never_replaces_a_newer_one() {
 }
 
 #[test]
+fn a_start_does_not_queue_behind_slow_readings() {
+    let b = bench();
+    b.on(OpenCode);
+    let pool = b.shown(OpenCode).confirmed_pool(0).unwrap();
+    let mut slow = Vec::new();
+    for (provider, gated) in [(Codex, &b.codex), (ClaudeCode, &b.claude)] {
+        gated.close();
+        slow.push(b.refresher.switch(provider, true).unwrap());
+        gated.hangs();
+    }
+    // Already in the queue, or asked for by the start itself.
+    let queued = b.refresher.refresh(OpenCode).unwrap();
+    for _ in 0..2 {
+        let calls = b.open_code.calls();
+        let read = b
+            .refresher
+            .preflight(OpenCode, pool, Duration::from_secs(MINUTE));
+        assert!(read.is_ok());
+        assert_eq!(b.open_code.calls(), calls + 1);
+    }
+    queued.wait();
+    b.codex.open();
+    b.claude.open();
+    slow.into_iter().for_each(Pending::wait);
+}
+
+#[test]
 fn preflight_reads_again_and_wants_recent_limits() {
     let b = bench();
     let pool = snapshot("multi_pool").confirmed_pool(0).unwrap();

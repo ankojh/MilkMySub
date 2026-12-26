@@ -3,6 +3,7 @@
 mod controls;
 mod instance;
 mod login;
+mod schedule;
 mod setup;
 
 use mms_domain::{
@@ -188,29 +189,43 @@ fn manage_providers<R: Runtime>(
     app.manage(catalog.clone());
     let clock = Arc::new(SystemClock);
     let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
-    app.manage(codex.clone());
+    app.manage(codex);
     let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
-    app.manage(claude.clone());
+    app.manage(claude);
     let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));
-    app.manage(open_code.clone());
+    app.manage(open_code);
 
-    let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![
-        (ProviderId::Codex, codex),
-        (ProviderId::ClaudeCode, claude),
-        (ProviderId::OpenCode, open_code),
-    ];
     let ledger = app.state::<Ledger>().inner().clone();
     let window = app.handle().clone();
     let publish = move |changed| {
         // Without a window nobody has to know.
         let _ = window.emit("subscriptions", changed);
+        schedule::wake(&window);
     };
-    let refresher = Refresher::new(adapters, ledger.clone(), clock, publish);
+    let refresher = Refresher::new(adapters(app), ledger.clone(), clock, publish);
     app.manage(refresher.clone());
     let connections = Connections::new(catalog.clone(), refresher, ledger, outside);
     connections.resume();
     app.manage(Arc::new(connections));
     catalog
+}
+
+/// The same ones for reading and for sending.
+fn adapters<R: Runtime>(app: &App<R>) -> Vec<(ProviderId, Arc<dyn Adapter>)> {
+    vec![
+        (
+            ProviderId::Codex,
+            app.state::<Arc<Codex>>().inner().clone() as Arc<dyn Adapter>,
+        ),
+        (
+            ProviderId::ClaudeCode,
+            app.state::<Arc<Claude>>().inner().clone(),
+        ),
+        (
+            ProviderId::OpenCode,
+            app.state::<Arc<OpenCode>>().inner().clone(),
+        ),
+    ]
 }
 
 fn outside(app: AppHandle) -> Outside {
@@ -336,6 +351,7 @@ fn main() {
             let outside = outside(app.handle().clone());
             manage_providers(app, Search::system(), status_line, outside);
             controls::install(app);
+            schedule::start(app, schedule::zone, schedule::plans);
             keep_fresh(app.handle().clone(), instance);
             Ok(())
         })
@@ -348,6 +364,9 @@ fn main() {
             }
             if let RunEvent::Exit = event {
                 let _ = app.state::<Stop>().0.send(());
+                // First, so that nothing starts any more. The next line then
+                // ends every CLI that still runs.
+                schedule::stop(app);
                 app.state::<Arc<Catalog>>().shut_down();
             }
         });
@@ -681,6 +700,95 @@ mod tests {
         assert_eq!(samples, 2);
         let saved = String::from_utf8_lossy(&fs::read(file).unwrap()).into_owned();
         assert!(!saved.contains("private") && !saved.contains("someone@"));
+    }
+
+    /// Everything as shipped, with a start that is due and scheduling on.
+    #[test]
+    fn a_due_start_runs_no_cli_while_sending_is_locked() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let server = cli.with_extension("server");
+        let unused = fs::read_to_string(&server).unwrap();
+        let unused = unused.replace("\"usedPercent\":25", "\"usedPercent\":0");
+        fs::write(&server, unused).unwrap();
+        // The version whose five-hour rule is known, so that a start is planned.
+        fs::write(cli.with_extension("mode"), "codex-cli 0.180.0\n").unwrap();
+        let (app, window, _) = launch_in(home.path(), None);
+        invoke(&window, "codex_account", serde_json::json!({})).unwrap();
+        let ledger = app.state::<Ledger>().inner().clone();
+        let quiet = Box::new(|_| Some(false));
+        app.manage(controls::Controls::new(ledger.clone(), false, quiet));
+        let resume = serde_json::json!({ "action": "resume" });
+        invoke(&window, "desktop_action", resume).unwrap();
+
+        // A zone in which it is past six in the morning now.
+        let now = std::time::SystemTime::now();
+        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 60;
+        let mut behind = (now / 60 % 24) as i64 - 6;
+        if behind > 12 {
+            behind -= 24;
+        }
+        let zone = format!("Etc/GMT{behind:+}");
+        let known = app.state::<Arc<Refresher>>().subscriptions().subscriptions;
+        let snapshot = known[0].snapshot.as_ref().unwrap();
+        let pool = snapshot.confirmed_pool(0).unwrap();
+        let schedule = mms_domain::Schedule {
+            revision: 1,
+            zone: zone.clone(),
+            weekdays: 0b111_1111,
+            start_minute: 10 * 60,
+            end_minute: 18 * 60,
+        };
+        {
+            let mut ledger = ledger.lock().unwrap();
+            let store = ledger.as_mut().unwrap();
+            store
+                .save_schedule(pool, &schedule, Some("synthetic"))
+                .unwrap();
+        }
+        let due = mms_dispatch::Setup {
+            provider: ProviderId::Codex,
+            pool,
+            schedule,
+            breaks: vec![],
+            days_off: vec![],
+            start: mms_scheduler::Start::Manual {
+                minute: (6 * 60 + now % 60) as u16 - 1,
+            },
+            active_minutes: None,
+            reserve: mms_scheduler::decide::Reserve::new(10).unwrap(),
+        };
+
+        let (sink, events) = std::sync::mpsc::channel::<serde_json::Value>();
+        app.listen("scheduler", move |event| {
+            let _ = sink.send(serde_json::from_str(event.payload()).unwrap());
+        });
+        let trace = || {
+            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
+            (read("ran"), read("served"))
+        };
+        let before = trace();
+        schedule::start(
+            &app,
+            move || Some(zone.clone()),
+            move |_, _| vec![due.clone()],
+        );
+        let blocked = loop {
+            let event = events.recv_timeout(Duration::from_secs(10));
+            let mut event = event.expect("no event in time");
+            if let Some(blocked) = event["change"].get_mut("blocked") {
+                break blocked.take();
+            }
+        };
+        assert_eq!(blocked["permission"], "not_cleared");
+        schedule::stop(app.handle());
+        app.state::<Arc<mms_dispatch::Dispatcher>>().settle();
+        assert_eq!(trace(), before);
+        let db = rusqlite::Connection::open(home.path().join("app/storage/usage.sqlite3"));
+        let count = "SELECT count(*) FROM attempts";
+        let attempts: i64 = db.unwrap().query_row(count, [], |row| row.get(0)).unwrap();
+        assert_eq!(attempts, 0);
     }
 
     #[test]
