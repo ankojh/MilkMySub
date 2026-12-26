@@ -21,12 +21,17 @@ pub enum AdapterError {
     PermissionDenied,
     IncompatibleCli,
     Timeout,
-    Throttled { retry_after: Option<Duration> },
+    Throttled {
+        retry_after: Option<Duration>,
+    },
     UnavailableField,
     Unsupported,
     AccountChanged,
     Cancelled,
     Offline,
+    /// Only for a start: the CLI would not use the signed-in subscription, or
+    /// can't show that it would.
+    NotASubscription,
 }
 
 pub type Outcome<T> = Result<T, AdapterError>;
@@ -53,6 +58,8 @@ pub struct Request<'a> {
     pub installation: InstallationId,
     pub pool: PoolId,
     pub message: &'a str,
+    /// From the decision that allowed this start. Never send at or after it.
+    pub until: UtcInstant,
     pub timeout_ms: NonZeroU32,
     pub max_output_bytes: NonZeroU32,
     pub cancelled: &'a (dyn Fn() -> bool + Sync),
@@ -60,7 +67,13 @@ pub struct Request<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Receipt {
-    Accepted,
+    /// The provider answered. That alone does not show that a period started.
+    Accepted {
+        /// The end of the new period, when a reading made afterwards shows
+        /// one. None means not confirmed, and is no reason to send again.
+        reset_at: Option<UtcInstant>,
+    },
+    /// Only when the provider clearly says that it refused the request.
     Rejected,
     Uncertain,
 }

@@ -13,6 +13,7 @@ const problems: Record<Extract<ProblemV1, string>, string> = {
   account_changed: "The account changed during the check. Try again.",
   cancelled: "The check was stopped.",
   offline: "Codex couldn’t reach OpenAI. Check your connection, then try again.",
+  not_a_subscription: "Codex isn’t set up to use your ChatGPT plan.",
 };
 const explain = (problem: ProblemV1) => typeof problem === "string" ? problems[problem]
   : `Codex is busy. Wait ${wait(problem)}, then check again.`;

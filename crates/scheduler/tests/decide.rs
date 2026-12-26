@@ -440,11 +440,12 @@ fn reasons(decision: &Decision) -> Option<&Blocked> {
 
 /// A caller as the later executor will be: it asks the provider only on Allow.
 fn run(decision: &Decision, provider: &FakeProvider, planned: Planned) {
-    if let Decision::Allow(_) = decision {
+    if let Decision::Allow(allowed) = decision {
         let request = Request {
             installation: provider.snapshot.installation.id,
             pool: planned.pool,
             message: "hello",
+            until: allowed.until(),
             timeout_ms: 1000.try_into().unwrap(),
             max_output_bytes: 1000.try_into().unwrap(),
             cancelled: &|| false,
@@ -456,7 +457,7 @@ fn run(decision: &Decision, provider: &FakeProvider, planned: Planned) {
 fn provider() -> FakeProvider {
     let mut provider = FakeProvider::new(from_value(ready()).unwrap());
     provider.capabilities.execute = true;
-    provider.receipt = Ok(Receipt::Accepted);
+    provider.receipt = Ok(Receipt::Accepted { reset_at: None });
     provider
 }
 

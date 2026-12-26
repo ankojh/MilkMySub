@@ -111,7 +111,7 @@ The tests compare 4,000 generated days with a separate minute-by-minute simulati
 
 **Automatic sending is locked for every provider.** [permission.rs](crates/domain/src/permission.rs) holds one reviewed constant per provider, and all three say "not cleared". No setting, environment variable, file or database value changes it. Turning one on is a code change and a release. It is checked in the decision and again directly before a CLI is started to send. One test fails if a provider is cleared, and another checks that the decision never allows anything with these constants.
 
-[`decide`](crates/scheduler/src/decide.rs) is a pure function for preview and execution alike. Nothing calls it yet, and nothing in the app can send. It answers Allow until a time, Recheck from a time, or Skip, with every reason it found. The permission is reported apart from the technical reasons, so it stays visible what else is missing. Each reason has a short text, a next step and a kind: temporary, changeable by the user or a reset, a limitation, or over for this start.
+[`decide`](crates/scheduler/src/decide.rs) is a pure function for preview and execution alike. Nothing calls it yet. The [start for Codex](docs/providers/codex.md#how-a-start-would-work) is built behind the same lock, checks the permission and the evidence again itself, and nothing calls that either. It answers Allow until a time, Recheck from a time, or Skip, with every reason it found. The permission is reported apart from the technical reasons, so it stays visible what else is missing. Each reason has a short text, a next step and a kind: temporary, changeable by the user or a reset, a limitation, or over for this start.
 
 - **Unknown blocks.** Zero percent used, a reset in the past or a plan name do not show that no window runs. Only the provider's own word in a reading less than 60 seconds old does. Otherwise the user can set a reminder and check by hand. The 60 seconds are a starting default and also apply to limits that arrive only while the provider's program is used.
 - **Every limit counts.** That includes limits of the whole account that come with another allowance. A limit that the provider does not mention is unknown. Its check is dropped only if the provider says that it does not exist. A limit for some models, or without a known scope, never stands in for a missing general one.
@@ -134,7 +134,7 @@ The [providers crate](crates/providers/src/lib.rs) finds `codex`, `claude` and `
 
 Windows has no check for folders that anyone can write to. The known folders and confirmation still apply there.
 
-Reading Codex starts `codex app-server`. It never starts a thread, a turn or a sign-in. [How it works](docs/providers/codex.md#how-the-app-reads-it).
+Reading Codex starts `codex app-server`. Reading never starts a thread, a turn or a sign-in. [How it works](docs/providers/codex.md#how-the-app-reads-it).
 
 Reading Claude Code runs `claude auth status --json`. Limits come from `milkmysub-status-line`, a small program next to the app that Claude Code runs with its status line once the user has confirmed a preview. It keeps two limits in `status-line` inside the application data directory and drops the rest of its input. [How it works, and how to remove it](docs/providers/claude-code.md#how-the-app-reads-it).
 

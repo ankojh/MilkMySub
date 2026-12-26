@@ -2,26 +2,34 @@
 //!
 //! Each reading starts its own server, so it uses the current sign-in and
 //! leaves nothing running. Only [`METHODS`] are ever requested.
+//!
+//! A start is one `codex exec`. It is locked, see [`Permission::of`].
 use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
     clock::utc,
-    compatibility::{codex_rule, compatibility},
+    compatibility::{codex_rule, compatibility, start_evidence},
     launch::Executable,
-    process::{Operation, Outcome as Ended, Session},
+    process::{Operation, Outcome as Ended, Output, Session},
+    start::send,
     values::text,
 };
 use mms_domain::{
     AccountId, AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
-    InstallationId, Meter, MeterId, Missing, Percentage, Period, Pool, ProviderId, Reading, Rule,
-    Scope, Snapshot, Source, Usage, UtcInstant, Version, Window, WorkspaceId,
+    InstallationId, Meter, MeterId, Missing, Percentage, Period, Permission, Pool, ProviderId,
+    Reading, Rule, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant, Version, Window,
+    WorkspaceId,
     adapter::{
         Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
     },
 };
 use serde_json::{Map, Value, json};
 use std::{
+    env,
+    ffi::OsString,
+    fs, io,
     num::NonZeroU32,
+    path::Path,
     sync::Arc,
     thread::sleep,
     time::{Duration, Instant},
@@ -30,7 +38,14 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 /// None of these starts a thread, a turn or a login.
-const METHODS: [&str; 3] = ["initialize", "account/read", "account/rateLimits/read"];
+const METHODS: [&str; 5] = [
+    "initialize",
+    "account/read",
+    "account/rateLimits/read",
+    // Only before a start.
+    "config/read",
+    "configRequirements/read",
+];
 /// Waits before each new attempt, after a server that exits or is overloaded.
 const RETRIES: [Duration; 2] = [Duration::from_millis(250), Duration::from_secs(1)];
 /// How often one server may report a change before the reading is given up.
@@ -42,11 +57,78 @@ const BAD_PARAMS: i64 = -32602;
 const DAY: i64 = 24 * 60 * 60;
 /// The group for ordinary Codex use. Other groups cover single models.
 const MAIN: &str = "codex";
+/// How far the clocks of this computer and OpenAI may differ.
+const SKEW: i64 = 5 * 60;
+
+/// One request that keeps nothing and ignores the user's configuration.
+/// Hooks, plugins, tools and the like are on unless they are switched off by
+/// name. The tested version rejects a name it does not know, before it sends.
+/// What each one does was observed: `docs/providers/codex.md`.
+const EXEC: &[&str] = &[
+    "exec",
+    "--ephemeral",
+    "--ignore-user-config",
+    "--ignore-rules",
+    "--strict-config",
+    "--skip-git-repo-check",
+    "--sandbox=read-only",
+    "--json",
+    "--color=never",
+    "--web-search=disabled",
+    "--no-subagents",
+    "--no-read-memories",
+    "--config=approval_policy=\"never\"",
+    "--config=project_doc_max_bytes=0",
+    "--config=skills.include_instructions=false",
+    "--config=skills.bundled.enabled=false",
+    "--config=analytics.enabled=false",
+];
+const OFF: &[&str] = &[
+    "hooks",
+    "plugins",
+    "remote_plugin",
+    "apps",
+    "shell_tool",
+    "unified_exec",
+    "shell_snapshot",
+    "multi_agent",
+    "goals",
+    "image_generation",
+    "view_image",
+    "browser_use",
+    "browser_use_external",
+    "browser_use_full_cdp_access",
+    "computer_use",
+    "in_app_browser",
+    "tool_suggest",
+    "skill_mcp_dependency_install",
+    "code_mode_host",
+    "sleep_tool",
+    "workspace_dependencies",
+    "auth_elicitation",
+    "daemon_auto_start",
+    "daemon_updates",
+    "external_agent_memory_import",
+    "statsig_gates",
+];
+/// Another way to pay or another server. The CLI never gets these, but who
+/// sets one may expect it to be used, so a start refuses instead.
+const OTHER_ROUTES: &[&str] = &[
+    "CODEX_API_KEY",
+    "CODEX_ACCESS_TOKEN",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "OPENAI_FEDERATION_RULE_ID",
+    "OPENAI_IDENTITY_TOKEN_FILE",
+    "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+];
 
 pub struct Codex {
     catalog: Arc<Catalog>,
     clock: Arc<dyn WallClock>,
     timeout: Duration,
+    /// For a fake CLI, whose evidence can't be complete.
+    fake: Option<Permission>,
 }
 
 impl Codex {
@@ -55,7 +137,25 @@ impl Codex {
             catalog,
             clock,
             timeout: Duration::from_secs(30),
+            fake: None,
         }
+    }
+
+    /// For tests with a fake CLI. The app itself has no permission to pass
+    /// that would allow anything.
+    pub fn with_permission(mut self, permission: Permission) -> Self {
+        self.fake = Some(permission);
+        self
+    }
+
+    /// Whether this version may start at all. The decision asks the same, but
+    /// no caller can leave it out here.
+    fn may_start(&self, version: Option<&str>) -> bool {
+        let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
+        let evidence = start_evidence(ProviderId::Codex, version);
+        permission.allows(ProviderId::Codex)
+            && (evidence == StartEvidence::Verified
+                || (self.fake.is_some() && evidence == StartEvidence::Incomplete))
     }
 
     /// Limit for one reading, retries included.
@@ -106,7 +206,8 @@ impl Codex {
         let deadline = Instant::now() + self.timeout;
         let mut retries = RETRIES.iter();
         loop {
-            let answers = self.connect(executable, deadline);
+            let answers = Server::start(executable, deadline, &|| self.catalog.closing())
+                .and_then(|mut server| server.answers());
             let fault = match &answers {
                 Ok((_, Some(Err(fault)))) | Err(fault) => Some(*fault),
                 Ok(_) => None,
@@ -126,60 +227,17 @@ impl Codex {
             }
         }
     }
-
-    fn connect(&self, executable: &Executable, deadline: Instant) -> Result<Answers, Fault> {
-        let closing = || self.catalog.closing();
-        let mut server = Server::start(executable, deadline, &closing)?;
-        for round in 1..=ROUNDS {
-            server.account_changed = false;
-            let mut account =
-                account(&server.request("account/read", json!({"refreshToken": false}))?)
-                    .ok_or(Fault::Invalid)?;
-            if server.account_changed {
-                continue;
-            }
-            if account.auth != Auth::ChatGpt {
-                return Ok((account, None));
-            }
-            server.limits_changed = false;
-            let mut limits = server.limits();
-            if limits.is_ok() && server.limits_changed {
-                // An update carries only some fields, so read them all again.
-                limits = server.limits();
-            }
-            let other = limits.as_ref().is_ok_and(|limits| {
-                let ids = limits.account_id.as_ref().zip(account.id.as_ref());
-                ids.is_some_and(|(limits, account)| limits != account)
-            });
-            // An answer from before the change may belong to the old account.
-            if server.account_changed || (other && round < ROUNDS) {
-                continue;
-            }
-            if other {
-                // Codex does not promise that both IDs are of one kind. When
-                // they keep differing, neither one identifies the account.
-                account.id = None;
-                if let Ok(limits) = &mut limits {
-                    limits.account_id = None;
-                }
-            }
-            return Ok((account, Some(limits)));
-        }
-        Err(Fault::AccountChanged)
-    }
 }
 
 impl Adapter for Codex {
     fn capabilities(&self) -> Capabilities {
-        let report = compatibility(
-            ProviderId::Codex,
-            self.catalog.known_version(ProviderId::Codex).as_deref(),
-        );
+        let version = self.catalog.known_version(ProviderId::Codex);
+        let report = compatibility(ProviderId::Codex, version.as_deref());
         Capabilities {
             discover: true,
             inspect: report.inspect.may_read(),
             refresh: report.refresh.may_read(),
-            execute: false,
+            execute: self.may_start(version.as_deref()),
             // The local ID stays the same for the next account.
             link: false,
         }
@@ -205,9 +263,109 @@ impl Adapter for Codex {
         Ok(read)
     }
 
-    fn execute(&self, _: Request<'_>) -> Outcome<Receipt> {
-        Err(AdapterError::Unsupported)
+    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+        let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
+        // Before anything runs, also a check. `Tree::spawn` asks again.
+        if !permission.allows(ProviderId::Codex) {
+            return Err(AdapterError::Unsupported);
+        }
+        if OTHER_ROUTES.iter().any(|name| env::var_os(name).is_some()) {
+            return Err(AdapterError::NotASubscription);
+        }
+        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
+        let cancelled = || self.catalog.closing() || (request.cancelled)();
+        let (executable, installation) = self.catalog.installation(ProviderId::Codex)?;
+        if request.installation != installation.id || !self.may_start(executable.version()) {
+            return Err(AdapterError::IncompatibleCli);
+        }
+        let executable = executable.with_permission(permission);
+        let read = |route: bool| -> Outcome<Snapshot> {
+            let deadline = Instant::now() + self.timeout;
+            let mut server = Server::start(&executable, deadline, &cancelled)?;
+            if route && !server.uses_subscription()? {
+                return Err(AdapterError::NotASubscription);
+            }
+            let (account, limits) = server.answers()?;
+            let limits = limits.transpose().map_err(AdapterError::from)?.map(Ok);
+            let now = self.clock.now();
+            Ok(snapshot(installation.clone(), account, limits, now))
+        };
+        let before = read(true)?;
+        match before.auth {
+            Field::Known(Auth::ChatGpt) => {}
+            Field::Known(Auth::SignedOut) => return Err(AdapterError::ExpiredLogin),
+            _ => return Err(AdapterError::NotASubscription),
+        }
+        if before.confirmed_pool(0) != Some(request.pool) {
+            return Err(AdapterError::AccountChanged);
+        }
+        if before.billing != Field::Known(Billing::Subscription) {
+            return Err(AdapterError::NotASubscription);
+        }
+        let mut args: Vec<OsString> = EXEC.iter().map(Into::into).collect();
+        args.extend(OFF.iter().map(|name| format!("--disable={name}").into()));
+        args.push("-".into());
+        let clock = &*self.clock;
+        let receipt = send(&executable, &args, &request, clock, &cancelled, completed)?;
+        Ok(match receipt {
+            Receipt::Accepted { .. } => Receipt::Accepted {
+                reset_at: read(false).ok().and_then(|after| began(&before, &after)),
+            },
+            other => other,
+        })
     }
+}
+
+/// Whether the CLI says that the model answered. Only the type of each event
+/// is read. Codex explains a failure only in text for people and tries again
+/// by itself, so no failure shows that OpenAI refused every request.
+fn completed(output: &Output) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Event {
+        r#type: String,
+    }
+    let events: Result<Vec<Event>, _> = serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter()
+        .collect();
+    let has = |events: &[Event], name| events.iter().any(|event| event.r#type == name);
+    output.code == Some(0)
+        && events.is_ok_and(|all| has(&all, "turn.completed") && !has(&all, "turn.failed"))
+}
+
+/// The end of a five-hour period that did not run before and runs now. With a
+/// future reset before, a period may have been running already.
+fn began(before: &Snapshot, after: &Snapshot) -> Option<UtcInstant> {
+    if before.confirmed_pool(0)? != after.confirmed_pool(0)? {
+        return None;
+    }
+    let short = |snapshot: &Snapshot| {
+        let Field::Known(pools) = &snapshot.pools else {
+            return None;
+        };
+        let Field::Known(meters) = &pools.first()?.meters else {
+            return None;
+        };
+        let main = |m: &&Meter| m.scope == Field::Known(Scope::Account);
+        let short = |m: &&Meter| m.period == Field::Known(Period::Short);
+        meters.iter().filter(main).find(short).cloned()
+    };
+    let now = |snapshot: &Snapshot| match snapshot.observed_at {
+        Field::Known(now) => Some(now.value()),
+        Field::Missing(_) => None,
+    };
+    let (old, new) = (short(before)?, short(after)?);
+    match old.reset_at {
+        Field::Known(reset) if reset.value() <= now(before)? => {}
+        Field::Missing(Missing::NotReported) => {}
+        _ => return None,
+    }
+    let (Field::Known(reset), Field::Known(length)) = (new.reset_at, new.duration_seconds) else {
+        return None;
+    };
+    let left = (reset.value() - now(after)?).whole_seconds();
+    (1..=i64::from(length.get()) + SKEW)
+        .contains(&left)
+        .then_some(reset)
 }
 
 /// The account, and its limits when it can have any.
@@ -246,6 +404,8 @@ impl From<Fault> for AdapterError {
 
 struct Server<'a> {
     session: Session,
+    /// The answer to `initialize`.
+    hello: Value,
     deadline: Instant,
     cancelled: &'a dyn Fn() -> bool,
     last_id: i64,
@@ -264,6 +424,7 @@ impl<'a> Server<'a> {
             .ok_or(Fault::Ended(Ended::Unavailable))?;
         let mut server = Self {
             session,
+            hello: Value::Null,
             deadline,
             cancelled,
             last_id: 0,
@@ -279,12 +440,94 @@ impl<'a> Server<'a> {
             // Without this a configured gateway may open a browser to sign in.
             "capabilities": { "explicitGatewayOauth": true },
         });
-        match server.request("initialize", hello) {
+        server.hello = match server.request("initialize", hello) {
             Err(Fault::Refused(code)) if code != OVERLOADED => return Err(Fault::Invalid),
             answer => answer?,
         };
         server.send(json!({ "method": "initialized" }))?;
         Ok(server)
+    }
+
+    /// Whether `codex exec` would use the saved ChatGPT sign-in with OpenAI and
+    /// add nothing to the message. Anything unknown or unexpected says no.
+    fn uses_subscription(&mut self) -> Result<bool, Fault> {
+        let read = self.request("config/read", json!({ "includeLayers": true }))?;
+        let rules = self.request("configRequirements/read", Value::Null)?;
+        let config = &read["config"];
+        let unset = |key: &str, default: Option<&str>| match config.get(key) {
+            Some(Value::Null) => true,
+            Some(Value::String(value)) => Some(value.as_str()) == default,
+            _ => false,
+        };
+        let own = unset("model_provider", Some("openai"))
+            && unset("openai_base_url", None)
+            && unset("chatgpt_base_url", Some("https://chatgpt.com/backend-api/"))
+            && unset("profile", None)
+            && unset("forced_login_method", None)
+            // `exec` ignores this setting, so it could find another sign-in.
+            && unset("cli_auth_credentials_store", Some("file"));
+        // `exec` ignores the user's configuration, but not an administrator's.
+        let layers = read["layers"].as_array().is_some_and(|layers| {
+            layers
+                .iter()
+                .all(|layer| match layer["name"]["type"].as_str() {
+                    Some("packagedDefaults") => true,
+                    Some("user") => layer["name"]["profile"].is_null(),
+                    Some(_) => layer["config"].as_object().is_some_and(Map::is_empty),
+                    None => false,
+                })
+        });
+        let managed = rules.get("requirements") != Some(&Value::Null);
+        // The one instruction file that no option turns off.
+        let home = self.hello["codexHome"].as_str().map(Path::new);
+        let instructions = home.filter(|home| home.is_absolute()).is_none_or(|home| {
+            ["AGENTS.md", "AGENTS.override.md"].iter().any(|name| {
+                match fs::metadata(home.join(name)) {
+                    Ok(file) => file.len() > 0,
+                    Err(error) => error.kind() != io::ErrorKind::NotFound,
+                }
+            })
+        });
+        Ok(own && layers && !managed && !instructions)
+    }
+
+    fn answers(&mut self) -> Result<Answers, Fault> {
+        for round in 1..=ROUNDS {
+            self.account_changed = false;
+            let mut account =
+                account(&self.request("account/read", json!({"refreshToken": false}))?)
+                    .ok_or(Fault::Invalid)?;
+            if self.account_changed {
+                continue;
+            }
+            if account.auth != Auth::ChatGpt {
+                return Ok((account, None));
+            }
+            self.limits_changed = false;
+            let mut limits = self.limits();
+            if limits.is_ok() && self.limits_changed {
+                // An update carries only some fields, so read them all again.
+                limits = self.limits();
+            }
+            let other = limits.as_ref().is_ok_and(|limits| {
+                let ids = limits.account_id.as_ref().zip(account.id.as_ref());
+                ids.is_some_and(|(limits, account)| limits != account)
+            });
+            // An answer from before the change may belong to the old account.
+            if self.account_changed || (other && round < ROUNDS) {
+                continue;
+            }
+            if other {
+                // Codex does not promise that both IDs are of one kind. When
+                // they keep differing, neither one identifies the account.
+                account.id = None;
+                if let Ok(limits) = &mut limits {
+                    limits.account_id = None;
+                }
+            }
+            return Ok((account, Some(limits)));
+        }
+        Err(Fault::AccountChanged)
     }
 
     fn limits(&mut self) -> Result<Limits, Fault> {

@@ -13,6 +13,7 @@ mod opencode;
 mod process;
 mod samples;
 mod search;
+mod start;
 mod status_line;
 mod values;
 

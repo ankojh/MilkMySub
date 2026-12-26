@@ -59,7 +59,7 @@ const support = z.strictObject({
 });
 const adapterProblem = z.union([
   z.enum(["expired_login", "permission_denied", "incompatible_cli", "timeout", "unavailable_field",
-    "unsupported", "account_changed", "cancelled", "offline"]),
+    "unsupported", "account_changed", "cancelled", "offline", "not_a_subscription"]),
   z.strictObject({ throttled: z.strictObject({ retry_after: z.strictObject({
     secs: z.int().nonnegative(), nanos: z.int().nonnegative(),
   }).nullable() }) }),

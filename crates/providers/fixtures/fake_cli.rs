@@ -2,7 +2,8 @@
 //! `<name>.mode` beside it changes what `--version` does, and `<name>.ran`
 //! gets one byte for each start. `<name>.server` scripts `app-server`, and
 //! `<name>.auth` holds the exit code and the answer of `auth status` or
-//! `auth list`.
+//! `auth list`. `exec` adds what it was given to `<name>.sent`, then prints
+//! `<name>.answer` after its first line, the exit code or `hang`.
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -100,6 +101,30 @@ fn main() {
             let (code, answer) = script.split_once('\n').unwrap();
             print!("{answer}");
             out.flush().unwrap();
+            exit(code.parse().unwrap());
+        }
+        Some("exec") => {
+            let mut input = String::new();
+            io::stdin().read_to_string(&mut input).unwrap();
+            let names = env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned());
+            let sent = json!({
+                "args": args,
+                "input": input,
+                "environment": names.collect::<Vec<_>>(),
+                "folder": env::current_dir().unwrap(),
+                "files": fs::read_dir(".").unwrap().count(),
+            });
+            let mut log = fs::OpenOptions::new();
+            let log = log.create(true).append(true);
+            let mut log = log.open(me.with_extension("sent")).unwrap();
+            writeln!(log, "{sent}").unwrap();
+            let script = fs::read_to_string(me.with_extension("answer")).unwrap();
+            let (code, answer) = script.split_once('\n').unwrap();
+            print!("{answer}");
+            out.flush().unwrap();
+            if code == "hang" {
+                hang();
+            }
             exit(code.parse().unwrap());
         }
         // Runs a status line the way a session does, after some milliseconds.

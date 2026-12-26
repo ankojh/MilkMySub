@@ -297,6 +297,7 @@ fn only_the_version_and_the_list_run() {
             allowance: allowance(),
         },
         message: "hi",
+        until: UtcInstant::try_from("2026-01-01T00:01:00Z".to_owned()).unwrap(),
         timeout_ms: 1000.try_into().unwrap(),
         max_output_bytes: 1000.try_into().unwrap(),
         cancelled: &|| false,

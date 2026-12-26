@@ -123,13 +123,14 @@ fn fake_operations_are_independent_and_never_send_on_read() {
         installation: id,
         pool,
         message: "fixture",
+        until: UtcInstant::try_from("2026-01-01T00:01:00Z".to_owned()).unwrap(),
         timeout_ms: 100.try_into().unwrap(),
         max_output_bytes: 64.try_into().unwrap(),
         cancelled: &|| false,
     };
     assert_eq!(fake.execute(request()), Err(AdapterError::Unsupported));
     fake.capabilities.execute = true;
-    fake.receipt = Ok(Receipt::Accepted);
+    fake.receipt = Ok(Receipt::Accepted { reset_at: None });
     assert_eq!(
         fake.execute(Request {
             cancelled: &|| true,
@@ -139,7 +140,10 @@ fn fake_operations_are_independent_and_never_send_on_read() {
     );
     assert_eq!(fake.requests.load(Ordering::Relaxed), 0);
     fake.snapshot = snapshot("multi_pool");
-    assert_eq!(fake.execute(request()), Ok(Receipt::Accepted));
+    assert_eq!(
+        fake.execute(request()),
+        Ok(Receipt::Accepted { reset_at: None })
+    );
     assert_eq!(fake.requests.load(Ordering::Relaxed), 1);
     fake.receipt = Err(AdapterError::Timeout);
     assert_eq!(fake.execute(request()), Err(AdapterError::Timeout));

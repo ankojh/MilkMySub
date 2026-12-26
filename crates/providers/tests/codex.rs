@@ -2,17 +2,21 @@
 mod common;
 use common::{Home, starts};
 use mms_domain::{
-    Auth, Field, Freshness, Identity, Meter, Missing, Period, ProviderId, Rule, Scope, Snapshot,
-    UtcInstant,
-    adapter::{Adapter, AdapterError},
+    Auth, Field, Freshness, Identity, Meter, Missing, Period, Permission, PoolId, ProviderId, Rule,
+    Scope, Snapshot, UtcInstant,
+    adapter::{Adapter, AdapterError, Outcome, Receipt, Request, WallClock},
     testing::FakeClock,
 };
 use mms_providers::{Answer, Catalog, Codex, Evidence, Unusable};
 use serde_json::{Value, from_str, json, to_string, to_value};
 use std::{
-    fs,
+    env, fs,
     path::PathBuf,
-    sync::Arc,
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -647,4 +651,427 @@ fn the_window_gets_the_recorded_payloads() {
     }
     let recorded: Value = from_str(&fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(Value::Object(all), recorded);
+}
+
+// Starts. Only the fake CLI ever gets a message.
+
+/// Needs quoting in every shell, and would run something in most.
+const MESSAGE: &str = "héllo $(touch x) `id` & \"%PATH%\" 'q' | --help\nsecond line";
+const DONE: &str = "{\"type\":\"thread.started\",\"thread_id\":\"t\"}\n\
+    {\"type\":\"error\",\"message\":\"Reconnecting\"}\n\
+    {\"type\":\"item.completed\",\"item\":{\"text\":\"private-answer\"}}\n\
+    {\"type\":\"turn.completed\",\"usage\":{}}\n";
+const FAILED: &str = "{\"type\":\"turn.failed\",\"error\":{\"message\":\"usage limit\"}}\n";
+/// 2026-12-26T15:00:00Z, five hours after the fake clock.
+const NEW_RESET: i64 = 1_798_297_200;
+
+fn at(text: &str) -> UtcInstant {
+    text.to_owned().try_into().unwrap()
+}
+
+/// The answers of a server without any configuration.
+fn plain(home: &str, resets_at: Value) -> Value {
+    let mut limits = limits("acct-private", 0);
+    limits["rateLimits"]["primary"] = window(json!(0), json!(300), resets_at);
+    let mut server = server(ok(plus("acct-private")), ok(limits));
+    server["initialize"] = json!([[ok(json!({ "codexHome": home }))]]);
+    server["config/read"] = json!([[ok(json!({
+        "config": {
+            "model_provider": null, "openai_base_url": null, "profile": null,
+            "forced_login_method": null, "cli_auth_credentials_store": "file",
+            "chatgpt_base_url": "https://chatgpt.com/backend-api/",
+        },
+        "origins": {},
+        "layers": [
+            { "name": { "type": "user", "file": "x", "profile": null },
+              "version": "1", "config": { "model": "x", "mcp_servers": { "own": {} } } },
+            { "name": { "type": "system", "file": "x" }, "version": "1", "config": {} },
+        ],
+    }))]]);
+    server["configRequirements/read"] = json!([[ok(json!({ "requirements": null }))]]);
+    server
+}
+
+struct Start {
+    fake: Fake,
+    home: String,
+    pool: PoolId,
+}
+
+impl Start {
+    /// No period runs before the start, and one does afterwards.
+    fn new() -> Self {
+        assert!(
+            env::var_os("OPENAI_API_KEY").is_none() || env::var_os("MMS_ROUTE").is_some(),
+            "a start refuses while OPENAI_API_KEY is set, so unset it for these tests"
+        );
+        let mut fake = Fake::new(TESTED, json!([normal()]));
+        fake.codex = fake
+            .codex
+            .with_permission(Permission::fake(ProviderId::Codex));
+        let pool = fake.inspect().unwrap().confirmed_pool(0).unwrap();
+        let home = fake._home.path.to_str().unwrap().to_owned();
+        let start = Self { fake, home, pool };
+        start.servers(Value::Null, json!(NEW_RESET));
+        start.answer("0", DONE);
+        start
+    }
+
+    fn servers(&self, before: Value, after: Value) {
+        let script = json!([plain(&self.home, before), plain(&self.home, after)]);
+        self.fake.script(script);
+    }
+
+    fn answer(&self, code: &str, output: &str) {
+        let file = self.fake.cli.with_extension("answer");
+        fs::write(file, format!("{code}\n{output}")).unwrap();
+    }
+
+    fn with<'a>(&self, codex: &Codex, change: impl FnOnce(&mut Request<'a>)) -> Outcome<Receipt> {
+        let mut request = Request {
+            installation: codex.discover().unwrap()[0].id,
+            pool: self.pool,
+            message: MESSAGE,
+            until: at("2026-12-26T10:01:00Z"),
+            timeout_ms: 20_000.try_into().unwrap(),
+            max_output_bytes: 10_000.try_into().unwrap(),
+            cancelled: &|| false,
+        };
+        change(&mut request);
+        codex.execute(request)
+    }
+
+    fn run(&self) -> Outcome<Receipt> {
+        self.with(&self.fake.codex, |_| {})
+    }
+
+    /// One entry for each message the CLI got.
+    fn sent(&self) -> Vec<Value> {
+        let text = fs::read_to_string(self.fake.cli.with_extension("sent"));
+        let text = text.unwrap_or_default();
+        text.lines().map(|line| from_str(line).unwrap()).collect()
+    }
+}
+
+const UNCONFIRMED: Outcome<Receipt> = Ok(Receipt::Accepted { reset_at: None });
+
+#[test]
+fn a_start_runs_the_cli_once_in_an_empty_folder_with_the_message_on_stdin() {
+    let start = Start::new();
+    let reset_at = Some(at("2026-12-26T15:00:00Z"));
+    assert_eq!(start.run(), Ok(Receipt::Accepted { reset_at }));
+    let sent = start.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["input"], MESSAGE);
+    assert_eq!(sent[0]["files"], 0);
+    let folder = PathBuf::from(sent[0]["folder"].as_str().unwrap());
+    assert!(!folder.starts_with(env!("CARGO_MANIFEST_DIR")));
+    assert!(!folder.exists(), "it is removed afterwards");
+
+    let args = to_string(&sent[0]["args"]).unwrap();
+    assert!(!args.contains("llo"), "the message is no argument");
+    // The command for a person must be the one that the app runs.
+    let guide = include_str!("../../../docs/providers/codex-live-start.md");
+    let (_, command) = guide.split_once("| codex \\").unwrap();
+    let (command, _) = command.split_once("```").unwrap();
+    let words = command.split_whitespace().filter(|word| *word != "\\");
+    let words: Vec<_> = words.map(|word| word.trim_matches('\'')).collect();
+    assert_eq!(sent[0]["args"], json!(words));
+    for option in ["--ignore-user-config", "--disable=hooks", "-"] {
+        assert!(words.contains(&option), "{option}");
+    }
+    // The configuration is read first, so that nothing asks another provider.
+    let read = [
+        "initialize",
+        "initialized",
+        "config/read",
+        "configRequirements/read",
+        "account/read",
+        "account/rateLimits/read",
+    ];
+    let methods = start.fake.methods();
+    assert_eq!(methods[..6], read);
+    assert_eq!(methods[6..], [&read[..2], &read[4..]].concat());
+}
+
+/// Runs itself again, because changing the environment here would reach the
+/// tests that run at the same time.
+#[test]
+fn another_route_in_the_environment_is_refused_and_no_key_reaches_the_cli() {
+    const NAME: &str = "another_route_in_the_environment_is_refused_and_no_key_reaches_the_cli";
+    if let Ok(name) = env::var("MMS_ROUTE") {
+        let start = Start::new();
+        let before = starts(&start.fake.cli);
+        if name.starts_with("CODEX") || name.starts_with("OPENAI") {
+            // `with` looks up the installation, which runs nothing by now.
+            assert_eq!(start.run(), Err(AdapterError::NotASubscription));
+            assert_eq!(starts(&start.fake.cli), before, "{name}");
+        } else {
+            assert!(start.run().is_ok());
+            let sent = start.sent();
+            let names = sent[0]["environment"].as_array().unwrap();
+            assert!(names.contains(&json!("PATH")));
+            assert!(!names.contains(&json!(name)), "{name}");
+        }
+        return;
+    }
+    for name in [
+        "CODEX_API_KEY",
+        "CODEX_ACCESS_TOKEN",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "OPENAI_FEDERATION_RULE_ID",
+        "OPENAI_IDENTITY_TOKEN_FILE",
+        "OPENAI_WORKLOAD_IDENTITY_CONTEXT",
+        "ANTHROPIC_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+    ] {
+        let run = Command::new(env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env("MMS_ROUTE", name)
+            .env(name, "dummy")
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success(), "{name}: {text}");
+        assert!(text.contains("1 passed"), "{name}: {text}");
+    }
+}
+
+#[test]
+fn a_configuration_with_another_route_or_an_administrator_is_refused() {
+    let start = Start::new();
+    let result = "/config~1read/0/0/result";
+    let changes = [
+        ("/config/model_provider", json!("azure")),
+        ("/config/openai_base_url", json!("https://example.com")),
+        ("/config/chatgpt_base_url", json!("https://example.com")),
+        ("/config/profile", json!("work")),
+        ("/config/forced_login_method", json!("api")),
+        ("/config/cli_auth_credentials_store", json!("keyring")),
+        ("/config/cli_auth_credentials_store", json!(1)),
+        ("/config", json!({})),
+        ("/layers", Value::Null),
+        ("/layers/0/name/profile", json!("work")),
+        ("/layers/0/name", json!({})),
+        ("/layers/1/config", json!({ "hooks": {} })),
+    ];
+    let changes = changes.map(|(path, value)| (format!("{result}{path}"), value));
+    let rules = "/configRequirements~1read/0/0/result".to_owned();
+    let home = "/initialize/0/0/result".to_owned();
+    let more = [
+        (rules.clone(), json!({})),
+        (rules, json!({ "requirements": { "hooks": {} } })),
+        (home.clone(), json!({})),
+        (home, json!({ "codexHome": "relative" })),
+    ];
+    for (path, value) in changes.into_iter().chain(more) {
+        let mut server = plain(&start.home, Value::Null);
+        *server.pointer_mut(&path).unwrap() = value.clone();
+        start.fake.script(json!([server]));
+        let result = start.run();
+        let refused = Err(AdapterError::NotASubscription);
+        assert_eq!(result, refused, "{path}: {value}");
+        assert!(!start.fake.methods().contains(&"account/read".into()));
+    }
+    assert!(start.sent().is_empty());
+
+    // A version without these methods can't show its route either.
+    start.fake.script(json!([normal()]));
+    assert_eq!(start.run(), Err(AdapterError::IncompatibleCli));
+    assert!(start.sent().is_empty());
+}
+
+#[test]
+fn instructions_that_codex_would_add_to_the_message_are_refused() {
+    for name in ["AGENTS.md", "AGENTS.override.md"] {
+        let start = Start::new();
+        let file = PathBuf::from(&start.home).join(name);
+        fs::write(&file, "Always do more.").unwrap();
+        assert_eq!(start.run(), Err(AdapterError::NotASubscription));
+        assert!(start.sent().is_empty());
+        fs::write(&file, "").unwrap();
+        assert!(start.run().is_ok(), "an empty file adds nothing");
+    }
+}
+
+#[test]
+fn another_account_sign_in_or_payment_is_refused() {
+    let start = Start::new();
+    let refuse = |path: &str, value: Value, expected| {
+        let mut server = plain(&start.home, Value::Null);
+        *server.pointer_mut(path).unwrap() = value.clone();
+        start.fake.script(json!([server]));
+        assert_eq!(start.run(), Err(expected), "{path}: {value}");
+    };
+    let account = "/account~1read/0/0/result/account";
+    let credits = "/account~1rateLimits~1read/0/0/result/rateLimits/credits";
+    use AdapterError::*;
+    refuse(account, Value::Null, ExpiredLogin);
+    refuse(account, json!({ "type": "apiKey" }), NotASubscription);
+    refuse(account, json!({ "type": "new" }), NotASubscription);
+    refuse(credits, Value::Null, NotASubscription);
+    let paid = json!({ "hasCredits": true, "unlimited": false });
+    refuse(credits, paid, NotASubscription);
+    let user = "/account~1read/0/0/result/userId";
+    refuse(user, json!("someone-else"), AccountChanged);
+    refuse(user, Value::Null, AccountChanged);
+    let limits = "/account~1rateLimits~1read/0/0";
+    refuse(limits, error(-32603), UnavailableField);
+    assert!(start.sent().is_empty());
+}
+
+#[test]
+fn without_permission_or_a_tested_version_nothing_runs() {
+    let start = Start::new();
+    let before = starts(&start.fake.cli);
+    for codex in [
+        Codex::new(
+            start.fake.catalog.clone(),
+            Arc::new(FakeClock::new(at("2026-12-26T10:00:00Z"))),
+        ),
+        Codex::new(
+            start.fake.catalog.clone(),
+            Arc::new(FakeClock::new(at("2026-12-26T10:00:00Z"))),
+        )
+        .with_permission(Permission::fake(ProviderId::OpenCode)),
+    ] {
+        assert!(!codex.capabilities().execute);
+        let result = start.with(&codex, |_| {});
+        assert_eq!(result, Err(AdapterError::Unsupported));
+    }
+    assert_eq!(starts(&start.fake.cli), before, "no check either");
+
+    let mut other = Fake::new("0.181.0", json!([normal()]));
+    let permission = Permission::fake(ProviderId::Codex);
+    other.codex = other.codex.with_permission(permission);
+    let result = start.with(&other.codex, |_| {});
+    assert_eq!(result, Err(AdapterError::IncompatibleCli));
+    assert_eq!(other.servers(), 0);
+    assert!(!other.cli.with_extension("sent").exists());
+    assert!(!other.codex.capabilities().execute);
+}
+
+/// Every look at the clock takes twenty seconds.
+struct Slow(AtomicU32);
+
+impl WallClock for Slow {
+    fn now(&self) -> UtcInstant {
+        let looks = self.0.fetch_add(1, Ordering::Relaxed);
+        at("2026-12-26T10:00:20Z").after(Duration::from_secs(20) * looks)
+    }
+}
+
+#[test]
+fn a_start_that_is_too_late_or_cancelled_sends_nothing() {
+    let start = Start::new();
+    let slow = Codex::new(start.fake.catalog.clone(), Arc::new(Slow(0.into())))
+        .with_permission(Permission::fake(ProviderId::Codex));
+    // In time when the checks began, exactly at the limit after them.
+    let until = at("2026-12-26T10:00:40Z");
+    let result = start.with(&slow, |request| request.until = until);
+    assert_eq!(result, Err(AdapterError::Timeout));
+    let result = start.with(&start.fake.codex, |request| request.cancelled = &|| true);
+    assert_eq!(result, Err(AdapterError::Cancelled));
+    assert!(start.sent().is_empty());
+}
+
+#[test]
+fn every_unclear_end_counts_as_sent_and_is_not_tried_again() {
+    let start = Start::new();
+    for (code, output) in [
+        // Throttled, signed out, or a flag that the CLI does not know.
+        ("1", FAILED),
+        ("1", ""),
+        ("2", ""),
+        // A success that does not say so, or not clearly.
+        ("0", ""),
+        ("0", "{\"type\":\"turn.started\"}\n"),
+        ("0", &format!("{FAILED}{DONE}")),
+        ("0", &format!("Allow this command? [y/N]\n{DONE}")),
+        ("0", &DONE[..DONE.len() - 4]),
+        ("1", DONE),
+        // More than the limit.
+        ("0", &DONE.repeat(100)),
+    ] {
+        start.servers(Value::Null, json!(NEW_RESET));
+        start.answer(code, output);
+        assert_eq!(start.run(), Ok(Receipt::Uncertain), "{code} {output:.60}");
+        assert_eq!(start.sent().len(), 1, "{code} {output:.60}");
+        assert_eq!(start.fake.servers(), 1);
+        fs::remove_file(start.fake.cli.with_extension("sent")).unwrap();
+    }
+}
+
+#[test]
+fn a_timeout_cancel_or_quit_after_the_message_is_uncertain() {
+    // The CLI waits for an answer that nobody gives.
+    let start = Start::new();
+    start.answer("hang", "Allow this command? [y/N]");
+    let result = start.with(&start.fake.codex, |request| {
+        request.timeout_ms = 3000.try_into().unwrap();
+    });
+    assert_eq!(result, Ok(Receipt::Uncertain));
+    assert_eq!(start.sent().len(), 1);
+
+    let start = Start::new();
+    start.answer("hang", DONE);
+    let sent = start.fake.cli.with_extension("sent");
+    let got = || fs::read(&sent).is_ok_and(|text| text.ends_with(b"\n"));
+    let result = start.with(&start.fake.codex, |request| request.cancelled = &got);
+    assert_eq!(result, Ok(Receipt::Uncertain));
+    assert_eq!(start.sent().len(), 1);
+
+    let start = Start::new();
+    start.answer("hang", DONE);
+    let sent = start.fake.cli.with_extension("sent");
+    thread::scope(|scope| {
+        let running = scope.spawn(|| start.run());
+        while !fs::read(&sent).is_ok_and(|text| text.ends_with(b"\n")) {
+            assert!(!running.is_finished());
+            thread::sleep(Duration::from_millis(5));
+        }
+        start.fake.catalog.shut_down();
+        assert_eq!(running.join().unwrap(), Ok(Receipt::Uncertain));
+    });
+    assert_eq!(start.sent().len(), 1);
+}
+
+#[test]
+fn a_success_without_a_new_period_is_not_confirmed_and_not_sent_again() {
+    let start = Start::new();
+    let past = json!(1_798_270_000);
+    let running = json!(1_798_286_400);
+    for (before, after, confirmed) in [
+        (Value::Null, Value::Null, false),
+        (Value::Null, past.clone(), false),
+        (past.clone(), past.clone(), false),
+        (past, json!(NEW_RESET), true),
+        // A period may have been running already.
+        (running.clone(), running.clone(), false),
+        (running, json!(NEW_RESET), false),
+        // Later than any five-hour period can end.
+        (Value::Null, json!(NEW_RESET + 3600), false),
+        (json!("soon"), json!(NEW_RESET), false),
+    ] {
+        start.servers(before.clone(), after.clone());
+        let reset_at = confirmed.then(|| at("2026-12-26T15:00:00Z"));
+        let expected = Ok(Receipt::Accepted { reset_at });
+        assert_eq!(start.run(), expected, "{before} {after}");
+        assert_eq!(start.sent().len(), 1);
+        assert_eq!(start.fake.servers(), 2, "one more reading");
+        fs::remove_file(start.fake.cli.with_extension("sent")).unwrap();
+    }
+
+    // Another account, or no reading at all.
+    let mut other = plain(&start.home, json!(NEW_RESET));
+    other["account/read"][0][0]["result"]["userId"] = json!("someone-else");
+    for after in [other, json!({ "account/read": [[""]] })] {
+        start
+            .fake
+            .script(json!([plain(&start.home, Value::Null), after]));
+        assert_eq!(start.run(), UNCONFIRMED);
+        assert_eq!(start.sent().len(), 1);
+        fs::remove_file(start.fake.cli.with_extension("sent")).unwrap();
+    }
 }

@@ -44,7 +44,7 @@ macOS and Windows were not tested with real CLIs. Gaps are explained on each pro
 | Provider | Discover | Sign-in and plan | Limits | Automatic start, technically | Permission | Still missing |
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | Verified | Documented | Unavailable | Unavailable | Not cleared | C2, C3 |
-| Codex | Verified | Documented | Documented | Unknown | Not cleared | X1, X3 |
+| Codex | Verified | Documented | Documented | Unknown | Not cleared | X1, X3, X5 to X8 |
 | OpenCode Go | Verified | Verified for the list of providers. The subscription and plan are not reported | Unavailable | Unavailable | Not cleared | O1, O2, O3 |
 
 ## Repeat the check
@@ -60,7 +60,7 @@ The script gives each CLI an empty home folder and none of your environment, so 
 
 Result on 2026-12-26, signed out: all eight checks matched with every connection refused, so none of them needed a model request. Only the Codex app server tried to connect. It looks up `chatgpt.com` and `api.github.com` when it starts.
 
-The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives. To read Claude Code it runs only `auth status --json`, and the [Claude Code tests](../../crates/providers/tests/claude.rs) count those starts. To read OpenCode it runs only `auth list`, which the [OpenCode tests](../../crates/providers/tests/opencode.rs) count as well. The [status line tests](../../src-tauri/tests/status_line.rs) run the helper as a real process behind a fake Claude Code.
+The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives. The [start for Codex](codex.md#how-a-start-would-work) is built but locked, and the same tests run it with a fake CLI. To read Claude Code it runs only `auth status --json`, and the [Claude Code tests](../../crates/providers/tests/claude.rs) count those starts. To read OpenCode it runs only `auth list`, which the [OpenCode tests](../../crates/providers/tests/opencode.rs) count as well. The [status line tests](../../src-tauri/tests/status_line.rs) run the helper as a real process behind a fake Claude Code.
 
 **Not shown:** that reading limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
 
@@ -91,4 +91,4 @@ Email addresses, workspace names and plan names never merge two subscriptions. W
 
 ## Tests with a real account
 
-None were run. A read-only trial needs an account whose owner agreed to it. Record only which fields were present, never their values. Any test that sends a message uses allowance and may cost money, so it stays opt-in, separate from this check and out of CI.
+None were run. A read-only trial needs an account whose owner agreed to it. Record only which fields were present, never their values. Any test that sends a message uses allowance and may cost money, so it stays opt-in, separate from this check and out of CI. For Codex there is a [procedure](codex-live-start.md).

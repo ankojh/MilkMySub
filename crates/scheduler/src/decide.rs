@@ -356,6 +356,7 @@ fn unread(error: AdapterError) -> Reason {
     match error {
         AdapterError::ExpiredLogin => Reason::SignedOut,
         AdapterError::AccountChanged => Reason::AccountChanged,
+        AdapterError::NotASubscription => Reason::NotASubscription,
         AdapterError::Timeout
         | AdapterError::Throttled { .. }
         | AdapterError::Cancelled
