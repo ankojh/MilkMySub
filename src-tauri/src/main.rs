@@ -630,12 +630,20 @@ mod tests {
         let cli = install_fake_codex(home.path());
         sign_in(&cli, "someone@example.com");
         let (_app, window, _) = launch_in(home.path(), None);
-        let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
-        let sink = events.clone();
+        let (sink, events) = std::sync::mpsc::channel::<serde_json::Value>();
         window.listen("subscriptions", move |event| {
-            let payload = serde_json::from_str(event.payload()).unwrap();
-            sink.lock().unwrap().push(payload);
+            let _ = sink.send(serde_json::from_str(event.payload()).unwrap());
         });
+        // Events are published on another thread, possibly after the answer.
+        let published = |answer: &serde_json::Value| {
+            let limit = std::time::Duration::from_secs(10);
+            loop {
+                let event = events.recv_timeout(limit).expect("no event in time");
+                if event["revision"].as_u64() >= answer["revision"].as_u64() {
+                    return event;
+                }
+            }
+        };
         let ask = |cmd, body| invoke(&window, cmd, body);
         let empty = serde_json::json!({});
         let codex = serde_json::json!({ "provider": "codex" });
@@ -656,14 +664,14 @@ mod tests {
         let shown = &known["subscriptions"][0];
         assert_eq!(shown["snapshot"], checked["answer"]["read"]["snapshot"]);
         assert_eq!(shown["problem"], serde_json::Value::Null);
-        assert_eq!(events.lock().unwrap().last(), Some(&known));
+        assert_eq!(published(&known), known);
 
         let served = || fs::read(cli.with_extension("served")).unwrap().len();
         assert_eq!(served(), 1);
         let again = ask("refresh_subscription", codex).unwrap();
         assert_eq!(served(), 2);
         assert!(again["revision"].as_u64() > known["revision"].as_u64());
-        assert_eq!(events.lock().unwrap().last(), Some(&again));
+        assert_eq!(published(&again), again);
 
         // Both readings are saved, without anything private.
         let file = home.path().join("app/storage/usage.sqlite3");
