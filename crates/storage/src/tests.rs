@@ -77,6 +77,12 @@ fn upgrade_reopens_identically_and_failed_ddl_rolls_back() {
         1
     );
     assert!(db.prepare("SELECT * FROM attempts").is_err());
+    // The pools of the version before stay, without a guess about who saw them.
+    migrate(&mut db, &MIGRATIONS[..2]).unwrap();
+    db.execute_batch(
+        "INSERT INTO accounts VALUES('a','w','{}','{}'); INSERT INTO pools VALUES('p','a','w','l')",
+    )
+    .unwrap();
     drop(db);
     let inspect = || {
         let store = Store::open(dir.path()).unwrap();
@@ -89,6 +95,11 @@ fn upgrade_reopens_identically_and_failed_ddl_rolls_back() {
             1
         );
         assert!(store.0.prepare("SELECT * FROM attempts").is_ok());
+        let old = "SELECT count(*) FROM pools WHERE id NOT IN (SELECT pool FROM sightings)";
+        assert_eq!(
+            store.0.query_row(old, [], |r| r.get::<_, i32>(0)).unwrap(),
+            1
+        );
         drop(store);
         fs::read(&file).unwrap()
     };
@@ -489,4 +500,48 @@ fn open_failures_map_to_a_recoverable_reason() {
     }
     let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
     assert_eq!(Unavailable::from(Error::from(full)), Unavailable::DiskFull);
+}
+
+#[test]
+fn links_remove_consent_and_reset_removes_links() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let snapshot = fixture();
+    let installation = snapshot.installation.id;
+    let known = db.known_pools(ProviderId::Codex).unwrap();
+    assert_eq!(known.len(), 2);
+    assert!(known.contains(&slot.pool));
+    assert!(db.known_pools(ProviderId::ClaudeCode).unwrap().is_empty());
+    let samples = db.recent(slot.pool, 20).unwrap();
+    // The same sample read again is still one sample.
+    db.record(&snapshot).unwrap();
+    assert_eq!(db.recent(slot.pool, 20).unwrap(), samples);
+
+    let from: mms_domain::AllowanceId =
+        decode(r#""00000000-0000-4000-8000-000000000098""#.into()).unwrap();
+    // A failure leaves the schedule and no link.
+    db.0.execute_batch("CREATE TRIGGER break_link BEFORE DELETE ON schedules BEGIN SELECT RAISE(ABORT,'stop'); END").unwrap();
+    assert!(db.link(from, slot.pool, &snapshot).is_err());
+    assert!(db.links(installation).unwrap().is_empty());
+    assert!(db.message(slot.pool).unwrap().is_some());
+    db.0.execute_batch("DROP TRIGGER break_link").unwrap();
+
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    db.link(from, slot.pool, &snapshot).unwrap();
+    assert_eq!(db.links(installation).unwrap(), [(from, slot.pool)]);
+    assert!(db.schedule(slot.pool).unwrap().is_none());
+    assert!(db.message(slot.pool).unwrap().is_none());
+    assert_eq!(db.recent(slot.pool, 20).unwrap(), samples);
+    assert_eq!(db.history(id).unwrap()[0].state, State::Claimed);
+
+    let other = known.into_iter().find(|pool| *pool != slot.pool).unwrap();
+    db.link(from, other, &snapshot).unwrap();
+    assert_eq!(db.links(installation).unwrap(), [(from, other)]);
+    db.unlink(installation, from).unwrap();
+    assert!(db.links(installation).unwrap().is_empty());
+
+    db.link(from, slot.pool, &snapshot).unwrap();
+    db.reset().unwrap();
+    assert!(db.links(installation).unwrap().is_empty());
+    assert!(db.known_pools(ProviderId::Codex).unwrap().is_empty());
 }

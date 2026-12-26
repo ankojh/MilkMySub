@@ -88,7 +88,7 @@ The app itself runs only `--version` during discovery. The [catalog tests](../..
 | Claude Code | None confirmed. Limits stay unresolved and are deleted when the [sign-in changes](claude-code.md#which-sign-in-a-limit-belongs-to). |
 | OpenCode Go | None in the CLI. |
 
-Email addresses, workspace names and plan names never merge two subscriptions. Without a stable field the pool stays unresolved until the user links it. One person can hold a personal and a workspace plan under the same address.
+Email addresses, workspace names and plan names never merge two subscriptions. Without a stable field the pool stays unresolved until the user links it. The app can link only Claude Code limits. Without `accountId`, unresolved Codex limits would keep the same local ID after an account change, so a link could join two accounts. One person can hold a personal and a workspace plan under the same address.
 
 ## Tests with a real account
 

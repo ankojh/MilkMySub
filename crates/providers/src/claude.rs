@@ -183,6 +183,7 @@ impl Adapter for Claude {
             inspect: report.inspect.may_read(),
             refresh: report.refresh.may_read(),
             execute: false,
+            link: true,
         }
     }
 

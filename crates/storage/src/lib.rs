@@ -1,5 +1,6 @@
 //! Local storage. Errors never grant permission to dispatch.
 mod ledger;
+mod links;
 pub use ledger::*;
 use mms_domain::{Field, Meter, PoolId, ProviderId, Snapshot, UtcInstant};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -55,7 +56,11 @@ impl From<Error> for Unavailable {
 }
 pub struct Store(Connection);
 
-const MIGRATIONS: &[&str] = &[include_str!("001.sql"), include_str!("002.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("001.sql"),
+    include_str!("002.sql"),
+    include_str!("003.sql"),
+];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -113,6 +118,73 @@ fn check_version(db: &Connection) -> Result<()> {
         != MIGRATIONS.len() as u32
     {
         return Err(Error::NewerSchema);
+    }
+    Ok(())
+}
+
+/// Only typed fields cross the persistence boundary. Unassociated readings
+/// cannot be attached to a billing pool or reused by a later login.
+fn record(tx: &Connection, snapshot: &Snapshot) -> Result<()> {
+    let installation = &snapshot.installation;
+    let id = installation.id.0.to_string();
+    if tx.execute(
+        "INSERT INTO installations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE
+         SET cli_version=excluded.cli_version WHERE provider=excluded.provider",
+        params![
+            id,
+            encode(&installation.provider)?,
+            encode(&installation.cli_version)?
+        ],
+    )? != 1
+    {
+        return Err(Error::Blocked);
+    }
+    if let Field::Known(account) = snapshot.account {
+        let owner = account.billing_account.0.to_string();
+        let workspace = account.workspace.0.to_string();
+        tx.execute(
+            "INSERT INTO accounts VALUES(?,?,?,?) ON CONFLICT(account,workspace)
+             DO UPDATE SET label=excluded.label,plan=excluded.plan",
+            params![
+                owner,
+                workspace,
+                encode(&snapshot.label)?,
+                encode(&snapshot.plan)?
+            ],
+        )?;
+        let keep: bool =
+            tx.query_row("SELECT retention_days>0 FROM preferences", [], |r| r.get(0))?;
+        if let Field::Known(pools) = &snapshot.pools {
+            for (i, pool) in pools.iter().enumerate() {
+                let Some(confirmed) = snapshot.confirmed_pool(i) else {
+                    continue;
+                };
+                let pool_key = key(confirmed);
+                tx.execute(
+                    "INSERT INTO pools VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                    params![pool_key, owner, workspace, pool.allowance.0.to_string()],
+                )?;
+                tx.execute(
+                    "INSERT INTO sightings VALUES(?,?) ON CONFLICT DO NOTHING",
+                    params![id, pool_key],
+                )?;
+                if keep && let Field::Known(meters) = &pool.meters {
+                    for meter in meters {
+                        let Field::Known(at) = meter.observed_at else {
+                            continue;
+                        };
+                        // A status line sample is read again until a newer one arrives.
+                        tx.execute(
+                            "INSERT INTO observations(pool,installation,observed_at,meter)
+                             SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM observations
+                             WHERE pool=?1 AND installation=?2 AND observed_at=?3
+                             AND json_extract(meter,'$.id')=json_extract(?4,'$.id'))",
+                            params![pool_key, id, timestamp(at.value()), encode(meter)?],
+                        )?;
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -188,64 +260,9 @@ impl Store {
         Ok(())
     }
 
-    /// Only typed fields cross the persistence boundary. Unassociated readings
-    /// cannot be attached to a billing pool or reused by a later login.
     pub fn record(&mut self, snapshot: &Snapshot) -> Result<()> {
         let tx = self.write()?;
-        let installation = &snapshot.installation;
-        let id = installation.id.0.to_string();
-        if tx.execute(
-            "INSERT INTO installations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE
-             SET cli_version=excluded.cli_version WHERE provider=excluded.provider",
-            params![
-                id,
-                encode(&installation.provider)?,
-                encode(&installation.cli_version)?
-            ],
-        )? != 1
-        {
-            return Err(Error::Blocked);
-        }
-        if let Field::Known(account) = snapshot.account {
-            let owner = account.billing_account.0.to_string();
-            let workspace = account.workspace.0.to_string();
-            tx.execute(
-                "INSERT INTO accounts VALUES(?,?,?,?) ON CONFLICT(account,workspace)
-                 DO UPDATE SET label=excluded.label,plan=excluded.plan",
-                params![
-                    owner,
-                    workspace,
-                    encode(&snapshot.label)?,
-                    encode(&snapshot.plan)?
-                ],
-            )?;
-            let keep: bool =
-                tx.query_row("SELECT retention_days>0 FROM preferences", [], |r| r.get(0))?;
-            if let Field::Known(pools) = &snapshot.pools {
-                for (i, pool) in pools.iter().enumerate() {
-                    let Some(confirmed) = snapshot.confirmed_pool(i) else {
-                        continue;
-                    };
-                    let pool_key = key(confirmed);
-                    tx.execute(
-                        "INSERT INTO pools VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
-                        params![pool_key, owner, workspace, pool.allowance.0.to_string()],
-                    )?;
-                    if keep && let Field::Known(meters) = &pool.meters {
-                        for meter in meters {
-                            let Field::Known(at) = meter.observed_at else {
-                                continue;
-                            };
-                            tx.execute(
-                                "INSERT INTO observations(pool,installation,observed_at,meter)
-                                 VALUES(?,?,?,?)",
-                                params![pool_key, id, timestamp(at.value()), encode(meter)?],
-                            )?;
-                        }
-                    }
-                }
-            }
-        }
+        record(&tx, snapshot)?;
         tx.commit()?;
         Ok(())
     }
@@ -357,7 +374,7 @@ impl Store {
             return Err(Error::Blocked);
         }
         tx.execute_batch("DELETE FROM attempts; DELETE FROM observations; DELETE FROM messages;
-            DELETE FROM schedules; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
+            DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
             UPDATE preferences SET retention_days=30;")?;
         tx.commit()?;
         Ok(())

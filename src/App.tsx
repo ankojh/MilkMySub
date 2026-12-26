@@ -9,7 +9,7 @@ const pages = [
   ["Overview", "No subscriptions connected", "Usage and reset times will appear here once you connect a provider. You can explore the app without signing in."],
   ["Schedule", "No schedule set", "No automatic requests are enabled. Opening this app won’t use your allowance."],
   ["Activity", "No activity yet", "There are no subscription checks or scheduled requests to show."],
-  ["Settings", "No providers connected", "This build can check Codex, Claude Code and OpenCode when you ask. It doesn’t save or refresh the results yet."],
+  ["Settings", "No providers connected", "MilkMySub reads a provider only after you check it here. Until you close the app, it then reads Codex again every five minutes while this window is visible, and all checked providers when your computer wakes up."],
 ];
 
 function currentPage() {

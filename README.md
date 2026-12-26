@@ -31,10 +31,11 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 
 - `crates/domain` holds pure domain logic without OS or Tauri dependencies.
 - `crates/storage` owns SQLite migrations, settings, history and the attempt ledger.
+- `crates/refresh` decides when a provider is read, and holds what is known.
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The host exposes only `app_version`, `storage_status`, `provider_clis`, `codex_account`, `claude_account`, `open_code_account`, `claude_status_line` and `change_claude_status_line`. `provider_clis` accepts one operation, `discover`. The three `_account` commands read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The host exposes only `app_version`, `storage_status`, `provider_clis`, `subscriptions`, `refresh_subscription`, `codex_account`, `claude_account`, `open_code_account`, `claude_status_line` and `change_claude_status_line`. `provider_clis` accepts one operation, `discover`. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. The three `_account` commands read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. Tests use a [fake provider CLI](crates/providers/fixtures/fake_cli.rs).
 
@@ -44,17 +45,28 @@ The [Rust domain](crates/domain/src/lib.rs) and [TypeScript schema](src/contract
 
 Assign opaque local UUIDs. Reuse a billing account, workspace and allowance combination only for verified identifiers or an explicit link. Use a distinct local workspace for a personal account. Keep unresolved pools unconfirmed. Labels and installation IDs never establish a match. Keep model groups on separate meters.
 
-A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. The Rust tests and the UI tests share the payloads of [`codex_account`](fixtures/codex-account-v1.json), [`claude_account`](fixtures/claude-account-v1.json) and [`claude_status_line`](fixtures/claude-status-line-v1.json).
+A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. The Rust tests and the UI tests share the payloads of [`codex_account`](fixtures/codex-account-v1.json), [`claude_account`](fixtures/claude-account-v1.json), [`claude_status_line`](fixtures/claude-status-line-v1.json) and [`subscriptions`](fixtures/subscriptions-v1.json).
 
 ## Local storage
 
 At startup the host opens `storage/usage.sqlite3` inside the Tauri application data directory for `com.ankojh.milkmysub`. SQLite ships with the app. On Unix the storage directory is mode 0700 and the file is 0600. Windows inherits the user's application data permissions. Data is local and unencrypted. Keep secrets out of user-defined messages.
 
-The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup (including one on launch) removes at most 500 expired samples. Clearing history by provider keeps settings, other providers and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. These controls are backend operations. The webview has no database access.
+The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup, on launch and after each saved reading, removes at most 500 expired samples. A sample that is read again is stored once. Clearing history by provider keeps settings, other providers and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. These controls are backend operations. The webview has no database access.
 
 A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Never delete a ledger to resolve a lock.
 
 If the app reports that automatic requests are blocked, follow the step it shows: close other instances, free disk space, or check application data permissions, then reopen the app. A database from a newer release requires updating the app. Migrations roll back on failure. With an unavailable ledger the app still opens, blocks every automatic request, and shows the reason and recovery step above each page. It never replaces or deletes the database. A failed launch cleanup is retried at the next launch.
+
+## Refreshing
+
+The [refresh service](crates/refresh/src/lib.rs) is the only place that reads a provider, for the window and for the scheduler. A provider is read only after its check in Settings gave a result, until the app closes. The next launch starts without any.
+
+- **When.** Codex is read every five minutes while the window is visible. Claude Code and OpenCode give no new limits to a refresh, so they are read only on request. When the computer wakes up, every checked provider is read again.
+- **How often.** Requests for a provider that is being read share that reading. At most two background readings run at once, and a slow one never delays another provider. After failures the wait doubles from five minutes up to an hour. If a provider says when to ask again, nothing asks earlier, not even the user.
+- **What is shown.** The last good result stays, with its own observation times, and each limit is marked stale with a reason after a failure, its reset, or ten minutes (an hour for Claude Code). A result replaces the older one as a whole, so a missing field stays missing. It is published only after it is saved. A result from before a sign-out, an account change or a newer check is dropped.
+- **Identity.** Limits belong to a subscription only through the provider's own identifiers or a link by the user. Until then nothing automatic can use them, and known subscriptions that could be the same are listed. A link never moves samples, and it always removes the schedule of the linked subscription, so the user has to agree again. No screen offers links yet.
+
+Before a start the scheduler asks for a stricter reading. It always reads the provider again and refuses limits that are missing or older than it allows.
 
 ## Provider CLIs
 
@@ -68,10 +80,10 @@ The [providers crate](crates/providers/src/lib.rs) finds `codex`, `claude` and `
 
 Windows has no check for folders that anyone can write to. The known folders and confirmation still apply there.
 
-Reading Codex starts `codex app-server` when the user asks. It never starts a thread, a turn or a sign-in. The result is not saved or refreshed yet. [How it works](docs/providers/codex.md#how-the-app-reads-it).
+Reading Codex starts `codex app-server`. It never starts a thread, a turn or a sign-in. [How it works](docs/providers/codex.md#how-the-app-reads-it).
 
-Reading Claude Code runs `claude auth status --json` when the user asks. Limits come from `milkmysub-status-line`, a small program next to the app that Claude Code runs with its status line once the user has confirmed a preview. It keeps two limits in `status-line` inside the application data directory and drops the rest of its input. [How it works, and how to remove it](docs/providers/claude-code.md#how-the-app-reads-it).
+Reading Claude Code runs `claude auth status --json`. Limits come from `milkmysub-status-line`, a small program next to the app that Claude Code runs with its status line once the user has confirmed a preview. It keeps two limits in `status-line` inside the application data directory and drops the rest of its input. [How it works, and how to remove it](docs/providers/claude-code.md#how-the-app-reads-it).
 
-Reading OpenCode runs `opencode auth list` when the user asks. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
+Reading OpenCode runs `opencode auth list`. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 
 Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts.

@@ -1,0 +1,15 @@
+[package]
+name = "mms-refresh"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mms-domain = { path = "../domain" }
+mms-storage = { path = "../storage" }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+time = { version = "0.3", features = ["formatting"] }

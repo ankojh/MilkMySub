@@ -63,6 +63,22 @@ const adapterProblem = z.union([
   z.strictObject({ throttled: z.strictObject({ retry_after: z.unknown() }) }),
 ]);
 
+/** The checked providers. A refresh publishes this after each change. */
+export const subscriptionsV1 = z.strictObject({
+  version: z.literal("v1"),
+  revision: z.int().nonnegative(),
+  subscriptions: z.array(z.strictObject({
+    provider: z.enum(["codex", "claude_code", "open_code"]),
+    passive: z.boolean(),
+    snapshot: snapshotV1.nullable(),
+    problem: z.union([z.strictObject({ provider: adapterProblem }), z.literal("not_saved")]).nullable(),
+    held: z.array(z.strictObject({
+      allowance: id,
+      possible_duplicates: z.array(z.strictObject({ account, allowance: id })),
+    })),
+  })),
+});
+
 const checked = <T extends z.ZodType>(problem: T) => z.strictObject({
   version: z.string().nullable(),
   sign_in: support,
@@ -105,6 +121,7 @@ export type ClaudeV1 = z.infer<typeof claudeV1>;
 export type OpenCodeV1 = z.infer<typeof openCodeV1>;
 export type SetupV1 = z.infer<typeof setupV1>;
 export type RefusedV1 = z.infer<typeof refusedV1>;
+export type SubscriptionsV1 = z.infer<typeof subscriptionsV1>;
 export type ProblemV1 = z.infer<typeof adapterProblem>;
 export type SnapshotV1 = z.infer<typeof snapshotV1>;
 export type MeterV1 = z.infer<typeof meterV1>;

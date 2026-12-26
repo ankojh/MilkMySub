@@ -97,6 +97,7 @@ impl Adapter for OpenCode {
             inspect: report.inspect.may_read(),
             refresh: report.refresh.may_read(),
             execute: false,
+            link: false,
         }
     }
 

@@ -56,6 +56,7 @@ impl FakeProvider {
                 inspect: true,
                 refresh: true,
                 execute: false,
+                link: false,
             },
             refresh_result: None,
             receipt: Err(AdapterError::Unsupported),

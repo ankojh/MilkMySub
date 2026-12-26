@@ -32,7 +32,7 @@ In favor, `opencode run` is [designed for scripts and CI jobs](https://opencode.
 
 ## How the app reads it
 
-When the user asks, the app runs `opencode auth list` and nothing else. It never opens the credential file.
+The app runs `opencode auth list` and nothing else, when the user asks and, after a first check, when the computer wakes up. It never opens the credential file.
 
 - **Shown:** the names of saved providers, with Go, OpenCode Zen (listed as "OpenCode") and other providers kept apart. The file's location and the kind of login are dropped.
 - **Checked:** each block of the list ends with a count. The login kind must follow each name in another text style, so that it is never taken for part of the name. If the count or the layout does not match, the app says that it cannot read the answer.

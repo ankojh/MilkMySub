@@ -179,6 +179,8 @@ impl Adapter for Codex {
             inspect: report.inspect.may_read(),
             refresh: report.refresh.may_read(),
             execute: false,
+            // The local ID stays the same for the next account.
+            link: false,
         }
     }
 

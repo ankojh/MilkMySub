@@ -30,7 +30,7 @@ The [app server](https://developers.openai.com/codex/app-server) is meant for "d
 
 ## How the app reads it
 
-The [adapter](../../crates/providers/src/codex.rs) starts an app server for each check and ends it afterwards, also when the app closes.
+The [adapter](../../crates/providers/src/codex.rs) starts an app server for each check or [refresh](../../README.md#refreshing) and ends it afterwards, also when the app closes.
 
 - It asks for limits only with a ChatGPT sign-in, and refuses anything the server asks of it, such as tokens or approvals.
 - After an exit, an incomplete message or an overload error it tries twice more, 0.25 and 1 second later. A whole check may take 30 seconds.

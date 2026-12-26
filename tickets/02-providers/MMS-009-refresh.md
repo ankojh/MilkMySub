@@ -20,7 +20,7 @@ The UI and scheduler read the same subscription data. A slow or unavailable prov
 
 ## Acceptance tests
 
-- [ ] Submit ten concurrent refreshes for the same account. The fake adapter must receive one call. A hung adapter must not block another account.
-- [ ] Advance the fake clock through backoff, a provider retry instruction, offline mode, resume, and recovery.
-- [ ] Log out while a refresh is pending. The old result must be discarded. New account data must require new scheduling consent.
-- [ ] A successful refresh with missing fields must not inherit a usable balance from an older snapshot.
+- [x] Submit ten concurrent refreshes for the same account. The fake adapter must receive one call. A hung adapter must not block another account.
+- [x] Advance the fake clock through backoff, a provider retry instruction, offline mode, resume, and recovery.
+- [x] Log out while a refresh is pending. The old result must be discarded. New account data must require new scheduling consent.
+- [x] A successful refresh with missing fields must not inherit a usable balance from an older snapshot.

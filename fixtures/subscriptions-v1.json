@@ -1,0 +1,378 @@
+{
+  "revision": 6,
+  "subscriptions": [
+    {
+      "held": [],
+      "passive": false,
+      "problem": {
+        "provider": {
+          "throttled": {
+            "retry_after": null
+          }
+        }
+      },
+      "provider": "codex",
+      "snapshot": {
+        "account": {
+          "known": {
+            "billing_account": "00000000-0000-4000-8000-000000000002",
+            "workspace": "00000000-0000-4000-8000-000000000003"
+          }
+        },
+        "auth": {
+          "known": "subscription"
+        },
+        "billing": {
+          "known": "subscription"
+        },
+        "installation": {
+          "cli_version": {
+            "known": "0.0.0-test"
+          },
+          "id": "00000000-0000-4000-8000-000000000001",
+          "provider": "codex"
+        },
+        "label": {
+          "known": "Example"
+        },
+        "observed_at": {
+          "known": "2026-01-01T00:00:00Z"
+        },
+        "plan": {
+          "known": "Sample"
+        },
+        "pools": {
+          "known": [
+            {
+              "allowance": "00000000-0000-4000-8000-000000000004",
+              "identity": "verified",
+              "meters": {
+                "known": [
+                  {
+                    "duration_seconds": {
+                      "known": 18000
+                    },
+                    "freshness": {
+                      "stale": "not_reported"
+                    },
+                    "id": "00000000-0000-4000-8000-000000000006",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "short"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "known": {
+                                "limit": {
+                                  "known": 100.0
+                                },
+                                "unit": "requests",
+                                "used": 25.0
+                              }
+                            },
+                            "used": 25.0
+                          }
+                        },
+                        "window": "active"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-01-01T05:00:00Z"
+                    },
+                    "rule": {
+                      "known": "first_use"
+                    },
+                    "scope": {
+                      "known": {
+                        "model_group": "alpha"
+                      }
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  },
+                  {
+                    "duration_seconds": {
+                      "known": 604800
+                    },
+                    "freshness": {
+                      "stale": "not_reported"
+                    },
+                    "id": "00000000-0000-4000-8000-000000000008",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "weekly"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "missing": "not_reported"
+                            },
+                            "used": 100.0
+                          }
+                        },
+                        "window": "exhausted"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-01-08T00:00:00Z"
+                    },
+                    "rule": {
+                      "known": "fixed"
+                    },
+                    "scope": {
+                      "known": "account"
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "allowance": "00000000-0000-4000-8000-000000000005",
+              "identity": "verified",
+              "meters": {
+                "known": [
+                  {
+                    "duration_seconds": {
+                      "missing": "not_reported"
+                    },
+                    "freshness": {
+                      "stale": "not_reported"
+                    },
+                    "id": "00000000-0000-4000-8000-000000000007",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "monthly"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "missing": "not_reported"
+                            },
+                            "used": 10.0
+                          }
+                        },
+                        "window": "active"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-02-01T00:00:00Z"
+                    },
+                    "rule": {
+                      "known": "fixed"
+                    },
+                    "scope": {
+                      "known": "shared"
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "source": {
+          "known": "cli"
+        },
+        "version": "v1"
+      }
+    },
+    {
+      "held": [
+        {
+          "allowance": "00000000-0000-0000-0000-000000000040",
+          "possible_duplicates": []
+        }
+      ],
+      "passive": true,
+      "problem": null,
+      "provider": "claude_code",
+      "snapshot": {
+        "account": {
+          "missing": "not_reported"
+        },
+        "auth": {
+          "known": "subscription"
+        },
+        "billing": {
+          "known": "subscription"
+        },
+        "installation": {
+          "cli_version": {
+            "known": "0.0.0-test"
+          },
+          "id": "00000000-0000-0000-0000-000000000030",
+          "provider": "claude_code"
+        },
+        "label": {
+          "known": "Example"
+        },
+        "observed_at": {
+          "known": "2026-01-01T00:00:00Z"
+        },
+        "plan": {
+          "known": "Sample"
+        },
+        "pools": {
+          "known": [
+            {
+              "allowance": "00000000-0000-0000-0000-000000000040",
+              "identity": "unresolved",
+              "meters": {
+                "known": [
+                  {
+                    "duration_seconds": {
+                      "known": 18000
+                    },
+                    "freshness": "fresh",
+                    "id": "00000000-0000-4000-8000-000000000006",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "short"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "known": {
+                                "limit": {
+                                  "known": 100.0
+                                },
+                                "unit": "requests",
+                                "used": 25.0
+                              }
+                            },
+                            "used": 25.0
+                          }
+                        },
+                        "window": "active"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-01-01T05:00:00Z"
+                    },
+                    "rule": {
+                      "known": "first_use"
+                    },
+                    "scope": {
+                      "known": {
+                        "model_group": "alpha"
+                      }
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  },
+                  {
+                    "duration_seconds": {
+                      "known": 604800
+                    },
+                    "freshness": "fresh",
+                    "id": "00000000-0000-4000-8000-000000000008",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "weekly"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "missing": "not_reported"
+                            },
+                            "used": 100.0
+                          }
+                        },
+                        "window": "exhausted"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-01-08T00:00:00Z"
+                    },
+                    "rule": {
+                      "known": "fixed"
+                    },
+                    "scope": {
+                      "known": "account"
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "source": {
+          "known": "cli"
+        },
+        "version": "v1"
+      }
+    },
+    {
+      "held": [],
+      "passive": false,
+      "problem": null,
+      "provider": "open_code",
+      "snapshot": {
+        "account": {
+          "missing": "signed_out"
+        },
+        "auth": {
+          "known": "signed_out"
+        },
+        "billing": {
+          "known": "subscription"
+        },
+        "installation": {
+          "cli_version": {
+            "known": "0.0.0-test"
+          },
+          "id": "00000000-0000-0000-0000-000000000050",
+          "provider": "open_code"
+        },
+        "label": {
+          "known": "Example"
+        },
+        "observed_at": {
+          "known": "2026-01-01T00:00:00Z"
+        },
+        "plan": {
+          "known": "Sample"
+        },
+        "pools": {
+          "missing": "signed_out"
+        },
+        "source": {
+          "known": "cli"
+        },
+        "version": "v1"
+      }
+    }
+  ],
+  "version": "v1"
+}

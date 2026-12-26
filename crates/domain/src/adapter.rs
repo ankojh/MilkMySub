@@ -9,6 +9,9 @@ pub struct Capabilities {
     pub inspect: bool,
     pub refresh: bool,
     pub execute: bool,
+    /// An allowance without a provider identity gets a new local ID with every
+    /// sign-in, so a link by the user can never reach the next account.
+    pub link: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
