@@ -28,7 +28,7 @@ export function Providers() {
 
 /** The first run. The user can leave it at any time. */
 export function Setup({ finish }: { finish: () => void }) {
-  const any = useSubscriptions().some(signedIn);
+  const any = useSubscriptions().subscriptions.some(signedIn);
   return <>
     <section className="intro">
       <h2>Connect your subscriptions</h2>

@@ -74,6 +74,8 @@ export function App() {
   /** Null until it is known, so that setup never flashes. */
   const [finished, setFinished] = useState<boolean | null>(null);
   const [unsaved, setUnsaved] = useState(false);
+  // Keep reset checks deduplicated across page changes.
+  const [resets] = useState(() => new Map<string, string>());
   const top = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const navigate = () => setPage(currentPage());
@@ -110,7 +112,7 @@ export function App() {
       <h1 ref={top} tabIndex={-1} aria-live="polite">{title}</h1>
       {unsaved && <p role="alert">This couldn’t be saved, so setup opens again next time.</p>}
       {title !== "Overview" ? intro : finished === null ? null
-        : finished ? <Overview empty={intro} /> : <Setup finish={finish} />}
+        : finished ? <Overview resets={resets} empty={intro} /> : <Setup finish={finish} />}
       {title === "Settings" && <Providers />}
     </main>
     <footer><Version /></footer>

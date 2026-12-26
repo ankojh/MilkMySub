@@ -1,17 +1,23 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { known } from "./checked";
-import type { SubscriptionsV1 } from "./contracts";
-import { onSubscriptions, readSubscriptions } from "./desktop";
+import type { ProviderIdV1, SubscriptionsV1 } from "./contracts";
+import { onSubscriptions, readSubscriptions, refreshSubscription } from "./desktop";
 
 export type Subscription = SubscriptionsV1["subscriptions"][number];
 
-/** Everything that is known about the connected providers, kept up to date. */
-export function useSubscriptions(): Subscription[] {
+/** Events can overtake both the initial read and a manual refresh. */
+export function useSubscriptions() {
   const [state, setState] = useState<SubscriptionsV1 | null>(null);
+  const publish = useCallback((next: SubscriptionsV1) => {
+    setState(last => last && last.revision > next.revision ? last : next);
+  }, []);
+  const refresh = useCallback(async (provider: ProviderIdV1) => {
+    publish(await refreshSubscription(provider));
+  }, [publish]);
   useEffect(() => {
     let active = true;
     const show = (next: SubscriptionsV1) => {
-      if (active) setState(last => last && last.revision > next.revision ? last : next);
+      if (active) publish(next);
     };
     const listening = onSubscriptions(show).catch(() => undefined);
     readSubscriptions().then(show, () => {});
@@ -19,8 +25,8 @@ export function useSubscriptions(): Subscription[] {
       active = false;
       void listening.then(unlisten => unlisten?.());
     };
-  }, []);
-  return state?.subscriptions ?? [];
+  }, [publish]);
+  return { subscriptions: state?.subscriptions ?? [], refresh };
 }
 
 export function signedIn({ snapshot }: Subscription) {

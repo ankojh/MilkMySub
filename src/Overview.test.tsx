@@ -1,0 +1,140 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import fixture from "../fixtures/subscriptions-v1.json";
+import openCode from "../fixtures/opencode-account-v1.json";
+import { subscriptionsV1, snapshotV1, type SubscriptionsV1 } from "./contracts";
+import { readSubscriptions, refreshSubscription, onSubscriptions } from "./desktop";
+import { Overview } from "./Overview";
+import { countdown, localTime } from "./Usage";
+import { known, metersOf } from "./checked";
+
+vi.mock("./desktop", () => ({
+  readSubscriptions: vi.fn(), refreshSubscription: vi.fn(), onSubscriptions: vi.fn(),
+}));
+
+let state: SubscriptionsV1;
+let publish: (s: SubscriptionsV1) => void;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-01-01T04:59:58Z"));
+  state = subscriptionsV1.parse(fixture);
+  state.subscriptions = state.subscriptions.slice(0, 1);
+  state.subscriptions[0].problem = null;
+  for (const meter of metersOf(state.subscriptions[0].snapshot!)) {
+    meter.freshness = "fresh";
+    meter.observed_at = { known: "2026-01-01T04:59:00Z" };
+  }
+  vi.mocked(readSubscriptions).mockResolvedValue(state);
+  vi.mocked(refreshSubscription).mockResolvedValue(state);
+  vi.mocked(onSubscriptions).mockImplementation(async show => {
+    publish = show;
+    return () => {};
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
+  localStorage.clear();
+});
+
+async function open(resets = new Map<string, string>()) {
+  await act(async () => { render(<Overview resets={resets} empty={null} />); });
+}
+
+it("labels each pool and explains the weekly block even with the whole short allowance left", async () => {
+  const meters = metersOf(state.subscriptions[0].snapshot!);
+  [0, 100, 99].forEach((used, i) => {
+    meters[i].reading = { known: { usage: { percentage: { used, native: { missing: "unsupported" } } }, window: "unknown" } };
+  });
+  await open();
+  screen.getByText("Billing pool 2");
+  screen.getByText(/Weekly limit exhausted/);
+  const bars = screen.getAllByRole("meter");
+  expect(bars.map(bar => bar.getAttribute("aria-valuetext"))).toEqual(["0% used", "100% used", "99% used"]);
+  screen.getByRole("meter", { name: /Model group · alpha/ });
+  screen.getByRole("meter", { name: /Shared/ });
+  for (const remaining of [100, 0, 1]) screen.getByText(remaining + "% remaining");
+});
+
+it("asks once at expiry, retains the old value through an unchanged reply and accepts new evidence", async () => {
+  const resets = new Map<string, string>();
+  await open(resets);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  expect(refreshSubscription).not.toHaveBeenCalled();
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  screen.getByText(/Reset pending/);
+  screen.getByText(/Last seen · 25% used/);
+  await act(() => vi.advanceTimersByTimeAsync(10000));
+  cleanup();
+  await open(resets);
+  screen.getByText(/Reset pending/);
+  expect(refreshSubscription).toHaveBeenCalledExactlyOnceWith("codex");
+  const next = structuredClone(state);
+  next.revision++;
+  const meter = metersOf(next.subscriptions[0].snapshot!)[0];
+  meter.observed_at = { known: "2026-01-01T05:00:12Z" };
+  meter.reset_at = { known: "2026-01-01T10:00:12Z" };
+  act(() => publish(next));
+  expect(screen.queryByText(/Reset pending/)).toBeNull();
+  screen.getByText("75% remaining");
+});
+
+it.each([
+  ["America/New_York", "2026-03-08T06:59:00Z", "2026-03-08T07:01:00Z", "1:59", "3:01"],
+  ["America/New_York", "2026-11-01T05:59:00Z", "2026-11-01T06:01:00Z", "1:59", "1:01"],
+  ["Asia/Tokyo", "2026-01-01T14:59:00Z", "2026-01-01T15:01:00Z", "Jan 1", "Jan 2"],
+])("counts elapsed time in %s from %s", (zone, from, to, before, after) => {
+  expect(localTime(from, zone, "en-US")).toContain(before);
+  expect(localTime(to, zone, "en-US")).toContain(after);
+  expect(countdown(Date.parse(to) - Date.parse(from))).toBe("2m 0s");
+});
+
+it("distinguishes missing limits, a passive reset and a failed check", async () => {
+  const [, claude, go] = subscriptionsV1.parse(fixture).subscriptions;
+  go.snapshot = snapshotV1.parse(openCode.go.answer.read.snapshot);
+  state.subscriptions.push(claude, go);
+  const pools = known(state.subscriptions[0].snapshot!.pools)!;
+  pools[0].meters = { missing: "unsupported" };
+  metersOf(state.subscriptions[0].snapshot!)[0].reading = { missing: "unsupported" };
+  vi.mocked(refreshSubscription).mockRejectedValueOnce(Error());
+  await open();
+  const codex = within(screen.getByRole("region", { name: "Codex" }));
+  codex.getByText("Usage not reported");
+  expect(codex.queryByRole("meter")).toBeNull();
+  await act(async () => fireEvent.click(codex.getByText("Refresh")));
+  codex.getByText("Retry");
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  screen.getByText(/supply a new status line/);
+  expect(refreshSubscription).toHaveBeenLastCalledWith("claude_code");
+  const goRow = within(screen.getByRole("region", { name: "OpenCode Go" }));
+  goRow.getByText("Limits not reported.");
+  expect(goRow.queryByRole("meter")).toBeNull();
+});
+
+it("keeps focus on refresh and restores visibility independently of the connection", async () => {
+  await open();
+  const button = screen.getByText("Refresh");
+  button.focus();
+  await act(async () => fireEvent.click(button));
+  expect(document.activeElement).toBe(button);
+  fireEvent.click(screen.getByText("Hide"));
+  cleanup();
+  await open();
+  expect(screen.queryByRole("meter")).toBeNull();
+  fireEvent.click(screen.getByText("Show"));
+  expect(screen.getAllByRole("meter")).toHaveLength(3);
+  expect(refreshSubscription).toHaveBeenCalledTimes(1);
+});
+
+it("ages passive readings without another event or a provider check", async () => {
+  const claude = subscriptionsV1.parse(fixture).subscriptions[1];
+  state.subscriptions = [claude];
+  vi.setSystemTime(new Date("2026-01-01T00:59:59Z"));
+  await open();
+  expect(screen.queryByText(/Stale/)).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(2000));
+  expect(screen.getAllByText(/Stale/)).toHaveLength(2);
+  expect(refreshSubscription).not.toHaveBeenCalled();
+});

@@ -11,6 +11,12 @@ MilkMySub reads your existing CLI sign-ins and shows available plans, usage and 
 
 Tab and Shift+Tab move between controls. Enter activates the focused button. Each provider announces its own check status.
 
+## Overview
+
+Each bar shows the percentage used. Open **Details** for the remaining amount and local time zone. Check every limit in a billing pool. An exhausted weekly limit can still block use after a short reset. The countdown asks for a refresh at expiry. Until new limits arrive, the old reading is marked pending. **Refresh** and **Retry** respect provider pauses. Claude Code needs a new status line observation. OpenCode does not report Go usage.
+
+**Manage account** opens Settings. **Hide** collapses a provider while checks continue. **Show** restores it. The webview stores only a visibility flag per hidden provider in local storage, separate from SQLite. These flags survive an app restart and a database reset.
+
 ## Develop
 
 Install Node.js 24 with npm and stable Rust through rustup, including rustfmt and Clippy. The project targets these minimum OS versions. They are support targets, not a record of testing on every minimum version.

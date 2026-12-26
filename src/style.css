@@ -57,3 +57,38 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margi
 dt { color: #50625c; }
 dd { margin: 0; overflow-wrap: anywhere; }
 footer { padding: 16px 0; font-size: 14px; color: #50625c; }
+
+nav { flex-wrap: wrap; row-gap: 0; }
+.subscription { overflow-wrap: anywhere; padding: clamp(14px, 3vw, 26px); }
+.line { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 16px; }
+.subscription button.link, .subscription h2, .subscription h4 { margin: 0; }
+.subscription h2 { font-size: 1.35rem; }
+.subscription h3 { margin: 1em 0 .35em; font-size: 1rem; }
+.subscription h4 { font-size: 1rem; font-weight: 600; }
+.subscription small { font-size: .875rem; }
+.subscription .actions { align-items: center; gap: 10px 18px; }
+.subscription p:empty { margin: 0; }
+.usage { border-top: 1px solid #ccd9d4; padding: .75em 0; font-variant-numeric: tabular-nums; }
+.usage meter { display: block; width: 100%; height: 1.25em; margin-bottom: .25em; }
+.usage meter::-webkit-meter-optimum-value { background: #108564; }
+.usage meter::-moz-meter-bar { background: #108564; }
+.usage summary { cursor: pointer; color: #086349; margin-top: .25em; }
+.usage summary:focus-visible { outline: 3px solid #265bcc; outline-offset: 2px; }
+.blocked { color: #a13713; }
+
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; background: #10201e; color: #edfaf5; }
+  section, pre { background: #192e2b; border-color: #415650; }
+  nav, .usage { border-color: #415650; }
+  p, dt, small, nav a, footer, .installations li span { color: #bbcec8; }
+  section p.status, nav a[aria-current] { color: #edfaf5; }
+  a, button.link, button.link:hover, button.quiet, .usage summary { color: #89ecc5; }
+  button.quiet { box-shadow: inset 0 0 0 1px #89ecc5; }
+  button.quiet:hover { background: #24413a; }
+  .notice { background: #362a17; }
+  .blocked { color: #ffb395; }
+  :root :focus-visible { outline-color: #9acbff; }
+  .intro svg { color: #153a34; }
+}
+.exhausted meter::-webkit-meter-optimum-value { background: #ca562c; }
+.exhausted meter::-moz-meter-bar { background: #ca562c; }

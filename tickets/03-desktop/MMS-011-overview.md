@@ -20,7 +20,9 @@ A user can see which provider has capacity, when the next reset occurs, and how 
 
 ## Acceptance tests
 
-- [ ] Render synthetic accounts at 0, 99, and 100 percent. Verify correct remaining values and text alternatives. Unknown must not render as zero.
-- [ ] Check a reset across local midnight and a daylight saving change. Verify that an expired sample stays pending until a new observation arrives.
-- [ ] Test an account with a full short-term meter and an exhausted weekly allowance. The row must explain which limit blocks use.
-- [ ] Capture narrow and wide views in both themes. Check keyboard navigation and focus after an update.
+- [x] Render synthetic accounts at 0, 99, and 100 percent. Verify correct remaining values and text alternatives. Unknown must not render as zero.
+- [x] Check a reset across local midnight and a daylight saving change. Verify that an expired sample stays pending until a new observation arrives.
+- [x] Test an account with a full short-term meter and an exhausted weekly allowance. The row must explain which limit blocks use.
+- [x] Capture narrow and wide views in both themes. Check keyboard navigation and focus after an update.
+
+Verified with synthetic subscriptions in Vitest and Chromium on Ubuntu 24.04. The clock tests cover Tokyo midnight and both New York daylight saving transitions. Captured 520 × 420 and 1100 × 840 viewports in both themes with simulated desktop IPC. Tab and Enter refreshed a reading while retaining visible focus. At 200% text with an unbroken long account name, the page fit horizontally. Native screen reader output and live accounts were not tested.
