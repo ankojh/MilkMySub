@@ -241,6 +241,7 @@ pub fn hide_on_close<R: Runtime>(window: &tauri::Window<R>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mms_scheduler::decide::Pause;
     use std::sync::atomic::{AtomicBool, Ordering};
 
     fn fake() -> Login {
@@ -297,5 +298,13 @@ mod tests {
         assert!(service.change(Action::Login(true)).failed);
         assert_eq!(service.current().login, Some(false));
         assert!(service.change(Action::CloseToTray(true)).failed);
+
+        // The database still says "on", but the pause of this session counts.
+        *ledger.lock().unwrap() = Ok(Store::open(home.path()).unwrap());
+        let on = ledger.lock().unwrap().as_ref().unwrap().preferences();
+        let on = on.unwrap().scheduling;
+        assert!(on && service.current().paused);
+        let pause = Pause::combined(Some(service.current().paused), Some(!on));
+        assert_eq!(pause, Pause::combined(Some(true), Some(true)));
     }
 }

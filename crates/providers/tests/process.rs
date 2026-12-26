@@ -1,7 +1,10 @@
 //! Running CLIs: limits, cancellation, process trees and isolation.
 mod common;
 use common::{Home, starts};
-use mms_domain::ProviderId::Codex;
+use mms_domain::{
+    Permission,
+    ProviderId::{ClaudeCode, Codex, OpenCode},
+};
 use mms_providers::{
     Call, Diagnostic, Executable, Operation, Outcome, Output, RunError, Session, run,
 };
@@ -82,6 +85,43 @@ fn arguments_and_input_arrive_untouched_in_a_clean_environment() {
     assert!(lines[3].contains("PATH"));
     assert!(!marker.exists());
     assert_eq!(starts(executable.resolved()), 1);
+}
+
+#[test]
+fn a_start_is_refused_before_the_cli_runs_unless_that_provider_is_cleared() {
+    let home = Home::new();
+    let report = args(&["report"]);
+    let call = Call {
+        operation: Operation::Start,
+        args: &report,
+        input: b"hello",
+        timeout: LONG,
+        max_output: 100_000,
+    };
+    for (provider, name, other) in [
+        (Codex, "codex", ClaudeCode),
+        (ClaudeCode, "claude", OpenCode),
+        (OpenCode, "opencode", Codex),
+    ] {
+        let cli = home.install(&format!(".local/bin/{name}"));
+        let shipped = home.catalog().executable(provider).unwrap();
+        let wrong = shipped.clone().with_permission(Permission::fake(other));
+        for locked in [&shipped, &wrong] {
+            let (result, diagnostic) = run(locked, &call, &|| false);
+            let refused = RunError {
+                outcome: Outcome::NotCleared,
+                started: false,
+            };
+            assert_eq!(result.unwrap_err(), refused);
+            assert_eq!(diagnostic.outcome, Outcome::NotCleared);
+            assert!(Session::start(locked, Operation::Start, &report, 1000).is_none());
+        }
+        assert_eq!(starts(&cli), 0, "{name}");
+
+        let cleared = shipped.with_permission(Permission::fake(provider));
+        assert!(run(&cleared, &call, &|| false).0.is_ok());
+        assert_eq!(starts(&cli), 1, "{name}");
+    }
 }
 
 #[test]

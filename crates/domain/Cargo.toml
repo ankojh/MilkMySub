@@ -8,5 +8,10 @@ serde = { version = "1", features = ["derive"] }
 time = { version = "0.3", features = ["parsing", "formatting"] }
 uuid = { version = "1", features = ["serde"] }
 
+[features]
+# Lets tests pretend that a provider is cleared. Only for [dev-dependencies]:
+# a release build with it does not compile.
+fake-permission = []
+
 [dev-dependencies]
 serde_json = "1"

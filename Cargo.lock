@@ -1698,6 +1698,7 @@ dependencies = [
  "mms-domain",
  "mms-providers",
  "mms-refresh",
+ "mms-scheduler",
  "mms-storage",
  "open",
  "rfd",
@@ -1794,6 +1795,7 @@ version = "0.1.0"
 dependencies = [
  "jiff",
  "mms-domain",
+ "serde",
  "serde_json",
  "time",
 ]

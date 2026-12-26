@@ -1,7 +1,7 @@
 //! Reads the audited response shapes into the shared contracts. The
 //! adapters give the same results (`codex.rs`, `claude.rs`, `opencode.rs`).
-use mms_domain::{Auth, Billing, Percentage, ProviderId, UtcInstant};
-use mms_providers::{Evidence, compatibility};
+use mms_domain::{Auth, Billing, Percentage, ProviderId, StartEvidence, UtcInstant};
+use mms_providers::{Evidence, compatibility, start_evidence};
 use serde_json::{Value, from_str, json, to_value};
 use time::OffsetDateTime;
 
@@ -182,7 +182,10 @@ fn an_untested_version_is_still_read_but_never_started() {
                     assert!(now.reason.starts_with("Not tested with this version."));
                 }
             }
-            assert!(!report.may_start());
+            assert_eq!(
+                start_evidence(provider, version),
+                StartEvidence::UntestedVersion
+            );
             for support in [report.inspect, report.refresh, report.automatic_start] {
                 assert!(!support.reason.is_empty() && !support.instead.is_empty());
             }
@@ -190,28 +193,21 @@ fn an_untested_version_is_still_read_but_never_started() {
     }
 }
 
-/// Changing this needs new evidence in `docs/providers`.
+/// Changing this needs new evidence in `docs/providers`. Permission is apart
+/// from it, and has its own test in the domain crate.
 #[test]
-fn no_provider_is_cleared_for_automatic_starts() {
-    for (provider, audited, other) in [
-        (ProviderId::Codex, Evidence::Unknown, Evidence::Unknown),
-        (
-            ProviderId::ClaudeCode,
-            Evidence::NotPermitted,
-            Evidence::NotPermitted,
-        ),
-        (
-            ProviderId::OpenCode,
-            Evidence::Unavailable,
-            Evidence::Unknown,
-        ),
+fn no_provider_can_prove_what_a_start_needs() {
+    for (provider, audited) in [
+        (ProviderId::Codex, Evidence::Unknown),
+        (ProviderId::ClaudeCode, Evidence::Unavailable),
+        (ProviderId::OpenCode, Evidence::Unavailable),
     ] {
-        let tested = compatibility(provider, None).tested_version;
-        for (version, expected) in [(Some(tested), audited), (None, other)] {
-            let report = compatibility(provider, version);
-            assert_eq!(report.automatic_start.evidence, expected);
-            assert!(!report.may_start());
-        }
+        let tested = Some(compatibility(provider, None).tested_version);
+        let report = compatibility(provider, tested);
+        assert_eq!(report.automatic_start.evidence, audited);
+        assert_eq!(start_evidence(provider, tested), StartEvidence::Incomplete);
+        let other = compatibility(provider, None).automatic_start;
+        assert_eq!(other.evidence, Evidence::Unknown);
     }
 }
 

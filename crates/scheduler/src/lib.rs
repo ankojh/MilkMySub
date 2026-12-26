@@ -4,8 +4,10 @@
 //! the same result on every OS, because the time zone data is bundled.
 //!
 //! A [`Plan`] is a suggestion and never permission to send. It names no
-//! account and no message, and nothing in it can start a request.
+//! account and no message, and nothing in it can start a request. Whether a
+//! planned start may go out is for [`decide`], right before it.
 mod day;
+pub mod decide;
 mod window;
 mod zone;
 

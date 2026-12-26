@@ -53,7 +53,7 @@ export const snapshotV1 = z.strictObject({
 });
 
 const support = z.strictObject({
-  evidence: z.enum(["verified", "documented", "untested", "unknown", "unavailable", "not_permitted"]),
+  evidence: z.enum(["verified", "documented", "untested", "unknown", "unavailable"]),
   reason: z.string(),
   instead: z.string(),
 });

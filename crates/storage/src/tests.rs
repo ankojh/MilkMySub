@@ -107,6 +107,45 @@ fn upgrade_reopens_identically_and_failed_ddl_rolls_back() {
 }
 
 #[test]
+fn a_covered_workday_is_reported_apart_from_the_own_claim() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let later = Slot {
+        start: at(13),
+        until: at(18),
+        ..slot
+    };
+    let tomorrow = Slot {
+        start: at(23),
+        until: "2026-01-02T04:00:00Z".to_owned().try_into().unwrap(),
+        work_date: date!(2026 - 01 - 02),
+        ..slot
+    };
+    assert!(!db.taken(slot, None).unwrap());
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    assert!(db.taken(slot, None).unwrap());
+    assert!(!db.taken(slot, Some(id)).unwrap());
+    assert!(db.taken(later, None).unwrap());
+    assert!(!db.taken(tomorrow, None).unwrap());
+    // Nobody knows whether it was sent, so it counts.
+    db.transition(id, State::Dispatching, at(7), Reason::Approved)
+        .unwrap();
+    db.transition(id, State::Uncertain, at(8), Reason::UnknownDelivery)
+        .unwrap();
+    assert!(db.taken(later, None).unwrap());
+
+    // Surely not sent: another time that day is free, the same one is not.
+    let dir = tempdir().unwrap();
+    let (mut db, _) = setup(dir.path());
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    db.transition(id, State::Skipped, at(7), Reason::Paused)
+        .unwrap();
+    assert!(!db.taken(later, None).unwrap());
+    assert!(db.taken(slot, None).unwrap());
+    assert!(db.claim(slot, at(7)).unwrap().is_none());
+}
+
+#[test]
 fn two_connections_one_durable_claim() {
     let dir = tempdir().unwrap();
     let (first, slot) = setup(dir.path());

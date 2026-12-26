@@ -54,13 +54,13 @@ Start the desktop app with **`npm run dev`**. It can run offline after installat
 
 Run **`npm run verify`** for Rust formatting, TypeScript, Vite, UI tests, Clippy, Rust tests and a debug desktop build with embedded assets. This produces an executable under `target/debug` without bundling an installer. [GitHub Actions](https://github.com/ankojh/MilkMySub/actions/workflows/verify.yml) runs the same command for pull requests and pushes to main on Linux, macOS and Windows.
 
-For headless work without desktop dependencies, run `cargo test --locked --workspace --exclude milkmysub`. Each library has its own Cargo test target.
+For headless work without desktop dependencies, run `cargo test --locked --workspace --exclude milkmysub`. Each library has its own Cargo test target. `cargo test --release` fails on purpose: the tests inject a permission that a release build must not contain.
 
 - `crates/domain` holds pure domain logic without OS or Tauri dependencies.
 - `crates/storage` owns SQLite migrations, settings, history and the attempt ledger.
 - `crates/refresh` decides when a provider is read, and holds what is known.
 - `crates/providers` holds the CLI adapters.
-- `crates/scheduler` plans the first request of a workday, without clock, storage or provider access.
+- `crates/scheduler` plans the first request of a workday and decides whether it may go out, without clock, storage or provider access.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
 The desktop bridge exposes `app_version` and `storage_status`. Setup uses `setup_state`, `finish_setup` and `disconnect_provider`. The host lists programs with `provider_installations`, opens a native picker with `locate_installation` and accepts an installation ID through `choose_installation`. Only the host can use the dialog plugin. `open_install_page` opens one of four fixed documentation addresses in the default browser. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. `codex_account`, `claude_account` and `open_code_account` read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
@@ -94,11 +94,11 @@ The [refresh service](crates/refresh/src/lib.rs) is the only place that reads a 
 - **What is shown.** The last good result stays, with its own observation times, and each limit is marked stale with a reason after a failure, its reset, or ten minutes (an hour for Claude Code). A result replaces the older one as a whole, so a missing field stays missing. It is published only after it is saved. A result from before a sign-out, an account change or a newer check is dropped. If a result names no account, a different label or plan also counts as an account change.
 - **Identity.** Limits belong to a subscription only through the provider's own identifiers or a link by the user. Until then nothing automatic can use them, and known subscriptions that could be the same are listed. A link never moves samples, and it always removes the schedule of the linked subscription, so the user has to agree again. No screen offers links yet.
 
-Before a start the scheduler asks for a stricter reading. It always reads the provider again and refuses limits that are missing or older than it allows.
+Before a start the scheduler asks for a stricter reading. It always reads the provider again and refuses limits that are missing or older than it allows. That shows only that the limits are recent. Whether the start may go out is for the [send decision](#send-decision).
 
 ## Schedule planner
 
-The [planner](crates/scheduler/src/lib.rs) suggests when to send the first request of a workday. No screen uses it yet. A plan is never permission to send: that will be a separate check right before a start.
+The [planner](crates/scheduler/src/lib.rs) suggests when to send the first request of a workday. No screen uses it yet. A plan is never permission to send. That is a [separate decision](#send-decision) right before a start.
 
 - **What it needs.** One short limit whose window starts with the first request, and its length, both as reported by the provider. For weekly-only plans, unknown rules or unknown lengths it returns a reason and never assumes five hours. How long an allowance lasts at work is the user's own estimate, never a reading.
 - **What it compares.** The day without an early request, and early starts in 15-minute steps shorter than one window. It takes the one with the least waiting, the latest on a tie, and none if nothing improves. A manual time works without an estimate and then predicts no waiting.
@@ -106,6 +106,21 @@ The [planner](crates/scheduler/src/lib.rs) suggests when to send the first reque
 - **Time.** A shift belongs to the local date on which it starts. A local time that the clock skips moves to the next minute that exists, and a repeated one means the first. The plan lists both. Zone rules come from the IANA data bundled through `jiff-tzdb`, the same on every OS. Update that dependency to get new rules.
 
 The tests compare 4,000 generated days with a separate minute-by-minute simulation. The seed is fixed, so a failure repeats.
+
+## Send decision
+
+**Automatic sending is locked for every provider.** [permission.rs](crates/domain/src/permission.rs) holds one reviewed constant per provider, and all three say "not cleared". No setting, environment variable, file or database value changes it. Turning one on is a code change and a release. It is checked in the decision and again directly before a CLI is started to send. One test fails if a provider is cleared, and another checks that the decision never allows anything with these constants.
+
+[`decide`](crates/scheduler/src/decide.rs) is a pure function for preview and execution alike. Nothing calls it yet, and nothing in the app can send. It answers Allow until a time, Recheck from a time, or Skip, with every reason it found. The permission is reported apart from the technical reasons, so it stays visible what else is missing. Each reason has a short text, a next step and a kind: temporary, changeable by the user or a reset, a limitation, or over for this start.
+
+- **Unknown blocks.** Zero percent used, a reset in the past or a plan name do not show that no window runs. Only the provider's own word in a reading at most 60 seconds old does. Otherwise the user can set a reminder and check by hand. The 60 seconds are a starting default and also apply to limits that arrive only while the provider's program is used.
+- **Every limit counts.** That includes limits of the whole account that come with another allowance. A limit that the provider does not mention is unknown. Its check is dropped only if the provider says that it does not exist.
+- **The reserve** blocks when usage is exactly at it. The provider's number is used as it is. If the provider rounds down, a start can leave up to one point less than the reserve, so rounding can err towards sending. No setting stores a reserve yet.
+- **No cost ceiling.** A percentage alone cannot guarantee a maximum cost. A provider may report late, round, or bill what comes after a limit. So any billing other than a plain subscription blocks, whatever the percentage.
+- **One start per allowance and workday.** An attempt with an unknown outcome counts as sent. A ledger that cannot be read blocks.
+- **A pause** counts from the running app as well as from the database, because a pause that could not be saved is known only to the app.
+
+The tests use synthetic readings and a fake provider that counts requests: one for an allowed start and none for anything else.
 
 ## Provider CLIs
 
@@ -125,4 +140,4 @@ Reading Claude Code runs `claude auth status --json`. Limits come from `milkmysu
 
 Reading OpenCode runs `opencode auth list`. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 
-Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts.
+Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts, and the function that starts a CLI [refuses to send](#send-decision) with one that is not.

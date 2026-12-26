@@ -14,6 +14,9 @@ tempfile = "3"
 time = { version = "0.3", features = ["formatting"] }
 uuid = { version = "1", features = ["serde", "v5"] }
 
+[dev-dependencies]
+mms-domain = { path = "../domain", features = ["fake-permission"] }
+
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
 

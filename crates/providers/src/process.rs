@@ -25,6 +25,9 @@ pub enum Operation {
     Version,
     /// Sign-in, plan and limits. Never a prompt.
     ReadAccount,
+    /// Sends the user's message. Refused right before the CLI would run unless
+    /// the provider is cleared. Anything that can send must use this.
+    Start,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -32,6 +35,8 @@ pub enum Operation {
 pub enum Outcome {
     Succeeded,
     Failed,
+    /// The provider is not cleared for automatic starts.
+    NotCleared,
     Malformed,
     Unavailable,
     TimedOut,
@@ -139,7 +144,20 @@ struct Tree {
 }
 
 impl Tree {
-    fn spawn(executable: &Executable, args: &[OsString]) -> Option<Self> {
+    /// The only place that starts a CLI, so the lock is here as well as in the
+    /// decision. One mistake elsewhere cannot send.
+    fn spawn(
+        executable: &Executable,
+        operation: Operation,
+        args: &[OsString],
+    ) -> Result<Self, Outcome> {
+        if operation == Operation::Start && !executable.permission.allows(executable.provider) {
+            return Err(Outcome::NotCleared);
+        }
+        Self::launch(executable, args).ok_or(Outcome::Unavailable)
+    }
+
+    fn launch(executable: &Executable, args: &[OsString]) -> Option<Self> {
         let folder = empty_folder().ok()?;
         let mut command = Command::new(&executable.program);
         command
@@ -259,7 +277,7 @@ fn collect(
     if cancelled() {
         return Err(before(Outcome::Cancelled));
     }
-    let mut tree = Tree::spawn(executable, call.args).ok_or(before(Outcome::Unavailable))?;
+    let mut tree = Tree::spawn(executable, call.operation, call.args).map_err(before)?;
     let (send, chunks) = sync_channel(8);
     if let Some(stdout) = tree.child().stdout().take() {
         pump(stdout, send.clone(), Chunk::Out);
@@ -331,7 +349,7 @@ impl Session {
         max_line: usize,
     ) -> Option<Self> {
         let began = Instant::now();
-        let mut tree = Tree::spawn(executable, args)?;
+        let mut tree = Tree::spawn(executable, operation, args).ok()?;
         let mut stdin = tree.child().stdin().take()?;
         let stdout = tree.child().stdout().take()?;
         let mut stderr = tree.child().stderr().take()?;

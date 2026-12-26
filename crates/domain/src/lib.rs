@@ -1,6 +1,9 @@
 //! Normalized subscription observations. No provider credentials or OS calls.
 pub mod adapter;
+mod permission;
 pub mod testing;
+
+pub use permission::Permission;
 
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
@@ -197,6 +200,18 @@ pub struct Pool {
     pub identity: Identity,
     /// Known empty means confirmed absence. Missing means no evidence.
     pub meters: Field<Vec<Meter>>,
+}
+
+/// Whether this CLI version can prove everything a start depends on: the
+/// sign-in, the limits, that no window runs, and that paid use is ruled out.
+/// Says nothing about [`Permission`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum StartEvidence {
+    Verified,
+    /// Something is missing in the audited version.
+    Incomplete,
+    /// This version was never audited, or is not known.
+    UntestedVersion,
 }
 
 /// When the user works, by the local clock.

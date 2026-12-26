@@ -1,5 +1,5 @@
 //! What the audited CLI versions support. Sources: `docs/providers`.
-use mms_domain::{ProviderId, Rule};
+use mms_domain::{ProviderId, Rule, StartEvidence};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -15,8 +15,6 @@ pub enum Evidence {
     Unknown,
     /// The CLI has no such operation.
     Unavailable,
-    /// The provider's terms or documentation rule it out.
-    NotPermitted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -36,23 +34,18 @@ pub struct Compatibility {
     pub inspect: Support,
     /// Usage limits and reset times.
     pub refresh: Support,
+    /// What the CLI can prove, not whether the provider permits it. That is
+    /// [`Permission`](mms_domain::Permission).
     pub automatic_start: Support,
 }
 
 impl Support {
-    /// For reading only. Starts need [`Compatibility::may_start`].
+    /// For reading only. Starts need [`start_evidence`].
     pub fn may_read(&self) -> bool {
         matches!(
             self.evidence,
             Evidence::Verified | Evidence::Documented | Evidence::Untested
         )
-    }
-}
-
-impl Compatibility {
-    /// Necessary, never sufficient: the account and its limits need checks too.
-    pub fn may_start(&self) -> bool {
-        self.automatic_start.evidence == Evidence::Verified
     }
 }
 
@@ -85,7 +78,7 @@ const CODEX: Compatibility = Compatibility {
     ),
     automatic_start: support(
         Evidence::Unknown,
-        "OpenAI does not say whether another app may start a usage period on a schedule, and Codex does not report whether a period has started.",
+        "Codex does not report whether a usage period is running, or whether it can go on to paid credits.",
         "Set a reminder and send the first message yourself.",
     ),
 };
@@ -104,8 +97,8 @@ const CLAUDE_CODE: Compatibility = Compatibility {
         "Set up the status line, or open Settings > Usage in Claude.",
     ),
     automatic_start: support(
-        Evidence::NotPermitted,
-        "Anthropic does not permit other apps to send requests through a Claude subscription.",
+        Evidence::Unavailable,
+        "Claude Code has no command that reads usage limits, and does not report whether paid usage is on.",
         "Set a reminder and send the first message yourself.",
     ),
 };
@@ -153,16 +146,25 @@ pub fn compatibility(provider: ProviderId, version: Option<&str>) -> Compatibili
     Compatibility {
         inspect: read(tested.inspect),
         refresh: read(tested.refresh),
-        automatic_start: match tested.automatic_start.evidence {
-            // A ban does not depend on the installed version.
-            Evidence::NotPermitted => tested.automatic_start,
-            _ => Support {
-                evidence: Evidence::Unknown,
-                reason: "Automatic starts have not been checked with this CLI version.",
-                ..tested.automatic_start
-            },
+        automatic_start: Support {
+            evidence: Evidence::Unknown,
+            reason: "Automatic starts have not been checked with this CLI version.",
+            ..tested.automatic_start
         },
         ..tested
+    }
+}
+
+/// The technical half of a start. Necessary, never sufficient: it also needs
+/// permission, and the account and its limits are checked each time.
+pub fn start_evidence(provider: ProviderId, version: Option<&str>) -> StartEvidence {
+    let report = compatibility(provider, version);
+    if version != Some(report.tested_version) {
+        StartEvidence::UntestedVersion
+    } else if report.automatic_start.evidence == Evidence::Verified {
+        StartEvidence::Verified
+    } else {
+        StartEvidence::Incomplete
     }
 }
 

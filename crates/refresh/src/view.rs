@@ -98,7 +98,8 @@ fn age(meter: &Meter, now: UtcInstant) -> Option<Duration> {
     (now.value() - at.value()).try_into().ok()
 }
 
-/// Every limit has to be there, current and measured within `max_age`.
+/// Every limit has to be there, current and measured within `max_age`. One that
+/// the provider says does not exist has no reading.
 pub(crate) fn recent(pool: &Pool, now: UtcInstant, max_age: Duration) -> bool {
     let Field::Known(meters) = &pool.meters else {
         return false;
@@ -106,7 +107,10 @@ pub(crate) fn recent(pool: &Pool, now: UtcInstant, max_age: Duration) -> bool {
     !meters.is_empty()
         && meters.iter().all(|meter| {
             meter.freshness == Freshness::Fresh
-                && matches!(meter.reading, Field::Known(_))
+                && matches!(
+                    meter.reading,
+                    Field::Known(_) | Field::Missing(Missing::NotApplicable)
+                )
                 && age(meter, now).is_some_and(|age| age <= max_age)
         })
 }

@@ -10,8 +10,8 @@ pub use view::{Held, Problem, Subscription, Subscriptions};
 
 use identity::{resolve, same_subscription};
 use mms_domain::{
-    AccountId, AccountRef, AllowanceId, Field, Pool, PoolId, ProviderId, Snapshot, UtcInstant,
-    Version, WorkspaceId,
+    AccountId, AccountRef, AllowanceId, Field, PoolId, ProviderId, Snapshot, UtcInstant, Version,
+    WorkspaceId,
     adapter::{Adapter, AdapterError, Inspection, MonotonicTimer, WallClock},
 };
 use mms_storage::{Store, Unavailable};
@@ -552,13 +552,14 @@ impl Refresher {
 
     /// For the scheduler, right before it decides. Always asks the provider
     /// again and accepts nothing older than `max_age`. This proves that the
-    /// limits are recent, not that they allow a start.
+    /// limits are recent, not that they allow a start. The snapshot shows
+    /// `pool` with the sign-in and billing that were read together with it.
     pub fn preflight(
         self: &Arc<Self>,
         provider: ProviderId,
         pool: PoolId,
         max_age: Duration,
-    ) -> Result<Pool, NotReady> {
+    ) -> Result<Snapshot, NotReady> {
         let mut state = locked(&self.state);
         if state.source(provider).is_none_or(|source| !source.on) {
             return Err(NotReady::Off);
@@ -584,7 +585,7 @@ impl Refresher {
         if !view::recent(found, now, max_age) {
             return Err(NotReady::NoRecentLimits);
         }
-        Ok(found.clone())
+        Ok(shown)
     }
 
     /// The user says what an unresolved allowance is: a new subscription, or

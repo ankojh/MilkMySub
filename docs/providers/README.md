@@ -14,7 +14,7 @@ What each provider CLI lets this app read, and whether the app may start a usage
 | OpenCode Go, Go Plus, Go Teams | **No-go** | [The CLI does not report](opencode-go.md#automatic-starts) membership, limits or paid fallback. |
 | Any provider with an API key or cloud account | **No-go** | Metered. Each request costs money and there is no period to start. |
 
-The same decisions live in [compatibility.rs](../../crates/providers/src/compatibility.rs) with the text shown to users. A test fails if one changes to "go". With a CLI version other than the tested one, the app still tries the same read-only operations. It checks each answer strictly, shows what is valid with the note "Not tested with this version", and gives a reason for the rest. Automatic starts stay off for such a version, and a ban stays a ban.
+The app keeps two answers apart. The permission is one constant per provider in [permission.rs](../../crates/domain/src/permission.rs), and a test fails if one is cleared. The technical evidence is in [compatibility.rs](../../crates/providers/src/compatibility.rs) with the text shown to users, and a test fails if one becomes sufficient. A start [needs both](../../README.md#send-decision). With a CLI version other than the tested one, the app still tries the same read-only operations. It checks each answer strictly, shows what is valid with the note "Not tested with this version", and gives a reason for the rest. Automatic starts stay off for such a version, with or without permission.
 
 ## Matrix
 
@@ -40,13 +40,12 @@ macOS and Windows were not tested with real CLIs. Gaps are explained on each pro
 | Untested | Works with the tested version, tried with another one. Reading only. |
 | Unknown | No sufficient evidence. Treated as unsupported. |
 | Unavailable | The CLI has no such operation. |
-| Not permitted | The provider's terms or documentation rule it out. |
 
-| Provider | Discover | Sign-in and plan | Limits | Automatic start |
-| --- | --- | --- | --- | --- |
-| Claude Code | Verified | Documented | Unavailable | Not permitted |
-| Codex | Verified | Documented | Documented | Unknown |
-| OpenCode Go | Verified | Verified for the list of providers. The subscription and plan are not reported | Unavailable | Unavailable |
+| Provider | Discover | Sign-in and plan | Limits | Automatic start, technically | Permission | Still missing |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | Verified | Documented | Unavailable | Unavailable | Not cleared | C2, C3 |
+| Codex | Verified | Documented | Documented | Unknown | Not cleared | X1, X3 |
+| OpenCode Go | Verified | Verified for the list of providers. The subscription and plan are not reported | Unavailable | Unavailable | Not cleared | O1, O2, O3 |
 
 ## Repeat the check
 

@@ -7,8 +7,10 @@ edition.workspace = true
 # Only the bundled time zone data. The system's differs between computers.
 jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 mms-domain = { path = "../domain" }
+serde = { version = "1", features = ["derive"] }
 time = { version = "0.3", features = ["formatting"] }
 
 [dev-dependencies]
+mms-domain = { path = "../domain", features = ["fake-permission"] }
 serde_json = "1"
 time = { version = "0.3", features = ["formatting", "macros"] }

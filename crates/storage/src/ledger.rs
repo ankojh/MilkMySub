@@ -76,11 +76,16 @@ fn append(
 
 // Claims check every revision and the intended workday under the write lock.
 // The narrower read-only query is for explaining overlaps after schedule edits.
-fn conflicts(db: &Connection, slot: Slot, prior_only: bool) -> Result<bool> {
+fn conflicts(
+    db: &Connection,
+    slot: Slot,
+    prior_only: bool,
+    own: Option<AttemptId>,
+) -> Result<bool> {
     Ok(db.query_row(
         "SELECT EXISTS(
             SELECT 1 FROM attempts a WHERE pool=?1 AND kind=?2
-            AND (NOT ?3 OR revision<>?4)
+            AND (NOT ?3 OR revision<>?4) AND a.id IS NOT ?8
             AND ((NOT ?3 AND work_date=?5) OR (slot<?6 AND until_at>?7))
             AND (SELECT state FROM transitions WHERE attempt=a.id ORDER BY id DESC LIMIT 1)
                 IN ('claimed','dispatching','accepted','uncertain'))",
@@ -91,7 +96,8 @@ fn conflicts(db: &Connection, slot: Slot, prior_only: bool) -> Result<bool> {
             slot.revision,
             slot.work_date.to_string(),
             timestamp(slot.until.value()),
-            timestamp(slot.start.value())
+            timestamp(slot.start.value()),
+            own.map(|id| id.0)
         ],
         |r| r.get(0),
     )?)
@@ -102,7 +108,7 @@ impl Store {
     /// or error must stop the caller before any provider operation.
     pub fn claim(&mut self, slot: Slot, now: UtcInstant) -> Result<Option<AttemptId>> {
         let tx = self.write()?;
-        if conflicts(&tx, slot, false)? {
+        if conflicts(&tx, slot, false, None)? {
             return Ok(None);
         }
         let inserted = tx.execute(
@@ -130,7 +136,28 @@ impl Store {
     /// definitely unsent attempts do not cover a different slot.
     pub fn overlaps_prior_revision(&self, slot: Slot) -> Result<bool> {
         check_version(&self.0)?;
-        conflicts(&self.0, slot, true)
+        conflicts(&self.0, slot, true, None)
+    }
+
+    /// Whether an attempt already covers this slot or its workday, so that no
+    /// other message may go out. One with an unknown outcome counts as sent,
+    /// and this exact slot is never tried twice.
+    /// `own` is the caller's claim for this slot, if it has one. This only
+    /// explains and rechecks: what prevents a second send is [`Store::claim`].
+    pub fn taken(&self, slot: Slot, own: Option<AttemptId>) -> Result<bool> {
+        check_version(&self.0)?;
+        let same: bool = self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM attempts
+            WHERE pool=? AND kind=? AND slot=? AND id IS NOT ?)",
+            params![
+                key(slot.pool),
+                encode(&slot.kind)?,
+                timestamp(slot.start.value()),
+                own.map(|id| id.0)
+            ],
+            |r| r.get(0),
+        )?;
+        Ok(same || conflicts(&self.0, slot, false, own)?)
     }
 
     /// Recover attempts for the intended local workday, including after a restart.

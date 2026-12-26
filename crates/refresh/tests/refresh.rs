@@ -688,7 +688,7 @@ fn preflight_reads_again_and_wants_recent_limits() {
     assert_eq!(ask(), Err(NotReady::Off));
     b.on(Codex);
     let calls = b.codex.calls();
-    assert_eq!(ask().unwrap().allowance, pool.allowance);
+    assert_eq!(ask().unwrap(), snapshot("multi_pool"));
     assert_eq!(b.codex.calls(), calls + 1);
     // The provider still answers, with limits from two minutes ago.
     b.sleep(2 * MINUTE);
@@ -697,6 +697,25 @@ fn preflight_reads_again_and_wants_recent_limits() {
     b.codex.fail(AdapterError::Timeout);
     let timeout = Problem::Provider(AdapterError::Timeout);
     assert_eq!(ask(), Err(NotReady::Failed(timeout)));
+}
+
+#[test]
+fn preflight_accepts_a_limit_that_does_not_exist_but_not_an_unknown_one() {
+    let b = bench();
+    let pool = snapshot("multi_pool").confirmed_pool(0).unwrap();
+    b.on(Codex);
+    let weekly = |reason| {
+        let mut next = snapshot("multi_pool");
+        let Field::Known(meters) = &mut pools(&mut next)[0].meters else {
+            panic!()
+        };
+        meters[1].reading = Field::Missing(reason);
+        b.codex.show(next);
+        let minute = Duration::from_secs(MINUTE);
+        b.refresher.preflight(Codex, pool, minute)
+    };
+    assert!(weekly(Missing::NotApplicable).is_ok());
+    assert_eq!(weekly(Missing::NotReported), Err(NotReady::NoRecentLimits));
 }
 
 #[test]

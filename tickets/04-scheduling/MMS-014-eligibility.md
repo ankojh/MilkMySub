@@ -21,7 +21,7 @@ A scheduled start can run only on the intended subscription. Every skipped reque
 
 ## Acceptance tests
 
-- [ ] Build a table of decisions for signed out, account changed, weekly exhausted, unknown overage, active session, stale data, duplicate, paused, non-first-use, and eligible fixtures.
-- [ ] At exactly the reserve threshold, block the action. If a provider confirms that no weekly limit exists, omit that check.
-- [ ] Simulate a user request between preview and execution. A fresh active window cancels the scheduled send.
-- [ ] A rejected or inconclusive decision must produce zero model calls. The UI must distinguish a temporary retry from a permanent limitation.
+- [x] Build a table of decisions for signed out, account changed, weekly exhausted, unknown overage, active session, stale data, duplicate, paused, non-first-use, and eligible fixtures.
+- [x] At exactly the reserve threshold, block the action. If a provider confirms that no weekly limit exists, omit that check.
+- [x] Simulate a user request between preview and execution. A fresh active window cancels the scheduled send.
+- [ ] A rejected or inconclusive decision must produce zero model calls. The UI must distinguish a temporary retry from a permanent limitation. *Zero calls are tested. Each reason has a kind and a text for the window, but no screen shows them yet (MMS-018, MMS-020).*
