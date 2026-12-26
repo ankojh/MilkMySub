@@ -8,7 +8,7 @@ use std::{
 };
 
 pub struct Instance {
-    _lock: File,
+    lock: File,
     request: PathBuf,
 }
 
@@ -22,10 +22,7 @@ impl Instance {
             .open(dir.join("instance.lock"))?;
         let request = dir.join("show-window");
         match lock.try_lock() {
-            Ok(()) => Ok(Some(Self {
-                _lock: lock,
-                request,
-            })),
+            Ok(()) => Ok(Some(Self { lock, request })),
             Err(fs::TryLockError::WouldBlock) => {
                 match File::create_new(request) {
                     Ok(_) => (),
@@ -40,6 +37,14 @@ impl Instance {
 
     pub fn requested(&self) -> bool {
         self.request.exists() && fs::remove_file(&self.request).is_ok()
+    }
+}
+
+/// Closing the file is not enough: a CLI that is just being started still has
+/// a copy, which would keep the lock.
+impl Drop for Instance {
+    fn drop(&mut self) {
+        let _ = self.lock.unlock();
     }
 }
 
@@ -59,6 +64,8 @@ fn simultaneous_launches_focus_one_owner_and_release_on_exit() {
     let owner = a.or(b).unwrap();
     assert!(owner.requested());
     assert!(!owner.requested());
+    // A process being started holds a copy of every open file for a moment.
+    let _copy = owner.lock.try_clone().unwrap();
     drop(owner);
     assert!(Instance::acquire(home.path()).unwrap().is_some());
 }
