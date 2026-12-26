@@ -25,7 +25,7 @@ Evidence the other way does not settle it. `claude setup-token` is [documented f
 
 ## Sign-in
 
-`claude auth status --json` has no published schema. These values were observed signed out or with made-up keys:
+`claude auth status --json` is partly documented. The [CLI reference](https://code.claude.com/docs/en/cli-reference) lists the exit codes, `configDirectory`, `loginExpiresAt` and the values of `authMethod`: `none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper` and `third_party`. These answers were observed signed out or with made-up keys:
 
 | `authMethod` | `apiProvider` | Meaning |
 | --- | --- | --- |
@@ -34,16 +34,16 @@ Evidence the other way does not settle it. `claude setup-token` is [documented f
 | `oauth_token` | `firstParty` | A token from the environment. No plan is reported. |
 | `third_party` | `bedrock` | Metered by a cloud provider |
 
-These were not observed. They were read in the program code of 2.1.337:
+These were not observed:
 
-| Value | Meaning |
-| --- | --- |
-| `authMethod` `claude.ai` | Signed in with a Claude account |
-| `authMethod` `api_key_helper` | Metered. A script supplies the key. |
-| `apiProvider` `gateway` | Requests go through a gateway |
-| `subscriptionType` | Plan name of a Claude account |
-| `loginExpiresAt` | When the sign-in ends, to the millisecond. In 2.1.358 too. Null when not known. |
-| `email`, `orgId`, `orgName` | Personal data. The app never looks at them. |
+| Value | Meaning | Source |
+| --- | --- | --- |
+| `authMethod` `claude.ai` | Signed in with a Claude account | CLI reference, value only |
+| `authMethod` `api_key_helper` | Metered. [A script supplies the key](https://code.claude.com/docs/en/authentication). | CLI reference, value only |
+| `loginExpiresAt` | The [latest expected end](https://code.claude.com/docs/en/authentication#check-when-a-stored-login-ends) of a stored login, from 2.1.318. Can be null. | CLI reference |
+| `subscriptionType` | Plan name | **Unverified.** Not documented. A [user's report](https://github.com/anthropics/claude-code/issues/111113) shows it, as null on a Pro plan. |
+
+Without a plan name the app shows the plan as not reported, and everything else works the same. No documented value marks a gateway, so an `apiProvider` that the app doesn't know counts as another kind of sign-in, without subscription limits. The answer can hold personal data. The app reads only `loggedIn`, `authMethod`, `apiProvider`, `loginExpiresAt` and `subscriptionType`.
 
 `loggedIn` is true for a made-up key, so it does not prove a working sign-in. The output also contains local folder paths. Drop them.
 
@@ -58,7 +58,7 @@ The [status line](https://code.claude.com/docs/en/statusline) receives `rate_lim
 
 ## How the app reads it
 
-**Check Claude Code** in Settings runs `claude auth status --json` and reads the limits that the helper kept. It sends no message. An answer whose exit code and `loggedIn` disagree, or that lacks `loggedIn` or `authMethod`, is refused. API keys, gateways and cloud providers show no subscription limits. The app can't tell whether usage credits are on (gap C3), so it never calls the billing subscription-only.
+**Check Claude Code** in Settings runs `claude auth status --json` and reads the limits that the helper kept. It sends no message. An answer whose exit code and `loggedIn` disagree, or that lacks `loggedIn` or `authMethod`, is refused. API keys, cloud providers and unknown providers show no subscription limits. The app can't tell whether usage credits are on (gap C3), so it never calls the billing subscription-only.
 
 ### The status line helper
 
@@ -77,7 +77,7 @@ To remove it without the app, delete `statusLine` from `settings.json`, or keep 
 
 ### Which sign-in a limit belongs to
 
-Claude Code gives no account ID with the limits, so they are always marked unresolved. The app never uses the email address, organization or plan to match them. It recognizes a sign-in by a hash of `loginExpiresAt`.
+Claude Code gives no account ID with the limits, so they are always marked unresolved. The app never uses the email address, organization or plan to match them. It recognizes a sign-in by a hash of `loginExpiresAt`. Anthropic says that [using Claude Code doesn't extend the login](https://code.claude.com/docs/en/authentication#check-when-a-stored-login-ends), so the value should change only with a new sign-in. That it stays exactly the same was not observed (gap C4).
 
 - At a check, a different sign-in, a sign-out or another kind of sign-in deletes the kept limits.
 - The helper adds limits only for a Claude Code process that started after the app saw the current sign-in. Sessions already open may still use the previous account.
@@ -89,10 +89,10 @@ A limit past its reset time is shown as expired, and one older than an hour as p
 ### Limitations
 
 - A sign-in change shows only at the next check. If the user signs in to another account and starts a session before checking, that session's limits are kept until the check, which then deletes them. They are never shown.
-- A shortened expiry of the same sign-in looks like a new sign-in. The limits are then deleted needlessly.
+- If `loginExpiresAt` moves during one sign-in, it looks like a new sign-in. The kept limits are then deleted and shown as waiting for new ones. They are never attributed to another account.
 - If the provider lowers the usage within a period, the old, higher value stays until the reset.
 - Status lines from project settings, `--settings`, and settings managed through macOS profiles, the Windows registry or a server are not seen. They can replace the user's status line, and then no limits arrive.
-- Claude Code may hide credentials from the programs it starts. The helper can't see those.
+- With [`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`](https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes) set, Claude Code removes credentials from the environment of the programs it starts. The helper can't see those.
 - A settings file that didn't exist remains as `{}` after removal.
 - Moving the app breaks the helper's path. The user's own status line still works, and Settings offers an update.
 
@@ -107,6 +107,7 @@ A limit past its reset time is shown as expired, and one older than an hour as p
 
 | ID | Gap | Needed |
 | --- | --- | --- |
-| C1 | Fields for a signed-in subscription, including the plan name and `loginExpiresAt`. Read in the program, not seen in an answer | Read-only trial with an authorized account |
+| C1 | Fields for a signed-in subscription, including `loginExpiresAt` and the undocumented plan name. Never seen in an answer | Read-only trial with an authorized account |
 | C2 | No read-only command for limits | A new CLI operation. Until then, the optional status line. Not tried in a signed-in session |
 | C3 | Whether usage credits are on | A supported way to read the setting |
+| C4 | Whether `loginExpiresAt` keeps exactly the same value during one sign-in. It is documented only as the latest expected end. If it moves, kept limits are dropped and shown as waiting, never attributed to another account | Repeated read-only checks with an authorized account |

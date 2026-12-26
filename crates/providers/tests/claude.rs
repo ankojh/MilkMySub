@@ -117,8 +117,9 @@ fn sample(used: f64, resets_at: i64) -> Value {
     json!({ "used": used, "resets_at": resets_at, "observed_at": NOW })
 }
 
-/// Fields as seen in the program. Two accounts of one person can share the
-/// address and the plan, so only the sign-in differs here.
+/// Sign-in fields as in Claude Code's CLI reference. The plan is not documented
+/// there, and the address and organization are made up, to test that they are
+/// ignored. Two accounts can share all of these, so only the end date differs.
 fn subscription(sign_in: &str) -> Value {
     let expires = if sign_in == "a" { "125" } else { "126" };
     json!({
@@ -246,9 +247,9 @@ fn every_kind_of_sign_in_is_told_apart() {
         (
             0,
             answer(true, "claude.ai", "gateway"),
-            Auth::Gateway,
+            Auth::Other,
             Unknown,
-            Missing::NotReported,
+            not_applicable,
         ),
         (
             0,
@@ -386,6 +387,25 @@ fn a_missing_or_old_limit_never_looks_like_a_new_period() {
 }
 
 #[test]
+fn limits_show_without_a_plan() {
+    for plan in [None, Some(Value::Null), Some(json!(""))] {
+        let fake = Fake::ready(TESTED);
+        fake.both();
+        let mut answer = subscription("a");
+        answer.as_object_mut().unwrap().remove("subscriptionType");
+        if let Some(plan) = plan {
+            answer["subscriptionType"] = plan;
+        }
+        fake.answer(0, answer);
+        let (snapshot, problem) = fake.read();
+        assert_eq!(problem, None);
+        assert_eq!(snapshot.auth, Field::Known(Auth::Subscription));
+        assert_eq!(snapshot.plan, Field::Missing(Missing::NotReported));
+        assert_eq!(meters(&snapshot).len(), 2);
+    }
+}
+
+#[test]
 fn limits_of_one_sign_in_never_appear_for_another() {
     let fake = Fake::ready(TESTED);
     fake.both();
@@ -510,6 +530,11 @@ fn the_window_gets_the_recorded_payloads() {
     record("weekly_only", fake.claude.check());
     fake.both();
     record("short_and_weekly", fake.claude.check());
+    let mut no_plan = subscription("a");
+    no_plan.as_object_mut().unwrap().remove("subscriptionType");
+    fake.answer(0, no_plan);
+    record("plan_unknown", fake.claude.check());
+    fake.answer(0, subscription("a"));
     fake.clock.set_wall(at(NOW + 3 * HOUR));
     record("expired", fake.claude.check());
     fake.answer(0, subscription("b"));

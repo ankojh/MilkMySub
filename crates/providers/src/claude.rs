@@ -207,8 +207,8 @@ impl Adapter for Claude {
     }
 }
 
-/// None when the answer lacks what every known version sends. It also holds
-/// folders, an address and an organization, which are never looked at.
+/// None when the answer lacks what every known version sends. It can hold
+/// more, such as folders and personal data, which is never looked at.
 fn account(answer: &Value, code: i32) -> Option<Account> {
     let signed_in = answer["loggedIn"].as_bool()?;
     let method = answer["authMethod"].as_str()?;
@@ -219,7 +219,6 @@ fn account(answer: &Value, code: i32) -> Option<Account> {
     let (auth, billing) = match (signed_in, provider, method) {
         (false, ..) => (Auth::SignedOut, Billing::Unknown),
         (_, Some("bedrock"), _) => (Auth::Bedrock, Billing::Metered),
-        (_, Some("gateway"), _) => (Auth::Gateway, Billing::Unknown),
         // Usage credits can pay as well. Claude Code does not say if they are on.
         (_, Some("firstParty"), "claude.ai") => (Auth::Subscription, Billing::Unknown),
         (_, _, "api_key" | "api_key_helper") => (Auth::ApiKey, Billing::Metered),
@@ -232,6 +231,7 @@ fn account(answer: &Value, code: i32) -> Option<Account> {
     Some(Account {
         auth,
         billing,
+        // Not documented, so it may be missing.
         plan: text(&answer["subscriptionType"]).filter(|_| subscription),
         sign_in: expires.map(|at| local_id(CLAUDE, &["sign-in", method, &at])),
     })
@@ -245,7 +245,7 @@ fn snapshot(
 ) -> Snapshot {
     let missing = match account.auth {
         Auth::SignedOut => Missing::SignedOut,
-        Auth::Subscription | Auth::Gateway => Missing::NotReported,
+        Auth::Subscription => Missing::NotReported,
         _ => Missing::NotApplicable,
     };
     let version = match &installation.cli_version {

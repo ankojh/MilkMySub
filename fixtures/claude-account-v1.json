@@ -244,6 +244,143 @@
     },
     "version": "2.1.358"
   },
+  "plan_unknown": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "missing": "not_reported"
+          },
+          "auth": {
+            "known": "subscription"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "2.1.358"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "claude_code"
+          },
+          "label": {
+            "missing": "not_reported"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "not_reported"
+          },
+          "pools": {
+            "known": [
+              {
+                "allowance": "00000000-0000-4000-8000-000000000001",
+                "identity": "unresolved",
+                "meters": {
+                  "known": [
+                    {
+                      "duration_seconds": {
+                        "known": 18000
+                      },
+                      "freshness": "fresh",
+                      "id": "00000000-0000-4000-8000-000000000002",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "short"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 23.5
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-26T12:00:00Z"
+                      },
+                      "rule": {
+                        "known": "first_use"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "status_line"
+                      }
+                    },
+                    {
+                      "duration_seconds": {
+                        "known": 604800
+                      },
+                      "freshness": "fresh",
+                      "id": "00000000-0000-4000-8000-000000000003",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "weekly"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 41.2
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-30T00:00:00Z"
+                      },
+                      "rule": {
+                        "known": "unknown"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "status_line"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Set up the status line, or open Settings > Usage in Claude.",
+      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `claude auth status`.",
+      "reason": "Claude Code reports whether you are signed in and how."
+    },
+    "version": "2.1.358"
+  },
   "short_and_weekly": {
     "answer": {
       "read": {

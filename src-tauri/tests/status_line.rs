@@ -15,7 +15,9 @@ use tempfile::TempDir;
 
 const HELPER: &str = env!("CARGO_BIN_EXE_milkmysub-status-line");
 /// The user's own command. It needs the input and has a comment at the end.
+#[cfg(unix)]
 const OLD: &str = r#"printf '\033[1m%s\033[0m  %s' "it's" "$(grep -o 'Model [A-Z]')" # "end""#;
+#[cfg(unix)]
 const OLD_TEXT: &str = "\u{1b}[1mit's\u{1b}[0m  Model X";
 
 struct Computer {

@@ -2,7 +2,7 @@
   "provenance": {
     "cli_version": "2.1.358",
     "date": "2026-12-26",
-    "schema": "No published schema for `claude auth status --json`. Shapes come from signed-out runs and runs with made-up keys. Local paths were removed.",
+    "schema": "`claude auth status --json` is partly documented in https://code.claude.com/docs/en/cli-reference. Shapes come from signed-out runs and runs with made-up keys. Local paths were removed.",
     "documentation": "https://code.claude.com/docs/en/statusline",
     "values": "synthetic"
   },

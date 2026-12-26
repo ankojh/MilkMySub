@@ -40,10 +40,11 @@ const commands = () => vi.mocked(invoke).mock.calls.map(([cmd]) => cmd);
 it.each([
   ["short_and_weekly", [/Planpro/, /credits.*doesn’t report/, /5-hour limit23.5% used, resets.*Last supplied/,
     /Weekly limit41.2% used, resets/, /doesn’t say which account/], [/Expired/, /hasn’t supplied/]],
+  ["plan_unknown", [/PlanNot reported/, /5-hour limit23.5% used/, /Weekly limit41.2% used/], [/Planpro/]],
   ["weekly_only", [/Weekly limit41.2%/, /hasn’t supplied a 5-hour limit. That doesn’t mean a period has ended/, /as you normally would/], []],
   ["expired", [/5-hour limitExpired. It was 23.5% used and reset/, /Weekly limit41.2% used.*may have changed since/, /as you normally would/], []],
   ["waiting", [/new Claude Code session.*already open don’t count/], [/% used/]],
-  ["sign_in_changed", [/sign-in changed, so the earlier limits were deleted/], [/% used/]],
+  ["sign_in_changed", [/sign-in seems to have changed, so the earlier limits were deleted/], [/% used/]],
   ["sign_in_unclear", [/claude auth login/], [/% used/]],
   ["not_set_up", [/isn’t set up yet/], [/% used/]],
   ["signed_out", [/signed out of Claude Code.*claude auth login/], [/% used/, /Plan/]],

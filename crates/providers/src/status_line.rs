@@ -768,10 +768,16 @@ mod tests {
         }
 
         let mut fake = Fake::new(Some("{}"));
-        fake.line.helper = None;
-        let setup = fake.line.look();
-        assert_eq!(setup.problem, Some(Manual::HelperMissing));
-        assert_eq!((setup.can_add, setup.with_helper), (false, None));
+        // A package without the helper has a path to a file that isn't there.
+        let absent = fake.dir.path().join("elsewhere").join(HELPER);
+        for helper in [None, Some(absent)] {
+            fake.line.helper = helper;
+            let setup = fake.line.look();
+            assert_eq!(setup.problem, Some(Manual::HelperMissing));
+            assert_eq!((setup.can_add, setup.with_helper), (false, None));
+            assert_eq!(fake.change(Change::Add), Err(Refused::NotPossible));
+            assert_eq!(fs::read_to_string(fake.line.file()).unwrap(), "{}");
+        }
     }
 
     #[cfg(unix)]

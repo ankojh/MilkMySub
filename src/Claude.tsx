@@ -4,7 +4,7 @@ import { checkClaude } from "./desktop";
 import { StatusLine } from "./StatusLine";
 
 const signIns: Record<string, string> = {
-  subscription: "Claude subscription", api_key: "API key", bedrock: "Amazon Bedrock", gateway: "Gateway",
+  subscription: "Claude subscription", api_key: "API key", bedrock: "Amazon Bedrock",
   signed_out: "Signed out",
 };
 
@@ -13,7 +13,7 @@ const update = "To get new values, use Claude Code as you normally would. They c
 const missingLimits: Record<NonNullable<Extract<ClaudeV1["answer"], { read: unknown }>["read"]["limits_problem"]>, string> = {
   not_set_up: "Claude Code passes its limits only to a status line, and that isn’t set up yet.",
   waiting: "No limits yet. Start a new Claude Code session when you next need one. Limits come with its first answer. Sessions that are already open don’t count.",
-  sign_in_changed: "Your Claude Code sign-in changed, so the earlier limits were deleted. New ones come with the first answer of a new Claude Code session.",
+  sign_in_changed: "Your Claude Code sign-in seems to have changed, so the earlier limits were deleted. New ones come with the first answer of a new Claude Code session.",
   sign_in_unclear: "Claude Code doesn’t report when this sign-in ends, so limits can’t be kept apart from those of another account. Update Claude Code, sign in again with `claude auth login`, then check again.",
   storage_failed: "MilkMySub can’t write to its data folder, so it can’t keep limits. Check that your user account can write there.",
 };
@@ -45,7 +45,6 @@ function noLimits(snapshot: SnapshotV1) {
   const auth = known(snapshot.auth);
   if (auth === "signed_out") return "You’re signed out of Claude Code. Run `claude auth login` in a terminal, then check again.";
   if (auth === "api_key") return "Claude Code uses an API key. Each request is billed, so there are no subscription limits.";
-  if (auth === "gateway") return "Claude Code uses a gateway. This app can’t read its limits.";
   return "Claude Code doesn’t use a Claude subscription sign-in, so there are no subscription limits.";
 }
 
