@@ -1,0 +1,618 @@
+{
+  "api_key": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "missing": "not_reported"
+          },
+          "auth": {
+            "known": "api_key"
+          },
+          "billing": {
+            "known": "metered"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.180.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "missing": "not_applicable"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "not_applicable"
+          },
+          "pools": {
+            "missing": "not_applicable"
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "documented",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Codex reports usage limits and reset times for ChatGPT sign-ins."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `codex login status`.",
+      "reason": "Codex reports the sign-in type and plan."
+    },
+    "version": "0.180.0"
+  },
+  "busy": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "throttled": {
+            "retry_after": null
+          }
+        },
+        "snapshot": {
+          "account": {
+            "known": {
+              "billing_account": "408dced2-ffd0-5972-ba64-37ab5134b4b7",
+              "workspace": "6bc6d1d1-bd21-5150-99e3-4bc478baeab2"
+            }
+          },
+          "auth": {
+            "known": "chat_gpt"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.180.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "known": "s•••@example.com"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "known": "plus"
+          },
+          "pools": {
+            "missing": "not_reported"
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "documented",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Codex reports usage limits and reset times for ChatGPT sign-ins."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `codex login status`.",
+      "reason": "Codex reports the sign-in type and plan."
+    },
+    "version": "0.180.0"
+  },
+  "short_and_weekly": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "known": {
+              "billing_account": "408dced2-ffd0-5972-ba64-37ab5134b4b7",
+              "workspace": "6bc6d1d1-bd21-5150-99e3-4bc478baeab2"
+            }
+          },
+          "auth": {
+            "known": "chat_gpt"
+          },
+          "billing": {
+            "known": "subscription"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.180.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "known": "s•••@example.com"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "known": "plus"
+          },
+          "pools": {
+            "known": [
+              {
+                "allowance": "8a3172c2-6ae8-514b-bcca-f22fbe1c3560",
+                "identity": "verified",
+                "meters": {
+                  "known": [
+                    {
+                      "duration_seconds": {
+                        "known": 18000
+                      },
+                      "freshness": "fresh",
+                      "id": "1654acc8-0a66-5a68-b0d6-2d52345f6a4a",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "short"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 25.0
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-26T12:00:00Z"
+                      },
+                      "rule": {
+                        "known": "first_use"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "app_server"
+                      }
+                    },
+                    {
+                      "duration_seconds": {
+                        "known": 604800
+                      },
+                      "freshness": "fresh",
+                      "id": "1aa45a22-c210-553d-916d-9b34d0374516",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "weekly"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 80.0
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-30T00:00:00Z"
+                      },
+                      "rule": {
+                        "known": "unknown"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "app_server"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "documented",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Codex reports usage limits and reset times for ChatGPT sign-ins."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `codex login status`.",
+      "reason": "Codex reports the sign-in type and plan."
+    },
+    "version": "0.180.0"
+  },
+  "signed_out": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "missing": "signed_out"
+          },
+          "auth": {
+            "known": "signed_out"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.180.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "missing": "signed_out"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "signed_out"
+          },
+          "pools": {
+            "missing": "signed_out"
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "documented",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Codex reports usage limits and reset times for ChatGPT sign-ins."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `codex login status`.",
+      "reason": "Codex reports the sign-in type and plan."
+    },
+    "version": "0.180.0"
+  },
+  "unreadable": {
+    "answer": {
+      "failed": "incompatible_cli"
+    },
+    "limits": {
+      "evidence": "documented",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Codex reports usage limits and reset times for ChatGPT sign-ins."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `codex login status`.",
+      "reason": "Codex reports the sign-in type and plan."
+    },
+    "version": "0.180.0"
+  },
+  "untested": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "known": {
+              "billing_account": "408dced2-ffd0-5972-ba64-37ab5134b4b7",
+              "workspace": "6bc6d1d1-bd21-5150-99e3-4bc478baeab2"
+            }
+          },
+          "auth": {
+            "known": "chat_gpt"
+          },
+          "billing": {
+            "known": "subscription"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.999.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "known": "s•••@example.com"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "known": "plus"
+          },
+          "pools": {
+            "known": [
+              {
+                "allowance": "8a3172c2-6ae8-514b-bcca-f22fbe1c3560",
+                "identity": "verified",
+                "meters": {
+                  "known": [
+                    {
+                      "duration_seconds": {
+                        "known": 18000
+                      },
+                      "freshness": "fresh",
+                      "id": "1654acc8-0a66-5a68-b0d6-2d52345f6a4a",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "short"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 25.0
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-26T12:00:00Z"
+                      },
+                      "rule": {
+                        "known": "unknown"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "app_server"
+                      }
+                    },
+                    {
+                      "duration_seconds": {
+                        "known": 604800
+                      },
+                      "freshness": "fresh",
+                      "id": "1aa45a22-c210-553d-916d-9b34d0374516",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "weekly"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 80.0
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-30T00:00:00Z"
+                      },
+                      "rule": {
+                        "known": "unknown"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "app_server"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "untested",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Not tested with this version. The app shows only what it can check."
+    },
+    "sign_in": {
+      "evidence": "untested",
+      "instead": "Run `codex login status`.",
+      "reason": "Not tested with this version. The app shows only what it can check."
+    },
+    "version": "0.999.0"
+  },
+  "untested_unreadable_limits": {
+    "answer": {
+      "read": {
+        "limits_problem": "incompatible_cli",
+        "snapshot": {
+          "account": {
+            "known": {
+              "billing_account": "408dced2-ffd0-5972-ba64-37ab5134b4b7",
+              "workspace": "6bc6d1d1-bd21-5150-99e3-4bc478baeab2"
+            }
+          },
+          "auth": {
+            "known": "chat_gpt"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.999.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "known": "s•••@example.com"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "known": "plus"
+          },
+          "pools": {
+            "missing": "unsupported"
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "untested",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Not tested with this version. The app shows only what it can check."
+    },
+    "sign_in": {
+      "evidence": "untested",
+      "instead": "Run `codex login status`.",
+      "reason": "Not tested with this version. The app shows only what it can check."
+    },
+    "version": "0.999.0"
+  },
+  "weekly_only": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "known": {
+              "billing_account": "408dced2-ffd0-5972-ba64-37ab5134b4b7",
+              "workspace": "6bc6d1d1-bd21-5150-99e3-4bc478baeab2"
+            }
+          },
+          "auth": {
+            "known": "chat_gpt"
+          },
+          "billing": {
+            "known": "subscription"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "0.180.0"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "codex"
+          },
+          "label": {
+            "known": "s•••@example.com"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "known": "pro"
+          },
+          "pools": {
+            "known": [
+              {
+                "allowance": "8a3172c2-6ae8-514b-bcca-f22fbe1c3560",
+                "identity": "verified",
+                "meters": {
+                  "known": [
+                    {
+                      "duration_seconds": {
+                        "known": 604800
+                      },
+                      "freshness": "fresh",
+                      "id": "1654acc8-0a66-5a68-b0d6-2d52345f6a4a",
+                      "observed_at": {
+                        "known": "2026-12-26T10:00:00Z"
+                      },
+                      "period": {
+                        "known": "weekly"
+                      },
+                      "reading": {
+                        "known": {
+                          "usage": {
+                            "percentage": {
+                              "native": {
+                                "missing": "not_reported"
+                              },
+                              "used": 80.0
+                            }
+                          },
+                          "window": "unknown"
+                        }
+                      },
+                      "reset_at": {
+                        "known": "2026-12-30T00:00:00Z"
+                      },
+                      "rule": {
+                        "known": "unknown"
+                      },
+                      "scope": {
+                        "known": "account"
+                      },
+                      "source": {
+                        "known": "app_server"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "source": {
+            "known": "app_server"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "documented",
+      "instead": "Open Settings > Usage in ChatGPT.",
+      "reason": "Codex reports usage limits and reset times for ChatGPT sign-ins."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `codex login status`.",
+      "reason": "Codex reports the sign-in type and plan."
+    },
+    "version": "0.180.0"
+  }
+}

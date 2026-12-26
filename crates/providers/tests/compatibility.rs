@@ -1,5 +1,5 @@
-//! Reads the audited response shapes into the shared contracts. The adapters
-//! (MMS-006 to 008) must give the same results for the same fixtures.
+//! Reads the audited response shapes into the shared contracts. The Codex
+//! adapter gives the same results (`codex.rs`), and MMS-007 and 008 must too.
 use mms_domain::{Auth, Billing, Percentage, ProviderId, UtcInstant};
 use mms_providers::{Evidence, compatibility};
 use serde_json::{Value, from_str, json, to_value};
@@ -159,7 +159,7 @@ fn every_recorded_response_reads_as_documented() {
 }
 
 #[test]
-fn an_unaudited_version_is_unknown_beyond_discovery() {
+fn an_untested_version_is_still_read_but_never_started() {
     for (provider, text) in PROVIDERS {
         let fixture: Value = from_str(text).unwrap();
         let tested = fixture["provenance"]["cli_version"].as_str().unwrap();
@@ -171,8 +171,18 @@ fn an_unaudited_version_is_unknown_beyond_discovery() {
         for version in [None, Some("0.0.1"), Some("999.0.0")] {
             let report = compatibility(provider, version);
             assert_eq!(report.discover.evidence, Evidence::Verified);
-            assert_eq!(report.inspect.evidence, Evidence::Unknown);
-            assert_eq!(report.refresh.evidence, Evidence::Unknown);
+            let audited = compatibility(provider, Some(tested));
+            for (now, then) in [
+                (report.inspect, audited.inspect),
+                (report.refresh, audited.refresh),
+            ] {
+                assert_eq!(now.may_read(), then.may_read());
+                if now.may_read() {
+                    assert_eq!(now.evidence, Evidence::Untested);
+                    assert!(now.reason.starts_with("Not tested with this version."));
+                }
+            }
+            assert!(!report.may_start());
             for support in [report.inspect, report.refresh, report.automatic_start] {
                 assert!(!support.reason.is_empty() && !support.instead.is_empty());
             }

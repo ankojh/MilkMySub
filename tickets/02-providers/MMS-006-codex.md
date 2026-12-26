@@ -20,10 +20,10 @@ A user who has signed in to Codex can see the available plan, usage meters, and 
 
 ## Acceptance tests
 
-- [ ] Replay an interleaved notification, an unknown JSON field, a server error, a child exit, and an incomplete message.
-- [ ] Map a fixture with 25 percent used in a 300-minute period and 80 percent used in a weekly period. Verify both reset instants.
-- [ ] Keep a weekly-only plan visible without a five-hour start option. Show signed-out and API-key states with the correct reason.
-- [ ] Verify that no thread, turn, or login starts during a refresh.
+- [x] Replay an interleaved notification, an unknown JSON field, a server error, a child exit, and an incomplete message.
+- [x] Map a fixture with 25 percent used in a 300-minute period and 80 percent used in a weekly period. Verify both reset instants.
+- [x] Keep a weekly-only plan visible without a five-hour start option. Show signed-out and API-key states with the correct reason.
+- [x] Verify that no thread, turn, or login starts during a refresh.
 
 ## References
 

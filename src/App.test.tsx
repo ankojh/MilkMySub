@@ -31,8 +31,11 @@ it("opens offline and reaches each empty page by keyboard", async () => {
     expect(document.activeElement).toBe(screen.getByRole("link", { name }));
     await user.keyboard("{Enter}");
     await screen.findByRole("heading", { name, level: 1 });
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toMatch(/^No /);
+    expect(screen.getAllByRole("heading", { level: 2 })[0].textContent).toMatch(/^No /);
   }
+  // Codex runs only when asked.
+  screen.getByRole("button", { name: "Check Codex" });
+  expect(invoke).not.toHaveBeenCalledWith("codex_account");
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {

@@ -24,4 +24,14 @@ p { color: #50625c; max-width: 46ch; margin: 0 auto; }
 section a { display: inline-block; margin-top: 22px; }
 .notice { margin-top: 24px; padding: 14px 18px; background: #fff6e5; border: 1px solid #b7791f; border-radius: 12px; }
 .notice p { margin: 4px 0 0; max-width: none; color: inherit; }
+section + section { margin-top: 20px; text-align: left; padding: 24px 28px; }
+section + section p { margin: 8px 0 0; max-width: 62ch; }
+section h2 { margin-top: 0; }
+button { font: inherit; font-weight: 600; margin-top: 14px; padding: 8px 16px; color: white; background: #086349; border: 0; border-radius: 10px; cursor: pointer; }
+button:hover { background: #07583e; }
+button:focus-visible { outline: 3px solid #265bcc; outline-offset: 4px; }
+button[aria-disabled="true"] { background: #50625c; cursor: default; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 16px 0 0; }
+dt { color: #50625c; }
+dd { margin: 0; overflow-wrap: anywhere; }
 footer { padding: 16px 0; font-size: 14px; color: #50625c; }

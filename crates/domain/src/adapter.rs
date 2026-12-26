@@ -1,5 +1,6 @@
 //! Adapters report support per operation. Inspection and refresh never send prompts.
 use super::{AccountRef, Installation, InstallationId, PoolId, Snapshot, UtcInstant};
+use serde::Serialize;
 use std::{num::NonZeroU32, time::Duration};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -10,7 +11,8 @@ pub struct Capabilities {
     pub execute: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AdapterError {
     ExpiredLogin,
     PermissionDenied,

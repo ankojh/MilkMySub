@@ -28,6 +28,18 @@ Tested with 0.180.0 on Ubuntu 24.04 x64, signed out. Sources read on 2026-12-26.
 
 The [app server](https://developers.openai.com/codex/app-server) is meant for "deep integration inside your own product". The CLI help still marks it experimental, so check it again with each version. Starting it contacts `chatgpt.com` and `api.github.com`, even signed out.
 
+## How the app reads it
+
+The [adapter](../../crates/providers/src/codex.rs) starts an app server for each check and ends it afterwards, also when the app closes.
+
+- It asks for limits only with a ChatGPT sign-in, and refuses anything the server asks of it, such as tokens or approvals.
+- After an exit, an incomplete message or an overload error it tries twice more, 0.25 and 1 second later. A whole check may take 30 seconds.
+- If the account changes during a check, it drops the answers and reads again. After a limits update it reads the limits again, because the update carries only some fields.
+- Each value is checked alone. A percentage over 100 or a reset time beyond the period is reported as unverified, and the others stay visible.
+- `accountId` and `userId` together identify an allowance. If one is missing, or `accountId` keeps differing from `workspaceRouting.chatgptAccountId`, the limits stay visible and the allowance unidentified (X4).
+- The app keeps only IDs derived from these identifiers, and a masked email address if there is no workspace name.
+- A period counts as starting with the first request only for the five-hour limit on Plus with the tested version. Every other rule is unknown.
+
 ## Fields
 
 Print the schema of an installed version with `codex app-server generate-json-schema --out <folder>`.
@@ -58,3 +70,4 @@ Asking for limits while signed out returns error `-32600`, "codex account authen
 | X1 | What the limits look like when no period is running | Read-only trial with an authorized Plus account |
 | X2 | Whether another app may start a period on a schedule | An answer from OpenAI |
 | X3 | Whether automatic reload is on | A supported way to read the setting |
+| X4 | Whether `accountId` and `workspaceRouting.chatgptAccountId` are the same kind of ID | The same read-only trial |

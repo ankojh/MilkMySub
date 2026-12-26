@@ -52,6 +52,35 @@ export const snapshotV1 = z.strictObject({
   }))),
 });
 
+const support = z.strictObject({
+  evidence: z.enum(["verified", "documented", "untested", "unknown", "unavailable", "not_permitted"]),
+  reason: z.string(),
+  instead: z.string(),
+});
+const problem = z.union([
+  z.enum(["expired_login", "permission_denied", "incompatible_cli", "timeout", "unavailable_field",
+    "unsupported", "account_changed", "cancelled", "offline"]),
+  z.strictObject({ throttled: z.strictObject({ retry_after: z.unknown() }) }),
+]);
+
+export const checkedV1 = z.strictObject({
+  version: z.string().nullable(),
+  sign_in: support,
+  limits: support,
+  answer: z.union([
+    z.strictObject({ no_cli: z.union([
+      z.enum(["missing", "unsafe_location", "needs_confirmation"]),
+      z.strictObject({ broken: z.enum(["unknown_wrapper", "node_missing"]) }),
+    ]) }),
+    z.strictObject({ failed: problem }),
+    z.strictObject({ read: z.strictObject({
+      snapshot: snapshotV1, limits_problem: problem.nullable(),
+    }) }),
+  ]),
+});
+
+export type CheckedV1 = z.infer<typeof checkedV1>;
+export type ProblemV1 = z.infer<typeof problem>;
 export type SnapshotV1 = z.infer<typeof snapshotV1>;
 export type MeterV1 = z.infer<typeof meterV1>;
 export type AccountRefV1 = z.infer<typeof account>;

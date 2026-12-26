@@ -1,5 +1,5 @@
 //! What the audited CLI versions support. Sources: `docs/providers`.
-use mms_domain::ProviderId;
+use mms_domain::{ProviderId, Rule};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -9,6 +9,9 @@ pub enum Evidence {
     Verified,
     /// Stated by the provider or its schema. Not yet seen with a real account.
     Documented,
+    /// Works with the tested version. Try it here too, and show only answers
+    /// that validate, with the reason beside them.
+    Untested,
     Unknown,
     /// The CLI has no such operation.
     Unavailable,
@@ -34,6 +37,16 @@ pub struct Compatibility {
     /// Usage limits and reset times.
     pub refresh: Support,
     pub automatic_start: Support,
+}
+
+impl Support {
+    /// For reading only. Starts need [`Compatibility::may_start`].
+    pub fn may_read(&self) -> bool {
+        matches!(
+            self.evidence,
+            Evidence::Verified | Evidence::Documented | Evidence::Untested
+        )
+    }
 }
 
 impl Compatibility {
@@ -117,7 +130,7 @@ const OPEN_CODE: Compatibility = Compatibility {
     ),
 };
 
-/// Everything beyond discovery is unknown for a version that was not audited.
+/// A version that was not audited can still be read, but never started.
 pub fn compatibility(provider: ProviderId, version: Option<&str>) -> Compatibility {
     let tested = match provider {
         ProviderId::Codex => CODEX,
@@ -127,22 +140,47 @@ pub fn compatibility(provider: ProviderId, version: Option<&str>) -> Compatibili
     if version == Some(tested.tested_version) {
         return tested;
     }
-    let unknown = |known: Support| Support {
-        // A ban does not depend on the installed version.
-        evidence: match known.evidence {
-            Evidence::NotPermitted => Evidence::NotPermitted,
-            _ => Evidence::Unknown,
-        },
-        reason: match known.evidence {
-            Evidence::NotPermitted => known.reason,
-            _ => "This CLI version has not been checked with the app.",
-        },
-        instead: known.instead,
+    let read = |known: Support| {
+        if !known.may_read() {
+            return known;
+        }
+        Support {
+            evidence: Evidence::Untested,
+            reason: "Not tested with this version. The app shows only what it can check.",
+            ..known
+        }
     };
     Compatibility {
-        inspect: unknown(tested.inspect),
-        refresh: unknown(tested.refresh),
-        automatic_start: unknown(tested.automatic_start),
+        inspect: read(tested.inspect),
+        refresh: read(tested.refresh),
+        automatic_start: match tested.automatic_start.evidence {
+            // A ban does not depend on the installed version.
+            Evidence::NotPermitted => tested.automatic_start,
+            _ => Support {
+                evidence: Evidence::Unknown,
+                reason: "Automatic starts have not been checked with this CLI version.",
+                ..tested.automatic_start
+            },
+        },
         ..tested
+    }
+}
+
+/// How a Codex period starts, where OpenAI documents it: the five-hour one on
+/// Plus. Source: `docs/providers/codex.md`.
+pub(crate) fn codex_rule(
+    version: Option<&str>,
+    plan: Option<&str>,
+    limit: &str,
+    seconds: u32,
+) -> Rule {
+    let documented = version == Some(CODEX.tested_version)
+        && plan == Some("plus")
+        && limit == "codex"
+        && seconds == 5 * 60 * 60;
+    if documented {
+        Rule::FirstUse
+    } else {
+        Rule::Unknown
     }
 }

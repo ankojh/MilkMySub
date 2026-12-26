@@ -1,6 +1,6 @@
 # MilkMySub
 
-A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule, Activity and Settings currently show empty states. No account, provider CLI, Python or API key is needed. The shell creates a local SQLite database and makes no model requests.
+A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule and Activity currently show empty states. In Settings, **Check Codex** shows the plan, limits and reset times of the installed Codex with its existing sign-in. No account, provider CLI, Python or API key is needed to explore the app. It creates a local SQLite database and makes no model requests.
 
 ## Develop
 
@@ -34,7 +34,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The host exposes only `app_version`, `storage_status` and `provider_clis`. The last accepts one operation, `discover`, and no path or argument. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The host exposes only `app_version`, `storage_status`, `provider_clis` and `codex_account`. `provider_clis` accepts one operation, `discover`. `codex_account` reads the sign-in, plan and limits. Neither takes a path or CLI argument. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. Tests use a [fake provider CLI](crates/providers/fixtures/fake_cli.rs).
 
@@ -44,7 +44,7 @@ The [Rust domain](crates/domain/src/lib.rs) and [TypeScript schema](src/contract
 
 Assign opaque local UUIDs. Reuse a billing account, workspace and allowance combination only for verified identifiers or an explicit link. Use a distinct local workspace for a personal account. Keep unresolved pools unconfirmed. Labels and installation IDs never establish a match. Keep model groups on separate meters.
 
-A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. The contracts expose no new desktop commands or permissions.
+A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. The Rust tests and the UI tests share [the payloads of `codex_account`](fixtures/codex-account-v1.json).
 
 ## Local storage
 
@@ -67,5 +67,7 @@ The [providers crate](crates/providers/src/lib.rs) finds `codex`, `claude` and `
 - Diagnostics hold only provider, operation, outcome, elapsed time and version. Raw output stays in memory.
 
 Windows has no check for folders that anyone can write to. The known folders and confirmation still apply there.
+
+Reading Codex starts `codex app-server` when the user asks. It never starts a thread, a turn or a sign-in. The result is not saved or refreshed yet. [How it works](docs/providers/codex.md#how-the-app-reads-it).
 
 Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts.

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { onFocus, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
+import { Codex } from "./Codex";
 import mark from "./mark.svg";
 
 const pages = [
   ["Overview", "No subscriptions connected", "Usage and reset times will appear here once you connect a provider. You can explore the app without signing in."],
   ["Schedule", "No schedule set", "No automatic requests are enabled. Opening this app won’t use your allowance."],
   ["Activity", "No activity yet", "There are no subscription checks or scheduled requests to show."],
-  ["Settings", "No providers configured", "Provider setup isn’t available in this build. You don’t need to enter credentials or install a CLI."],
+  ["Settings", "No providers connected", "This build can check Codex when you ask. It doesn’t save or refresh the result yet."],
 ];
 
 function currentPage() {
@@ -88,6 +89,7 @@ export function App() {
         <p>{description}</p>
         {title === "Overview" && <a href="#settings">Provider settings →</a>}
       </section>
+      {title === "Settings" && <Codex />}
     </main>
     <footer><Version /></footer>
   </>;

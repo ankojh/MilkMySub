@@ -1,7 +1,9 @@
 //! Stands in for codex, claude and opencode in tests. It contacts nothing.
 //! `<name>.mode` beside it changes what `--version` does, and `<name>.ran`
-//! gets one byte for each start.
+//! gets one byte for each start. `<name>.server` scripts `app-server`.
+use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     env, fs,
     io::{self, BufRead, Read, Write},
     process::{Command, exit},
@@ -20,6 +22,62 @@ fn hang() -> ! {
     exit(9)
 }
 
+/// The script is a list with one entry per start, and the last entry repeats.
+/// Each entry maps a method to its answers, where again the last one repeats.
+/// An answer is a list of messages, with "$id" for the ID of the request. A
+/// text is written without a line break, and ends the server. Every message
+/// received is added to `<name>.asked`.
+fn serve(me: &std::path::Path) -> ! {
+    let served = me.with_extension("served");
+    let start = fs::read(&served).map_or(0, |all| all.len());
+    append(served);
+    let script = fs::read(me.with_extension("server")).unwrap();
+    let script: Vec<HashMap<String, Vec<Vec<Value>>>> = serde_json::from_slice(&script).unwrap();
+    let script = &script[start.min(script.len() - 1)];
+    let mut asked = fs::OpenOptions::new();
+    let asked = asked.create(true).append(true);
+    let mut asked = asked.open(me.with_extension("asked")).unwrap();
+    let mut out = io::stdout();
+    let mut counts = HashMap::<String, usize>::new();
+    let mut ready = false;
+    for line in io::stdin().lock().lines() {
+        let line = line.unwrap();
+        writeln!(asked, "{line}").unwrap();
+        let message: Value = serde_json::from_str(&line).unwrap();
+        let Some(method) = message["method"].as_str() else {
+            continue;
+        };
+        if method == "initialized" {
+            ready = true;
+            continue;
+        }
+        let count = counts.entry(method.into()).or_default();
+        let answers = script.get(method);
+        let answer = match answers.map(|all| &all[(*count).min(all.len() - 1)]) {
+            Some(answer) => answer.clone(),
+            None if method == "initialize" => vec![json!({ "id": "$id", "result": {} })],
+            None => vec![json!({ "id": "$id", "error": { "code": -32601, "message": "" } })],
+        };
+        *count += 1;
+        if !ready && method != "initialize" {
+            panic!("Not initialized");
+        }
+        for mut item in answer {
+            if let Some(text) = item.as_str() {
+                out.write_all(text.as_bytes()).unwrap();
+                out.flush().unwrap();
+                exit(1);
+            }
+            if item["id"] == "$id" {
+                item["id"] = message["id"].clone();
+            }
+            writeln!(out, "{item}").unwrap();
+        }
+        out.flush().unwrap();
+    }
+    exit(0)
+}
+
 fn main() {
     let mut args: Vec<String> = env::args().skip(1).collect();
     if args.first().is_some_and(|arg| arg.ends_with(".js")) {
@@ -34,6 +92,7 @@ fn main() {
             Ok(text) => print!("{text}"),
             Err(_) => println!("fake-cli 1.2.3"),
         },
+        Some("app-server") => serve(&me),
         Some("report") => {
             let mut input = String::new();
             io::stdin().read_to_string(&mut input).unwrap();

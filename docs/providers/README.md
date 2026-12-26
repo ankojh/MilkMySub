@@ -14,7 +14,7 @@ What each provider CLI lets this app read, and whether the app may start a usage
 | OpenCode Go, Go Plus, Go Teams | **No-go** | [The CLI does not report](opencode-go.md#automatic-starts) membership, limits or paid fallback. |
 | Any provider with an API key or cloud account | **No-go** | Metered. Each request costs money and there is no period to start. |
 
-The same decisions live in [compatibility.rs](../../crates/providers/src/compatibility.rs) with the text shown to users. A test fails if one changes to "go". A CLI version other than the tested one is unknown for everything beyond discovery.
+The same decisions live in [compatibility.rs](../../crates/providers/src/compatibility.rs) with the text shown to users. A test fails if one changes to "go". With a CLI version other than the tested one, the app still tries the same read-only operations. It checks each answer strictly, shows what is valid with the note "Not tested with this version", and gives a reason for the rest. Automatic starts stay off for such a version, and a ban stays a ban.
 
 ## Matrix
 
@@ -37,6 +37,7 @@ macOS and Windows were not tested with real CLIs. Gaps are explained on each pro
 | --- | --- |
 | Verified | Reproduced with the tested version. |
 | Documented | Stated by the provider or its schema. Not seen with a real account. |
+| Untested | Works with the tested version, tried with another one. Reading only. |
 | Unknown | No sufficient evidence. Treated as unsupported. |
 | Unavailable | The CLI has no such operation. |
 | Not permitted | The provider's terms or documentation rule it out. |
@@ -60,7 +61,7 @@ The script gives each CLI an empty home folder and none of your environment, so 
 
 Result on 2026-12-26, signed out: all eight checks matched with every connection refused, so none of them needed a model request. Only the Codex app server tried to connect. It looks up `chatgpt.com` and `api.github.com` when it starts.
 
-The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know.
+The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives.
 
 **Not shown:** that reading limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
 
@@ -69,7 +70,7 @@ The app itself runs only `--version` during discovery. The [catalog tests](../..
 | Case | What the user can do |
 | --- | --- |
 | CLI not found | Install it, or choose its path. |
-| Version not tested | Use the provider's own usage page. Monitoring returns once that version is audited. |
+| Version not tested | Nothing, as long as values appear. For a missing value, use the provider's own usage page. |
 | Signed out | Sign in with the CLI's own command. The app never asks for a key or token. |
 | No limits reported | Claude Code: set up the status line. Codex: Settings > Usage in ChatGPT. OpenCode Go: the Go page in its console. |
 | No automatic start | Set a reminder and send the first message yourself. |
@@ -83,7 +84,7 @@ The app itself runs only `--version` during discovery. The [catalog tests](../..
 
 | Provider | Field that can identify the allowance |
 | --- | --- |
-| Codex | `accountId` in `account/rateLimits/read`. It can be null. |
+| Codex | `accountId` in `account/rateLimits/read` together with `userId` in `account/read`. Both can be null. |
 | Claude Code | None confirmed. |
 | OpenCode Go | None in the CLI. |
 

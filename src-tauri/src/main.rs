@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use mms_providers::{Catalog, Found, Search};
+use mms_providers::{Catalog, Checked, Codex, Found, Search, SystemClock};
 use mms_storage::{Store, Unavailable};
 use serde::Deserialize;
 use std::{
@@ -49,6 +49,22 @@ async fn provider_clis(
     done.map_err(|_| ())
 }
 
+/// Reads the sign-in, plan and limits when the user asks. Sends no prompt.
+#[tauri::command]
+async fn codex_account(codex: State<'_, Arc<Codex>>) -> Result<Checked, ()> {
+    let codex = codex.inner().clone();
+    let done = tauri::async_runtime::spawn_blocking(move || codex.check()).await;
+    done.map_err(|_| ())
+}
+
+fn manage_providers<R: Runtime>(app: &App<R>, search: Search) -> Arc<Catalog> {
+    let catalog = Arc::new(Catalog::new(search));
+    app.manage(catalog.clone());
+    let codex = Codex::new(catalog.clone(), Arc::new(SystemClock));
+    app.manage(Arc::new(codex));
+    catalog
+}
+
 /// Never fails: the window must open to explain an unavailable store.
 fn open_ledger<R: Runtime>(app: &App<R>, data_dir: tauri::Result<PathBuf>) {
     let opened = data_dir
@@ -66,7 +82,8 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         app_version,
         storage_status,
-        provider_clis
+        provider_clis,
+        codex_account
     ])
 }
 
@@ -79,7 +96,7 @@ fn main() {
     configure(Builder::default())
         .setup(|app| {
             open_ledger(app, app.path().app_data_dir());
-            app.manage(Arc::new(Catalog::new(Search::system())));
+            manage_providers(app, Search::system());
             Ok(())
         })
         .build(context())
@@ -107,7 +124,7 @@ mod tests {
     fn launch(data_dir: tauri::Result<PathBuf>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         let app = configure(mock_builder()).build(context()).unwrap();
         open_ledger(&app, data_dir);
-        app.manage(Arc::new(Catalog::new(Search::in_home(Path::new("")))));
+        manage_providers(&app, Search::in_home(Path::new("")));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -220,6 +237,15 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_codex_is_an_answer_and_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_app, window) = launch(Ok(dir.path().into()));
+        let checked = invoke(&window, "codex_account", serde_json::json!({})).unwrap();
+        assert_eq!(checked["answer"]["no_cli"], "missing");
+        assert_eq!(checked["limits"]["evidence"], "untested");
+    }
+
+    #[test]
     fn a_hung_cli_does_not_block_the_window_and_dies_on_exit() {
         // Built by `cargo test --workspace` with the providers crate.
         let suffix = std::env::consts::EXE_SUFFIX;
@@ -238,8 +264,7 @@ mod tests {
         fs::write(bin.join("codex.mode"), "hang").unwrap();
 
         let app = configure(mock_builder()).build(context()).unwrap();
-        let catalog = Arc::new(Catalog::new(Search::in_home(home.path())));
-        app.manage(catalog.clone());
+        let catalog = manage_providers(&app, Search::in_home(home.path()));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();

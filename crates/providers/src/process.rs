@@ -23,6 +23,8 @@ const DRAIN: Duration = Duration::from_millis(500);
 #[serde(rename_all = "snake_case")]
 pub enum Operation {
     Version,
+    /// Sign-in, plan and limits. Never a prompt.
+    ReadAccount,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

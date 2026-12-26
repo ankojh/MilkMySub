@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{
-        Mutex, MutexGuard,
+        Mutex, MutexGuard, RwLock, RwLockReadGuard,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -80,6 +80,8 @@ pub struct Catalog {
     state: Mutex<State>,
     /// Held while CLIs are being probed, so repeated requests do not pile up.
     probing: Mutex<()>,
+    /// Shared by adapters while they run a CLI.
+    running: RwLock<()>,
     closing: AtomicBool,
 }
 
@@ -89,6 +91,7 @@ impl Catalog {
             search,
             state: Mutex::default(),
             probing: Mutex::default(),
+            running: RwLock::default(),
             closing: AtomicBool::new(false),
         }
     }
@@ -124,11 +127,23 @@ impl Catalog {
             .collect()
     }
 
-    /// Stop every probe and wait until its processes are gone. Call on exit:
+    /// Hold this while running a CLI, and stop once `closing` is true. None
+    /// when the app is closing already.
+    pub(crate) fn enter(&self) -> Option<RwLockReadGuard<'_, ()>> {
+        let running = self.running.read().unwrap_or_else(|e| e.into_inner());
+        (!self.closing()).then_some(running)
+    }
+
+    pub(crate) fn closing(&self) -> bool {
+        self.closing.load(Ordering::Relaxed)
+    }
+
+    /// Stop every CLI and wait until its processes are gone. Call on exit:
     /// they run in their own group, so they would outlive the app.
     pub fn shut_down(&self) {
         self.closing.store(true, Ordering::Relaxed);
         drop(self.probing.lock());
+        drop(self.running.write());
     }
 
     fn found(&self, provider: ProviderId, path: PathBuf, inspected: Inspected) -> Option<Found> {
@@ -159,7 +174,7 @@ impl Catalog {
     /// starts CLIs with `--version` only, and never an unconfirmed one.
     pub fn discover(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Vec<Found> {
         let _probing = self.probing.lock().unwrap_or_else(|e| e.into_inner());
-        let cancelled = &|| self.closing.load(Ordering::Relaxed) || cancelled();
+        let cancelled = &|| self.closing() || cancelled();
         thread::scope(|scope| {
             let searches = PROVIDERS.map(|provider| {
                 scope.spawn(move || {
