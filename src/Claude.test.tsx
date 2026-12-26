@@ -9,6 +9,8 @@ import { Claude } from "./Claude";
 import { refusedV1, setupV1 } from "./contracts";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, TauriEvent: {} }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ listen: async () => () => {} }) }));
 
 afterEach(() => {
   cleanup();
@@ -19,19 +21,14 @@ const { setup } = recorded;
 const added = { ...setup, installed: "yes", current: setup.with_helper, with_helper: null, without_helper: "my-line",
   can_add: false, can_remove: true, shown: "00000000-0000-0000-0000-000000000002" };
 
-/** Checks once by keyboard. `change` answers the change of the settings. */
+/** Shows the result of the first check. `change` answers the change of the settings. */
 async function check(account: unknown, line: unknown = added, change: () => Promise<unknown> = async () => added) {
   vi.mocked(invoke).mockImplementation(async cmd =>
     cmd === "claude_account" ? account : cmd === "claude_status_line" ? line : change());
   const user = userEvent.setup();
-  render(<Claude />);
-  expect(invoke).not.toHaveBeenCalled();
-  await user.tab();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Check Claude Code" }));
-  await user.keyboard("{Enter}");
-  const status = screen.getByRole("status");
-  await vi.waitFor(() => expect(status.textContent).not.toMatch(/Checking/));
-  return { user, status };
+  render(<Claude connected={null} />);
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).not.toMatch(/Checking/));
+  return { user, status: screen.getByTestId("result") };
 }
 
 const text = () => document.body.textContent;
@@ -56,7 +53,9 @@ it.each([
   for (const part of present) expect(status.textContent).toMatch(part);
   for (const part of absent) expect(status.textContent).not.toMatch(part);
   // Nothing offers to start a period.
-  expect(screen.getAllByRole("button").map(button => button.textContent)).toEqual(["Check Claude Code", "Preview removal"]);
+  for (const button of screen.getAllByRole("button")) {
+    expect(button.textContent).toMatch(/^(Check|Disconnect|Get|Choose which|Preview removal)/);
+  }
 });
 
 it("accepts every value that the host can send", () => {
@@ -134,4 +133,12 @@ it("explains removal from a file that it can’t write", async () => {
 it("offers no setup without a subscription", async () => {
   await check(payloads.api_key, setup);
   expect(text()).not.toMatch(/Status line/);
+});
+
+it("still offers the removal while disconnected, and runs no CLI for it", async () => {
+  vi.mocked(invoke).mockImplementation(async cmd => cmd === "claude_status_line" ? added : null);
+  render(<Claude connected={false} />);
+  await screen.findByRole("button", { name: "Preview removal" });
+  screen.getByRole("button", { name: "Connect Claude Code" });
+  expect(new Set(commands())).toEqual(new Set(["claude_status_line"]));
 });

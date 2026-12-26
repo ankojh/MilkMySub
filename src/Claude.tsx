@@ -1,6 +1,8 @@
-import { known, metersOf, NoCli, period, Provider, Text, Time, Untested, used } from "./checked";
-import type { ClaudeV1, MeterV1, ProblemV1, SnapshotV1 } from "./contracts";
-import { checkClaude } from "./desktop";
+import { useEffect, useState } from "react";
+import { known, Limit, metersOf, NoCli, statusOf, Text, Untested, type Status } from "./checked";
+import type { ClaudeV1, MeterV1, ProblemV1, SetupV1, SnapshotV1 } from "./contracts";
+import { checkClaude, readStatusLine } from "./desktop";
+import { Provider, type Connected } from "./Provider";
 import { StatusLine } from "./StatusLine";
 
 const signIns: Record<string, string> = {
@@ -22,22 +24,6 @@ function explain(problem: ProblemV1) {
   if (problem === "timeout") return "Claude Code took too long to answer. Try again.";
   if (problem === "cancelled") return "The check was stopped.";
   return "Claude Code answered in a way this app can’t read, or stopped before it answered.";
-}
-
-/** A limit with its age, because only a session brings new values. */
-function Observed({ meter }: { meter: MeterV1 }) {
-  const reset = known(meter.reset_at);
-  const seen = known(meter.observed_at);
-  const why = typeof meter.freshness === "object" && "stale" in meter.freshness ? meter.freshness.stale : null;
-  const supplied = seen ? <>supplied <Time at={seen} /></> : "supply time not known";
-  return <>
-    <dt>{period(meter)}</dt>
-    <dd>{why === "expired" ? <><strong>Expired.</strong> It was {used(meter)} and reset {reset && <Time at={reset} />}</>
-      : <>{used(meter)}, resets {reset && <Time at={reset} />}</>}
-      <small>{why === "expired" || why === null ? <>Last {supplied}</>
-        : why === "unverified" ? <>Last {supplied}, which is in the future. Check this computer’s clock.</>
-        : <>Last {supplied}. It may have changed since.</>}</small></dd>
-  </>;
 }
 
 /** Why there are no limits to show. */
@@ -72,7 +58,8 @@ function Result({ checked }: { checked: ClaudeV1 }) {
       <dt>Sign-in</dt><dd>{signIns[known(snapshot.auth) ?? ""] ?? "Other"}</dd>
       {subscription && <><dt>Plan</dt><dd>{known(snapshot.plan) ?? "Not reported"}</dd>
         <dt>Usage credits</dt><dd>Claude Code doesn’t report whether they’re on</dd></>}
-      {meters.map(meter => <Observed key={meter.id} meter={meter} />)}
+      {meters.map(meter => <Limit key={meter.id} meter={meter} age />)}
+      <dt>Available</dt><dd>{!subscription ? "Sign-in only" : meters.length ? "Plan, and the limits that Claude Code last supplied" : "Sign-in and plan"}</dd>
     </dl>
     {!subscription ? <Text>{noLimits(snapshot)}</Text>
       : limits_problem ? <Text>{missingLimits[limits_problem]}</Text>
@@ -84,12 +71,32 @@ function usesSubscription({ answer }: ClaudeV1) {
   return "read" in answer && known(answer.read.snapshot.auth) === "subscription";
 }
 
-export function Claude() {
-  return <Provider name="Claude Code"
+function status(checked: ClaudeV1): Status {
+  return statusOf(checked, snapshot => {
+    const auth = known(snapshot.auth);
+    return auth === "signed_out" ? "signed_out" : auth !== "subscription" ? "no_subscription"
+      : metersOf(snapshot).length ? "connected" : "limited";
+  });
+}
+
+/** Keeps the removal at hand after a disconnect, because the helper stays until then. */
+function Leftover() {
+  const [setup, setSetup] = useState<SetupV1 | null>(null);
+  const [looked, setLooked] = useState(0);
+  useEffect(() => {
+    let active = true;
+    readStatusLine().then(value => active && setSetup(value), () => {});
+    return () => { active = false; };
+  }, [looked]);
+  return setup && <StatusLine key={setup.shown} setup={setup} offer={false} changed={() => setLooked(looked + 1)} />;
+}
+
+export function Claude({ connected }: Connected) {
+  return <Provider id="claude_code" name="Claude Code" connected={connected}
     about="Reads your sign-in, and limits that Claude Code last supplied on this computer. This sends no message."
-    check={checkClaude}
-    after={({ checked, setup }, again) =>
+    check={checkClaude} status={status} disconnected={<Leftover />}
+    after={({ setup, ...checked }, again) =>
       <StatusLine key={setup.shown} setup={setup} offer={usesSubscription(checked)} changed={again} />}>
-    {({ checked }) => <Result checked={checked} />}
+    {checked => <Result checked={checked} />}
   </Provider>;
 }

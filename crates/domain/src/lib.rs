@@ -81,6 +81,10 @@ impl UtcInstant {
     pub fn value(self) -> OffsetDateTime {
         self.0
     }
+    pub fn after(self, wait: std::time::Duration) -> Self {
+        let wait = wait.try_into().unwrap_or(time::Duration::MAX);
+        Self(self.0.saturating_add(wait))
+    }
 }
 impl TryFrom<String> for UtcInstant {
     type Error = &'static str;

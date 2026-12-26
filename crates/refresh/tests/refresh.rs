@@ -330,7 +330,7 @@ fn at_most_two_background_readings_run_at_once() {
             }),
         )
     });
-    assert!(checked.is_some());
+    assert!(checked.is_ok());
     b.codex.open();
     b.claude.hangs();
     b.open_code.open();
@@ -397,7 +397,7 @@ fn waits_grow_until_the_provider_recovers() {
     assert!(
         b.refresher
             .check(Codex, || -> ((), _) { panic!() })
-            .is_none()
+            .is_err()
     );
     let early = b.refresher.preflight(Codex, pool, wait);
     assert_eq!(early, Err(NotReady::TooEarly));
@@ -558,7 +558,9 @@ fn missing_fields_never_take_over_an_older_balance() {
         let problem = Some(AdapterError::Timeout);
         ((), Ok(Inspection { snapshot, problem }))
     };
-    b.refresher.check(Codex, || read(snapshot("unknown_plan")));
+    b.refresher
+        .check(Codex, || read(snapshot("unknown_plan")))
+        .unwrap();
     let view = b.view(Codex);
     let timeout = Problem::Provider(AdapterError::Timeout);
     assert_eq!(view.problem, Some(timeout));
@@ -567,7 +569,7 @@ fn missing_fields_never_take_over_an_older_balance() {
     // For another account the old limits do not stay.
     let mut other = other_account();
     other.pools = Field::Missing(Missing::NotReported);
-    b.refresher.check(Codex, || read(other.clone()));
+    b.refresher.check(Codex, || read(other.clone())).unwrap();
     assert_eq!(b.shown(Codex), other);
 }
 
@@ -793,7 +795,7 @@ fn a_result_is_shown_only_when_it_is_saved() {
 fn a_failed_first_check_leaves_the_source_off() {
     let b = bench();
     let failed = || ("shown", Err(AdapterError::IncompatibleCli));
-    assert_eq!(b.refresher.check(Codex, failed), Some("shown"));
+    assert_eq!(b.refresher.check(Codex, failed), Ok("shown"));
     assert!(b.refresher.subscriptions().subscriptions.is_empty());
     assert!(b.events.lock().unwrap().is_empty());
     // A panic does not leave the source busy.
@@ -814,16 +816,18 @@ fn the_window_gets_the_documented_payload() {
     b.on(ClaudeCode);
     b.codex.fail(AdapterError::Throttled { retry_after: None });
     b.refresh(Codex);
-    b.refresher.check(OpenCode, || {
-        let problem = None;
-        (
-            (),
-            Ok(Inspection {
-                snapshot: signed_out_open_code(),
-                problem,
-            }),
-        )
-    });
+    b.refresher
+        .check(OpenCode, || {
+            let problem = None;
+            (
+                (),
+                Ok(Inspection {
+                    snapshot: signed_out_open_code(),
+                    problem,
+                }),
+            )
+        })
+        .unwrap();
     let mut sent = to_value(b.refresher.subscriptions()).unwrap();
     let last = to_value(b.events.lock().unwrap().last().unwrap()).unwrap();
     assert_eq!(sent, last);
@@ -842,4 +846,36 @@ fn signed_out_open_code() -> Snapshot {
     out.installation.provider = OpenCode;
     out.installation.id = InstallationId(uuid(0x50));
     out
+}
+
+#[test]
+fn a_provider_that_asks_for_a_pause_says_until_when() {
+    let b = bench();
+    let pause = Duration::from_secs(90);
+    let retry_after = Some(pause);
+    // Also the first check, which leaves the source off.
+    let asked = || ("shown", Err(AdapterError::Throttled { retry_after }));
+    assert_eq!(b.refresher.check(Codex, asked), Ok("shown"));
+    let until = b.clock.now().after(pause);
+    let early = || -> ((), _) { panic!("too early") };
+    assert_eq!(b.refresher.check(Codex, early), Err(until));
+    b.clock.advance_timer(Duration::from_secs(30));
+    b.clock
+        .set_wall(b.clock.now().after(Duration::from_secs(30)));
+    assert_eq!(b.refresher.check(Codex, early), Err(until));
+    b.clock.advance_timer(Duration::from_secs(60));
+    let read = || ((), Ok(snapshot("multi_pool").into()));
+    assert_eq!(b.refresher.check(Codex, read), Ok(()));
+}
+
+#[test]
+fn a_first_check_that_still_runs_cannot_undo_a_disconnect() {
+    let b = bench();
+    let read = || {
+        assert!(b.refresher.switch(Codex, false).is_none());
+        ((), Ok(snapshot("multi_pool").into()))
+    };
+    b.refresher.check(Codex, read).unwrap();
+    assert!(!b.refresher.is_on(Codex));
+    assert!(b.refresher.subscriptions().subscriptions.is_empty());
 }

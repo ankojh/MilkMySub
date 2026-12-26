@@ -6,7 +6,7 @@
     "dev": "tauri dev",
     "web": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
-    "verify": "cargo fmt --all --check && npm run build && vitest run && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --workspace --locked && tauri build --debug --no-bundle -- --locked"
+    "verify": "cargo fmt --all --check && npm run build && vitest run --reporter=verbose && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --workspace --locked && tauri build --debug --no-bundle -- --locked"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

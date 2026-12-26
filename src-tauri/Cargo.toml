@@ -15,6 +15,8 @@ mms-storage = { path = "../crates/storage" }
 tauri = { version = "2", default-features = false, features = ["wry"] }
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["serde"] }
+tauri-plugin-dialog = "2.9"
+open = "5.4"
 
 [dev-dependencies]
 tauri = { version = "2", default-features = false, features = ["test"] }

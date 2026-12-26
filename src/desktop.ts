@@ -3,8 +3,10 @@ import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
 import {
-  claudeV1, codexV1, openCodeV1, refusedV1, setupV1, subscriptionsV1,
-  type ClaudeV1, type CodexV1, type OpenCodeV1, type SetupV1, type SnapshotV1, type SubscriptionsV1,
+  claudeV1, codexV1, decisionV1, installationsV1, notReadV1, openCodeV1, refusedV1, setupStateV1, setupV1,
+  subscriptionsV1, unusableV1,
+  type ClaudeV1, type CodexV1, type InstallationsV1, type OpenCodeV1, type ProviderIdV1, type SetupStateV1,
+  type SetupV1, type SubscriptionsV1, type UnusableV1,
 } from "./contracts";
 
 const storageProblem = z.enum(["newer_version", "locked", "disk_full", "damaged", "inaccessible"]);
@@ -15,15 +17,72 @@ export async function readStorageProblem(): Promise<StorageProblem | null> {
   return storageProblem.nullable().parse(await invoke("storage_status"));
 }
 
+/** When the provider can be read again, if a check failed because it asked for a pause. */
+export function pausedUntil(error: unknown): string | null {
+  return notReadV1.safeParse(error).data?.again_at ?? null;
+}
+
+/** Rejects without readable storage. */
+export async function readSetup(): Promise<SetupStateV1> {
+  return setupStateV1.parse(await invoke("setup_state"));
+}
+
+/** These two return whether the decision was saved. It holds until the app closes anyway. */
+export async function finishSetup(): Promise<boolean> {
+  return decisionV1.parse(await invoke("finish_setup")).saved;
+}
+export async function disconnect(provider: ProviderIdV1): Promise<boolean> {
+  return decisionV1.parse(await invoke("disconnect_provider", { provider })).saved;
+}
+
+/** Asks each installed CLI for its version, unless it needs the user’s OK first. */
+export async function readInstallations(provider: ProviderIdV1): Promise<InstallationsV1> {
+  return installationsV1.parse(await invoke("provider_installations", { provider }));
+}
+
+/** Rejects with an `UnusableV1`, or null when the host failed. */
+async function installation(command: string, args: Record<string, string>) {
+  try {
+    return await invoke(command, args);
+  } catch (error) {
+    throw unusableV1.nullable().catch(null).parse(error) satisfies UnusableV1 | null;
+  }
+}
+
+/** Uses an installation from the list. Returns whether the choice was saved. */
+export async function chooseInstallation(provider: ProviderIdV1, id: string): Promise<boolean> {
+  return decisionV1.parse(await installation("choose_installation", { provider, installation: id })).saved;
+}
+
+/** Opens the system’s file picker. False when the user cancels it. */
+export async function locateInstallation(provider: ProviderIdV1): Promise<boolean> {
+  return z.boolean().parse(await installation("locate_installation", { provider }));
+}
+
+/** Opens a page in the browser. Returns its address when that failed. */
+export async function openInstallPage(page: ProviderIdV1 | "node"): Promise<string | null> {
+  try {
+    await invoke("open_install_page", { page });
+    return null;
+  } catch (error) {
+    return z.string().catch("").parse(error);
+  }
+}
+
 /** Runs the installed Codex. It sends no prompt. */
 export async function checkCodex(): Promise<CodexV1> {
   return codexV1.parse(await invoke("codex_account"));
 }
 
 /** Runs the installed Claude Code and looks at its status line. It sends no prompt. */
-export async function checkClaude(): Promise<{ checked: ClaudeV1; setup: SetupV1 }> {
+export async function checkClaude(): Promise<ClaudeV1 & { setup: SetupV1 }> {
   const checked = claudeV1.parse(await invoke("claude_account"));
-  return { checked, setup: setupV1.parse(await invoke("claude_status_line")) };
+  return { ...checked, setup: await readStatusLine() };
+}
+
+/** Looks at Claude Code’s settings. It runs nothing. */
+export async function readStatusLine(): Promise<SetupV1> {
+  return setupV1.parse(await invoke("claude_status_line"));
 }
 
 /** Runs the installed OpenCode. It sends no prompt. */
@@ -37,7 +96,7 @@ export async function readSubscriptions(): Promise<SubscriptionsV1> {
 }
 
 /** Reads a provider again that was checked before. It sends no prompt. */
-export async function refreshSubscription(provider: SnapshotV1["installation"]["provider"]): Promise<SubscriptionsV1> {
+export async function refreshSubscription(provider: ProviderIdV1): Promise<SubscriptionsV1> {
   return subscriptionsV1.parse(await invoke("refresh_subscription", { provider }));
 }
 

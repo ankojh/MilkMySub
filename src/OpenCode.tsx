@@ -1,6 +1,7 @@
-import { NoCli, Provider, Text, Untested } from "./checked";
+import { NoCli, statusOf, Text, Untested, type Status } from "./checked";
 import type { OpenCodeV1, ProblemV1 } from "./contracts";
 import { checkOpenCode } from "./desktop";
+import { Provider, type Connected } from "./Provider";
 
 type Listed = NonNullable<Extract<OpenCodeV1["answer"], { read: unknown }>["read"]["limits_problem"]>;
 
@@ -20,6 +21,7 @@ function Providers({ listed: { go, zen, others }, instead }: { listed: Listed; i
         <dt>Go limits</dt><dd>Not available from the OpenCode CLI</dd>
         <dt>Use balance</dt><dd>OpenCode doesn’t report whether it’s on</dd>
       </>}
+      <dt>Available</dt><dd>The list of providers only</dd>
     </dl>
     {go ? <>
       <Text>{`To see your plan and limits: ${instead}`}</Text>
@@ -44,7 +46,12 @@ function Result({ checked }: { checked: OpenCodeV1 }) {
   </>;
 }
 
-export function OpenCode() {
-  return <Provider name="OpenCode" about="Lists the providers saved in OpenCode. This sends no message and doesn’t open your keys."
+function status(checked: OpenCodeV1): Status {
+  return statusOf(checked, (_, listed) => !listed ? "signed_out" : listed.go ? "limited" : "no_subscription");
+}
+
+export function OpenCode({ connected }: Connected) {
+  return <Provider id="open_code" name="OpenCode" connected={connected} status={status}
+    about="Lists the providers saved in OpenCode. This sends no message and doesn’t open your keys."
     check={checkOpenCode}>{checked => <Result checked={checked} />}</Provider>;
 }

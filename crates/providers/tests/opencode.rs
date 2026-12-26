@@ -335,7 +335,12 @@ fn the_window_gets_the_recorded_payloads() {
     fs::remove_file(&fake.cli).unwrap();
     let missing = fake.open_code.check();
     assert_eq!(missing.answer, Answer::NoCli(Unusable::Missing));
-    assert!(fake.home.catalog().discover(&|| false).is_empty());
+    assert!(
+        fake.home
+            .catalog()
+            .discover(mms_domain::ProviderId::OpenCode, &|| false)
+            .is_empty()
+    );
     record("missing", missing);
 
     let fake = Fake::new("9.9.9");

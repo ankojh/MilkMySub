@@ -92,6 +92,18 @@ impl Source {
         self.held.clear();
     }
 
+    /// Whether the provider said when to ask again.
+    fn hold_after(&mut self, error: AdapterError, now: Duration) -> bool {
+        let AdapterError::Throttled {
+            retry_after: Some(after),
+        } = error
+        else {
+            return false;
+        };
+        self.hold = now + after.min(LONGEST_HOLD);
+        true
+    }
+
     fn ended(&mut self, number: u64) {
         if self.running == Some(number) {
             self.running = None;
@@ -226,6 +238,11 @@ impl Refresher {
         (self.publish)(view);
     }
 
+    pub fn is_on(&self, provider: ProviderId) -> bool {
+        let mut state = locked(&self.state);
+        state.source(provider).is_some_and(|source| source.on)
+    }
+
     /// Switching on starts a reading. Switching off forgets what was read and
     /// ignores what still runs.
     pub fn switch(self: &Arc<Self>, provider: ProviderId, on: bool) -> Option<Pending> {
@@ -233,7 +250,8 @@ impl Refresher {
         let mut state = locked(&self.state);
         let floor = state.attempt();
         let source = state.source(provider)?;
-        if source.on != on {
+        // A check may still run for one that is not on yet.
+        if source.on != on || (!on && source.running.is_some()) {
             source.on = on;
             source.forget();
             (source.floor, source.running) = (floor, None);
@@ -291,19 +309,24 @@ impl Refresher {
     }
 
     /// Runs `read` for a result that the user waits for, in place of a reading
-    /// that still runs. A result switches the source on. None when the
-    /// provider said to wait longer.
+    /// that still runs. A result switches the source on. When the provider
+    /// said to wait longer, the error says until when.
     pub fn check<T>(
         &self,
         provider: ProviderId,
         read: impl FnOnce() -> (T, Result<Inspection, AdapterError>),
-    ) -> Option<T> {
+    ) -> Result<T, UtcInstant> {
         let number = {
             let mut state = locked(&self.state);
             let number = state.attempt();
             let now = self.clock.elapsed();
-            let source = state.source(provider).filter(|s| now >= s.hold)?;
-            source.running = Some(number);
+            // Every provider has a source.
+            if let Some(source) = state.source(provider) {
+                if now < source.hold {
+                    return Err(self.clock.now().after(source.hold - now));
+                }
+                source.running = Some(number);
+            }
             number
         };
         // Not counted in the limit, because the user waits for it.
@@ -312,7 +335,7 @@ impl Refresher {
             Err(panic) => (Err(panic), Err(AdapterError::Cancelled)),
         };
         self.settle(provider, number, result);
-        Some(answer.unwrap_or_else(|panic| resume_unwind(panic)))
+        Ok(answer.unwrap_or_else(|panic| resume_unwind(panic)))
     }
 
     /// Runs one reading when fewer than [`AT_ONCE`] others run.
@@ -385,6 +408,9 @@ impl Refresher {
         let was_off = !source.on;
         if number < source.floor || (was_off && result.is_err()) {
             source.ended(number);
+            if let (true, Err(error)) = (number >= source.floor, &result) {
+                source.hold_after(*error, now);
+            }
             drop(state);
             self.changed.notify_all();
             return;
@@ -448,11 +474,9 @@ impl Refresher {
             source.failures = 0;
         }
         source.due = (!source.passive).then_some(now + wait.min(LONGEST));
-        if let Some(Problem::Provider(AdapterError::Throttled {
-            retry_after: Some(after),
-        })) = source.problem
+        if let Some(Problem::Provider(error)) = source.problem
+            && source.hold_after(error, now)
         {
-            source.hold = now + after.min(LONGEST_HOLD);
             source.due = source.due.map(|due| due.max(source.hold));
         }
         self.announce(state);

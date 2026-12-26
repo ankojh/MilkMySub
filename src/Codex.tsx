@@ -1,4 +1,5 @@
-import { known, Limit, metersOf, NoCli, Provider, Text, Untested } from "./checked";
+import { known, Limit, metersOf, NoCli, problemStatus, statusOf, Text, Untested, wait, type Status } from "./checked";
+import { Provider, type Connected } from "./Provider";
 import type { CodexV1, ProblemV1, SnapshotV1 } from "./contracts";
 import { checkCodex } from "./desktop";
 
@@ -14,7 +15,7 @@ const problems: Record<Extract<ProblemV1, string>, string> = {
   offline: "Codex couldn’t reach OpenAI. Check your connection, then try again.",
 };
 const explain = (problem: ProblemV1) => typeof problem === "string" ? problems[problem]
-  : "Codex is busy. Wait a minute, then check again.";
+  : `Codex is busy. Wait ${wait(problem)}, then check again.`;
 
 const signIns: Record<string, string> = {
   chat_gpt: "ChatGPT", api_key: "API key", bedrock: "Amazon Bedrock", signed_out: "Signed out",
@@ -44,12 +45,25 @@ function Result({ checked }: { checked: CodexV1 }) {
       {chatGpt && <><dt>Account</dt><dd>{known(snapshot.label) ?? "Not reported"}</dd>
         <dt>Plan</dt><dd>{known(snapshot.plan) ?? "Not reported"}</dd></>}
       {meters.map(meter => <Limit key={meter.id} meter={meter} />)}
+      <dt>Available</dt><dd>{!chatGpt ? "Sign-in only" : meters.length ? "Plan, limits and reset times" : "Account and plan"}</dd>
     </dl>
     {!meters.length && <Text>{noLimits(snapshot, limits_problem, limits.instead)}</Text>}
   </>;
 }
 
-export function Codex() {
-  return <Provider name="Codex" about="Reads your plan and limits with your existing Codex sign-in. This sends no message."
+function status(checked: CodexV1): Status {
+  return statusOf(checked, (snapshot, problem) => {
+    const auth = known(snapshot.auth);
+    if (auth === "signed_out") return "signed_out";
+    if (auth !== "chat_gpt") return "no_subscription";
+    if (metersOf(snapshot).length) return "connected";
+    const why = problem && problemStatus(problem);
+    return why === "expired" || why === "offline" || why === "busy" ? why : "limited";
+  });
+}
+
+export function Codex({ connected }: Connected) {
+  return <Provider id="codex" name="Codex" connected={connected} status={status}
+    about="Reads your plan and limits with your existing Codex sign-in. This sends no message."
     check={checkCodex}>{checked => <Result checked={checked} />}</Provider>;
 }

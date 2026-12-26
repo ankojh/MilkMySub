@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import payloads from "../fixtures/opencode-account-v1.json";
 import { OpenCode } from "./OpenCode";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, TauriEvent: {} }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ listen: async () => () => {} }) }));
 
 afterEach(() => {
   cleanup();
@@ -28,19 +29,16 @@ it.each([
   ["missing", [/wasn’t found. Install it/], []],
 ] as const)("shows %s", async (name, present, absent) => {
   vi.mocked(invoke).mockResolvedValue(payloads[name]);
-  const user = userEvent.setup();
-  render(<OpenCode />);
-  expect(invoke).not.toHaveBeenCalled();
-  await user.tab();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Check OpenCode" }));
-  await user.keyboard("{Enter}");
+  render(<OpenCode connected={null} />);
   expect(invoke).toHaveBeenCalledExactlyOnceWith("open_code_account");
-  const status = screen.getByRole("status");
-  await vi.waitFor(() => expect(status.textContent).not.toMatch(/Checking/));
+  await vi.waitFor(() => expect(screen.getByRole("status").textContent).not.toMatch(/Checking/));
+  const status = screen.getByTestId("result");
   for (const part of present) expect(status.textContent).toMatch(part);
   for (const part of absent) expect(status.textContent).not.toMatch(part);
   // No usage is invented, and nothing offers to start a period or takes a key.
   expect(status.textContent).not.toMatch(/%/);
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  for (const button of screen.getAllByRole("button")) {
+    expect(button.textContent).toMatch(/^(Check|Disconnect|Get|Choose which) /);
+  }
   expect(screen.queryByRole("textbox")).toBeNull();
 });

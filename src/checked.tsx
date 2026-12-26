@@ -1,9 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ClaudeV1, CodexV1, MeterV1, OpenCodeV1, SnapshotV1 } from "./contracts";
+import type { ClaudeV1, CodexV1, MeterV1, OpenCodeV1, ProblemV1, SnapshotV1, UnusableV1 } from "./contracts";
 
 type Field<T> = { known: T } | { missing: string };
 type Checked = CodexV1 | ClaudeV1 | OpenCodeV1;
-type NoCliReason = Extract<Checked["answer"], { no_cli: unknown }>["no_cli"];
 export const known = <T,>(field: Field<T>) => "known" in field ? field.known : undefined;
 
 export const metersOf = (snapshot: SnapshotV1) =>
@@ -33,19 +31,71 @@ export function used(meter: MeterV1) {
   return usage && "percentage" in usage ? `${usage.percentage.used}% used` : "Usage not available";
 }
 
-export function Limit({ meter }: { meter: MeterV1 }) {
+/** One limit. `age` also shows when it was supplied while it is still recent. */
+export function Limit({ meter, age = false }: { meter: MeterV1; age?: boolean }) {
   const reset = known(meter.reset_at);
+  const seen = known(meter.observed_at);
   const scope = known(meter.scope);
+  const why = typeof meter.freshness === "object" && "stale" in meter.freshness ? meter.freshness.stale : null;
+  const supplied = seen ? <>Last supplied <Time at={seen} /></> : "Last supplied at an unknown time";
   return <>
     <dt>{typeof scope === "object" && `${scope.model_group}: `}{period(meter)}</dt>
-    <dd>{used(meter)}, {reset ? <>resets <Time at={reset} /></> : "reset time not reported"}</dd>
+    <dd>{why === "expired" ? <><strong>Expired.</strong> It was {used(meter)}{reset && <> and reset <Time at={reset} /></>}</>
+      : <>{used(meter)}, {reset ? <>resets <Time at={reset} /></> : "reset time not reported"}</>}
+      {(age || why) && <small>{supplied}{why === "unverified" ? ", which is in the future. Check this computer’s clock."
+        : why && why !== "expired" && ". It may have changed since."}</small>}</dd>
   </>;
 }
 
-export function NoCli({ name, install, reason }: { name: string; install: string; reason: NoCliReason }) {
+/** Where a provider stands. Each has one next step for the user, or none. */
+export type Status = "connected" | "limited" | "no_subscription" | "missing" | "node_missing" | "blocked" | "broken"
+  | "incompatible" | "signed_out" | "expired" | "offline" | "busy" | "failed";
+
+export const statusNames: Record<Status, string> = {
+  connected: "Connected",
+  limited: "Connected, limits not available",
+  no_subscription: "Connected, no subscription limits",
+  missing: "Not installed",
+  node_missing: "Needs Node.js",
+  blocked: "Needs your choice",
+  broken: "Can’t run",
+  incompatible: "Not compatible",
+  signed_out: "Signed out",
+  expired: "Sign-in expired",
+  offline: "Offline",
+  busy: "Paused by the provider",
+  failed: "Check failed",
+};
+
+export function problemStatus(problem: ProblemV1): Status {
+  if (typeof problem === "object") return "busy";
+  if (problem === "expired_login") return "expired";
+  if (problem === "incompatible_cli" || problem === "unsupported") return "incompatible";
+  const unreachable = problem === "timeout" || problem === "unavailable_field";
+  return problem === "offline" || (unreachable && !navigator.onLine) ? "offline" : "failed";
+}
+
+/** The status when there is nothing to read, else what `read` makes of the snapshot. */
+export function statusOf<T extends Checked>({ answer }: T,
+  read: (snapshot: SnapshotV1, problem: Extract<T["answer"], { read: unknown }>["read"]["limits_problem"]) => Status): Status {
+  if ("failed" in answer) return problemStatus(answer.failed);
+  if ("read" in answer) return read(answer.read.snapshot, answer.read.limits_problem);
+  const reason = answer.no_cli;
+  if (reason === "missing") return "missing";
+  return typeof reason === "string" ? "blocked" : reason.broken === "node_missing" ? "node_missing" : "broken";
+}
+
+/** How long to wait, for a provider that is busy. */
+export function wait(problem: Extract<ProblemV1, object>) {
+  const minutes = Math.ceil((problem.throttled.retry_after?.secs ?? 60) / 60);
+  return minutes <= 1 ? "a minute" : `${minutes} minutes`;
+}
+
+export function NoCli({ name, install, reason }: { name: string; install: string; reason: UnusableV1 }) {
   return <p>{reason === "missing" ? `${name} wasn’t found. Install ${install}, then check again.`
-    : reason === "needs_confirmation" ? `${name} is installed in a folder this app doesn’t know, so it wasn’t run.`
-    : reason === "unsafe_location" ? `${name} is in a folder that other programs can change, so it wasn’t run.`
+    : reason === "choice_missing" ? `The ${name} you chose is no longer there. Choose which one to use below.`
+    : reason === "needs_confirmation" ? `${name} is installed in a folder this app doesn’t know, so it wasn’t run. Confirm it below if you installed it there.`
+    : reason === "unsafe_location" ? `${name} is in a folder that other programs can change, so it wasn’t run. Choose another one below.`
     : reason.broken === "node_missing" ? `${name} needs Node.js, which wasn’t found. Install Node.js, then check again.`
     : `${name} is installed but can’t be run. Reinstall it, then check again.`}</p>;
 }
@@ -53,45 +103,4 @@ export function NoCli({ name, install, reason }: { name: string; install: string
 export function Untested({ name, checked: { version, sign_in } }: { name: string; checked: Checked }) {
   if (sign_in.evidence !== "untested") return null;
   return <p><strong>{name} {version ?? "(unknown version)"}:</strong> {sign_in.reason}</p>;
-}
-
-/** One provider with its check button. `after` follows the result and can ask for a new check. */
-export function Provider<T extends object>({ name, about, check, children, after }: {
-  name: string;
-  about: string;
-  check: () => Promise<T>;
-  children: (result: T) => ReactNode;
-  after?: (result: T, again: () => void) => ReactNode;
-}) {
-  const [state, setState] = useState<T | "idle" | "busy" | "failed">("idle");
-  const mounted = useRef(true);
-  const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-  function start() {
-    if (state === "busy") return;
-    setState("busy");
-    check().then(
-      result => mounted.current && setState(result),
-      () => mounted.current && setState("failed"),
-    );
-  }
-  function again() {
-    button.current?.focus();
-    start();
-  }
-  return <section aria-label={name}>
-    <h2>{name}</h2>
-    <p>{about}</p>
-    {/* Still focusable while busy, so keyboard users keep their place. */}
-    <button ref={button} type="button" aria-disabled={state === "busy"} onClick={start}>Check {name}</button>
-    <div role="status">
-      {state === "busy" && <p>Checking {name}…</p>}
-      {state === "failed" && <p>The check didn’t finish. Try again, or reopen MilkMySub.</p>}
-      {typeof state === "object" && children(state)}
-    </div>
-    {typeof state === "object" && after?.(state, again)}
-  </section>;
 }

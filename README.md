@@ -1,6 +1,15 @@
 # MilkMySub
 
-A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule and Activity currently show empty states. In Settings, **Check Codex** and **Check Claude Code** show the plan, limits and reset times with the existing sign-in of each CLI. **Check OpenCode** lists the providers saved there. OpenCode does not report whether a Go subscription is active or how much is left. Claude Code passes its limits only to a status line, so they need an optional setup there. No account, provider CLI, Python or API key is needed to explore the app. It creates a local SQLite database and makes no model requests.
+MilkMySub reads your existing CLI sign-ins and shows available plans, usage and reset times in Overview. Schedule and Activity are placeholders. Automatic sending is unavailable. You can explore the app without a CLI or account.
+
+## First launch
+
+1. Open MilkMySub. Codex, Claude Code and OpenCode appear independently as each check finishes. You never need to give MilkMySub a password, token or model. OpenCode lists configured providers only. Claude Code limits require the optional [status line helper](docs/providers/claude-code.md#how-the-app-reads-it). Review the preview before changing Claude Code settings.
+2. If a CLI is missing, **Get** opens its official instructions. If signed out, run the command shown in your terminal. Return to setup or Settings to recheck, or use **Check**. If the provider requests a pause, wait until the time shown.
+3. To switch installations, expand **Choose which … to use**. Select a listed copy or use **Find** to open the system file picker. Check the resolved path before selecting **Use this one**. Only confirm paths you trust. If a chosen executable moves, repeat this step.
+4. Choose **Go to Overview** or **Skip for now**. Both save setup completion. Checks already started can still finish. Return to **Settings** to add a newly installed CLI or **Disconnect** a provider. Disconnect stops refresh and keeps the CLI signed in and past samples intact. Remove the Claude helper separately in Settings if desired.
+
+Tab and Shift+Tab move between controls. Enter activates the focused button. Each provider announces its own check status.
 
 ## Develop
 
@@ -35,7 +44,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The host exposes only `app_version`, `storage_status`, `provider_clis`, `subscriptions`, `refresh_subscription`, `codex_account`, `claude_account`, `open_code_account`, `claude_status_line` and `change_claude_status_line`. `provider_clis` accepts one operation, `discover`. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. The three `_account` commands read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The desktop bridge exposes `app_version` and `storage_status`. Setup uses `setup_state`, `finish_setup` and `disconnect_provider`. The host lists programs with `provider_installations`, opens a native picker with `locate_installation` and accepts an installation ID through `choose_installation`. Only the host can use the dialog plugin. `open_install_page` opens one of four fixed documentation addresses in the default browser. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. `codex_account`, `claude_account` and `open_code_account` read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. Tests use a [fake provider CLI](crates/providers/fixtures/fake_cli.rs).
 
@@ -49,7 +58,7 @@ A meter records its own source, observation time and freshness. Report an inacti
 
 ## Local storage
 
-At startup the host opens `storage/usage.sqlite3` inside the Tauri application data directory for `com.ankojh.milkmysub`. SQLite ships with the app. On Unix the storage directory is mode 0700 and the file is 0600. Windows inherits the user's application data permissions. Data is local and unencrypted. Keep secrets out of user-defined messages.
+At startup the host opens `storage/usage.sqlite3` inside the Tauri application data directory for `com.ankojh.milkmysub`. SQLite ships with the app. On Unix the storage directory is mode 0700 and the file is 0600. Windows inherits the user's application data permissions. Data is local and unencrypted. Migration 004 stores setup completion, provider connection decisions and explicitly selected CLI paths, including confirmed targets. Full reset clears these choices. Keep secrets out of user-defined messages.
 
 The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup, on launch and after each saved reading, removes at most 500 expired samples. A sample that is read again is stored once. Clearing history by provider keeps settings, other providers and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. These controls are backend operations. The webview has no database access.
 
@@ -59,9 +68,9 @@ If the app reports that automatic requests are blocked, follow the step it shows
 
 ## Refreshing
 
-The [refresh service](crates/refresh/src/lib.rs) is the only place that reads a provider, for the window and for the scheduler. A provider is read only after its check in Settings gave a result, until the app closes. The next launch starts without any.
+The [refresh service](crates/refresh/src/lib.rs) is the only place that reads a provider, for the window and for the scheduler. Setup and Settings check each provider unless disconnected. A successful reading connects it for future launches. With unavailable storage, checks require an explicit request.
 
-- **When.** Codex is read every five minutes while the window is visible. Claude Code and OpenCode give no new limits to a refresh, so they are read only on request. When the computer wakes up, every checked provider is read again.
+- **When.** Codex is read every five minutes while the window is visible. Claude Code and OpenCode give no new limits to a refresh, so they have no periodic checks. When the computer wakes up, every checked provider is read again.
 - **How often.** Requests for a provider that is being read share that reading. At most two background readings run at once, and a slow one never delays another provider. After failures the wait doubles from five minutes up to an hour. If a provider says when to ask again, nothing asks earlier, not even the user, until the app closes. The next launch does not remember it.
 - **What is shown.** The last good result stays, with its own observation times, and each limit is marked stale with a reason after a failure, its reset, or ten minutes (an hour for Claude Code). A result replaces the older one as a whole, so a missing field stays missing. It is published only after it is saved. A result from before a sign-out, an account change or a newer check is dropped. If a result names no account, a different label or plan also counts as an account change.
 - **Identity.** Limits belong to a subscription only through the provider's own identifiers or a link by the user. Until then nothing automatic can use them, and known subscriptions that could be the same are listed. A link never moves samples, and it always removes the schedule of the linked subscription, so the user has to agree again. No screen offers links yet.

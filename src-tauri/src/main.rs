@@ -1,22 +1,26 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod setup;
+
 use mms_domain::{
-    ProviderId,
+    ProviderId, UtcInstant,
     adapter::{Adapter, AdapterError, Inspection},
 };
 use mms_providers::{
-    Answer, Catalog, Change, Checked, Claude, Codex, Found, Listed, NoLimits, OpenCode, Refused,
-    Search, Setup, StatusLine, SystemClock,
+    Answer, Catalog, Change, Checked, Claude, Codex, Listed, NoLimits, OpenCode, Refused, Search,
+    Setup, StatusLine, SystemClock,
 };
 use mms_refresh::{Ledger, Refresher, Subscriptions};
 use mms_storage::{Store, Unavailable};
-use serde::Deserialize;
+use serde::Serialize;
+use setup::{Connections, Outside};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tauri::{App, AppHandle, Builder, Emitter, Manager, RunEvent, Runtime, State};
+use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 #[tauri::command]
@@ -31,28 +35,6 @@ fn storage_status(ledger: State<'_, Ledger>) -> Option<Unavailable> {
         Ok(_) => None,
         Err(reason) => Some(*reason),
     }
-}
-
-/// Everything the UI may ask of the provider CLIs. Any other name is rejected
-/// before Rust code runs, and none carries a path, argument or command.
-#[derive(Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum CliOperation {
-    Discover,
-}
-
-/// Runs off the main thread, so a slow CLI never freezes the window.
-#[tauri::command]
-async fn provider_clis(
-    operation: CliOperation,
-    catalog: State<'_, Arc<Catalog>>,
-) -> Result<Vec<Found>, ()> {
-    let catalog = catalog.inner().clone();
-    let work = move || match operation {
-        CliOperation::Discover => catalog.discover(&|| false),
-    };
-    let done = tauri::async_runtime::spawn_blocking(work).await;
-    done.map_err(|_| ())
 }
 
 /// Everything that is known about the checked providers, without waiting. The
@@ -79,15 +61,23 @@ async fn refresh_subscription(
     done.map_err(|_| ())
 }
 
-/// Runs a check in Settings through the refresher, so the window and later
-/// readings share one result. None when the provider said to wait longer.
+/// Why a check has no answer.
+#[derive(Default, Serialize)]
+struct NotRead {
+    /// The provider said not to ask before.
+    again_at: Option<UtcInstant>,
+}
+
+/// Runs a check through the refresher, so the window and later readings share
+/// one result. An answer connects the provider.
 async fn check<P: Send + 'static>(
     refresher: &Arc<Refresher>,
+    connections: &Arc<Connections>,
     provider: ProviderId,
     read: impl FnOnce() -> Checked<P> + Send + 'static,
     problem: fn(&P) -> Option<AdapterError>,
-) -> Result<Checked<P>, ()> {
-    let refresher = refresher.clone();
+) -> Result<Checked<P>, NotRead> {
+    let (refresher, connections) = (refresher.clone(), connections.clone());
     let read = move || {
         let checked = read();
         let reading = match &checked.answer {
@@ -103,9 +93,14 @@ async fn check<P: Send + 'static>(
         };
         (checked, reading)
     };
-    let work = move || refresher.check(provider, read);
+    let work = move || {
+        let checked = refresher.check(provider, read);
+        connections.checked(provider);
+        checked
+    };
     let done = tauri::async_runtime::spawn_blocking(work).await;
-    done.map_err(|_| ())?.ok_or(())
+    done.map_err(|_| NotRead::default())?
+        .map_err(|at| NotRead { again_at: Some(at) })
 }
 
 /// Reads the sign-in, plan and limits when the user asks. Sends no prompt.
@@ -113,10 +108,12 @@ async fn check<P: Send + 'static>(
 async fn codex_account(
     codex: State<'_, Arc<Codex>>,
     refresher: State<'_, Arc<Refresher>>,
-) -> Result<Checked<AdapterError>, ()> {
+    connections: State<'_, Arc<Connections>>,
+) -> Result<Checked<AdapterError>, NotRead> {
     let codex = codex.inner().clone();
     let read = move || codex.check();
-    check(&refresher, ProviderId::Codex, read, |error| Some(*error)).await
+    let problem = |error: &AdapterError| Some(*error);
+    check(&refresher, &connections, ProviderId::Codex, read, problem).await
 }
 
 /// Reads the sign-in, and limits that a status line passed on. Sends no prompt.
@@ -124,10 +121,18 @@ async fn codex_account(
 async fn claude_account(
     claude: State<'_, Arc<Claude>>,
     refresher: State<'_, Arc<Refresher>>,
-) -> Result<Checked<NoLimits>, ()> {
+    connections: State<'_, Arc<Connections>>,
+) -> Result<Checked<NoLimits>, NotRead> {
     let claude = claude.inner().clone();
     let read = move || claude.check();
-    check(&refresher, ProviderId::ClaudeCode, read, |_| None).await
+    check(
+        &refresher,
+        &connections,
+        ProviderId::ClaudeCode,
+        read,
+        |_| None,
+    )
+    .await
 }
 
 /// Reads which providers are set up in OpenCode. Sends no prompt.
@@ -135,10 +140,14 @@ async fn claude_account(
 async fn open_code_account(
     open_code: State<'_, Arc<OpenCode>>,
     refresher: State<'_, Arc<Refresher>>,
-) -> Result<Checked<Listed>, ()> {
+    connections: State<'_, Arc<Connections>>,
+) -> Result<Checked<Listed>, NotRead> {
     let open_code = open_code.inner().clone();
     let read = move || open_code.check();
-    check(&refresher, ProviderId::OpenCode, read, |_| None).await
+    check(&refresher, &connections, ProviderId::OpenCode, read, |_| {
+        None
+    })
+    .await
 }
 
 /// The preview: what the settings hold, and what each change would leave.
@@ -164,11 +173,13 @@ async fn change_claude_status_line(
     done.unwrap_or(Err(Refused::Failed))
 }
 
-/// Needs the state of `open_ledger`. No provider is read before its check.
+/// Needs the state of `open_ledger`. Reads the providers that the user has
+/// connected, and no other.
 fn manage_providers<R: Runtime>(
     app: &App<R>,
     search: Search,
     status_line: StatusLine,
+    outside: Outside,
 ) -> Arc<Catalog> {
     let catalog = Arc::new(Catalog::new(search));
     app.manage(catalog.clone());
@@ -191,8 +202,32 @@ fn manage_providers<R: Runtime>(
         // Without a window nobody has to know.
         let _ = window.emit("subscriptions", changed);
     };
-    app.manage(Refresher::new(adapters, ledger, clock, publish));
+    let refresher = Refresher::new(adapters, ledger.clone(), clock, publish);
+    app.manage(refresher.clone());
+    let connections = Connections::new(catalog.clone(), refresher, ledger, outside);
+    connections.resume();
+    app.manage(Arc::new(connections));
     catalog
+}
+
+fn outside(app: AppHandle) -> Outside {
+    let pick = move |provider| {
+        let name = match provider {
+            ProviderId::Codex => "Codex",
+            ProviderId::ClaudeCode => "Claude Code",
+            ProviderId::OpenCode => "OpenCode",
+        };
+        let mut picker = app.dialog().file();
+        picker = picker.set_title(format!("Find {name} on this computer"));
+        if let Some(window) = app.get_webview_window("main") {
+            picker = picker.set_parent(&window);
+        }
+        picker.blocking_pick_file()?.into_path().ok()
+    };
+    Outside {
+        pick: Box::new(pick),
+        browse: Box::new(|address| open::that_detached(address).is_ok()),
+    }
 }
 
 /// Keeps the subscriptions up to date while the user can see the window.
@@ -225,14 +260,20 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         app_version,
         storage_status,
-        provider_clis,
         subscriptions,
         refresh_subscription,
         codex_account,
         claude_account,
         open_code_account,
         claude_status_line,
-        change_claude_status_line
+        change_claude_status_line,
+        setup::setup_state,
+        setup::finish_setup,
+        setup::disconnect_provider,
+        setup::provider_installations,
+        setup::choose_installation,
+        setup::locate_installation,
+        setup::open_install_page
     ])
 }
 
@@ -243,11 +284,15 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 
 fn main() {
     configure(Builder::default())
+        // For the host only. The window has no permission to use it.
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             open_ledger(app, app.path().app_data_dir());
             // Without a folder the status line cannot be set up.
             let data_dir = app.path().app_data_dir().unwrap_or_default();
-            manage_providers(app, Search::system(), StatusLine::system(&data_dir));
+            let status_line = StatusLine::system(&data_dir);
+            let outside = outside(app.handle().clone());
+            manage_providers(app, Search::system(), status_line, outside);
             keep_fresh(app.handle().clone());
             Ok(())
         })
@@ -280,11 +325,35 @@ mod tests {
         StatusLine::new(&settings, &managed, Some(&helper), &home.join("data"))
     }
 
+    /// The picker returns `picked`, and no browser opens.
+    fn no_dialogs(picked: Option<PathBuf>) -> Outside {
+        Outside {
+            pick: Box::new(move |_| picked.clone()),
+            browse: Box::new(|address| address.contains("claude")),
+        }
+    }
+
+    /// The app with everything it uses under `home`.
+    fn launch_in(
+        home: &Path,
+        picked: Option<PathBuf>,
+    ) -> (App<MockRuntime>, WebviewWindow<MockRuntime>, Arc<Catalog>) {
+        let app = configure(mock_builder()).build(context()).unwrap();
+        open_ledger(&app, Ok(home.join("app")));
+        let search = Search::in_home(home);
+        let catalog = manage_providers(&app, search, status_line(home), no_dialogs(picked));
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        (app, window, catalog)
+    }
+
     fn launch(data_dir: tauri::Result<PathBuf>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         let app = configure(mock_builder()).build(context()).unwrap();
         open_ledger(&app, data_dir);
         let nowhere = Path::new("");
-        manage_providers(&app, Search::in_home(nowhere), status_line(nowhere));
+        let search = Search::in_home(nowhere);
+        manage_providers(&app, search, status_line(nowhere), no_dialogs(None));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -384,16 +453,38 @@ mod tests {
     }
 
     #[test]
-    fn only_known_cli_operations_are_accepted() {
+    fn only_known_names_are_accepted() {
         let dir = tempfile::tempdir().unwrap();
         let (_app, window) = launch(Ok(dir.path().into()));
-        let ask = |body| invoke(&window, "provider_clis", body);
-        let found = ask(serde_json::json!({"operation":"discover"}));
+        let codex = serde_json::json!({ "provider": "codex" });
+        let found = invoke(&window, "provider_installations", codex);
         assert_eq!(found.unwrap(), serde_json::json!([]));
-        for operation in ["version", "run", "Discover", "discover --help", ""] {
-            assert!(ask(serde_json::json!({ "operation": operation })).is_err());
+        for name in ["Codex", "sh", "/bin/sh", "codex --help", ""] {
+            for cmd in [
+                "provider_installations",
+                "locate_installation",
+                "disconnect_provider",
+            ] {
+                let body = serde_json::json!({ "provider": name });
+                assert!(invoke(&window, cmd, body).is_err());
+            }
+            let body = serde_json::json!({ "provider": "codex", "installation": name });
+            assert!(invoke(&window, "choose_installation", body).is_err());
         }
-        assert!(ask(serde_json::json!({})).is_err());
+        // The window names a page and never an address.
+        let open = |page| {
+            let body = serde_json::json!({ "page": page });
+            invoke(&window, "open_install_page", body)
+        };
+        assert!(open("claude_code").unwrap().is_null());
+        let address = open("codex").unwrap_err();
+        assert!(address.as_str().unwrap().starts_with("https://"));
+        assert!(
+            !open("https://example.com")
+                .unwrap_err()
+                .to_string()
+                .starts_with("\"https")
+        );
     }
 
     #[test]
@@ -412,12 +503,7 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let home = home.path();
         fs::write(home.join("milkmysub-status-line"), "").unwrap();
-        let app = configure(mock_builder()).build(context()).unwrap();
-        open_ledger(&app, Ok(home.join("app")));
-        manage_providers(&app, Search::in_home(home), status_line(home));
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
+        let (_app, window, _) = launch_in(home, None);
         let empty = serde_json::json!({});
         let checked = invoke(&window, "claude_account", empty.clone()).unwrap();
         assert_eq!(checked["answer"]["no_cli"], "missing");
@@ -448,6 +534,10 @@ mod tests {
 
     /// Built by `cargo test --workspace` with the providers crate.
     fn install_fake_codex(home: &Path) -> PathBuf {
+        install_fake(&home.join(".local/bin"))
+    }
+
+    fn install_fake(bin: &Path) -> PathBuf {
         let suffix = std::env::consts::EXE_SUFFIX;
         let fake = std::env::current_exe()
             .unwrap()
@@ -455,20 +545,17 @@ mod tests {
             .map(|folder| folder.join(format!("mms-fake-cli{suffix}")))
             .find(|file| file.is_file())
             .expect("run this test with cargo test --workspace");
-        let bin = home.join(".local/bin");
-        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(bin).unwrap();
         let cli = bin.join(format!("codex{suffix}"));
         fs::copy(fake, &cli).unwrap();
         cli
     }
 
-    #[test]
-    fn a_check_switches_refreshes_on_and_every_window_reads_the_same() {
-        let home = tempfile::tempdir().unwrap();
-        let cli = install_fake_codex(home.path());
+    /// What the fake Codex answers from now on.
+    fn sign_in(cli: &Path, email: &str) {
         let signed_in = serde_json::json!({
             "account": {
-                "type": "chatgpt", "email": "someone@example.com",
+                "type": "chatgpt", "email": email,
                 "planType": "plus", "workspaceName": null,
             },
             "requiresOpenaiAuth": true,
@@ -487,13 +574,14 @@ mod tests {
             "account/read": answer(signed_in), "account/rateLimits/read": answer(limits),
         }]);
         fs::write(cli.with_extension("server"), script.to_string()).unwrap();
+    }
 
-        let app = configure(mock_builder()).build(context()).unwrap();
-        open_ledger(&app, Ok(home.path().join("app")));
-        manage_providers(&app, Search::in_home(home.path()), status_line(home.path()));
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
+    #[test]
+    fn a_check_switches_refreshes_on_and_every_window_reads_the_same() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let (_app, window, _) = launch_in(home.path(), None);
         let events = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
         let sink = events.clone();
         window.listen("subscriptions", move |event| {
@@ -540,24 +628,178 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_lasts_until_the_user_ends_it() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        let cli = install_fake_codex(home);
+        sign_in(&cli, "someone@example.com");
+        let empty = serde_json::json!({});
+        let codex = serde_json::json!({ "provider": "codex" });
+        let state = |window: &_| invoke(window, "setup_state", empty.clone()).unwrap();
+        let saved = serde_json::json!({ "saved": true });
+
+        let (app, window, _) = launch_in(home, None);
+        assert_eq!(
+            state(&window),
+            serde_json::json!({ "finished": false, "connections": [] })
+        );
+        invoke(&window, "codex_account", empty.clone()).unwrap();
+        let finished = invoke(&window, "finish_setup", empty.clone());
+        assert_eq!(finished.unwrap(), saved);
+        let on = serde_json::json!({
+            "finished": true, "connections": [{ "provider": "codex", "connected": true }],
+        });
+        assert_eq!(state(&window), on);
+        // Setup never turns on automatic requests.
+        let ledger = app.state::<Ledger>().inner().clone();
+        let scheduling = || {
+            let ledger = ledger.lock().unwrap();
+            ledger.as_ref().unwrap().preferences().unwrap().scheduling
+        };
+        assert!(!scheduling());
+
+        // The next launch reads it again without a check.
+        let (app, window, _) = launch_in(home, None);
+        let refresher = app.state::<Arc<Refresher>>().inner().clone();
+        refresher.refresh(ProviderId::Codex).unwrap().wait();
+        let known = invoke(&window, "subscriptions", empty.clone()).unwrap();
+        assert!(known["subscriptions"][0]["snapshot"].is_object());
+
+        // After a disconnect nothing reads it, also not after a restart.
+        let off = invoke(&window, "disconnect_provider", codex.clone());
+        assert_eq!(off.unwrap(), saved);
+        let served = || fs::read(cli.with_extension("served")).unwrap().len();
+        let before = served();
+        assert!(refresher.resume().is_empty());
+        for (app, window) in [(app, window), {
+            let (app, window, _) = launch_in(home, None);
+            (app, window)
+        }] {
+            assert!(app.state::<Arc<Refresher>>().resume().is_empty());
+            let known = invoke(&window, "refresh_subscription", codex.clone()).unwrap();
+            assert_eq!(known["subscriptions"], serde_json::json!([]));
+            let connections = &state(&window)["connections"];
+            assert_eq!(connections[0]["connected"], false);
+        }
+        assert_eq!(served(), before);
+        assert!(!scheduling());
+
+        // Connecting is a check, and shows the account that is signed in now.
+        sign_in(&cli, "other@example.com");
+        let (_app, window, _) = launch_in(home, None);
+        let checked = invoke(&window, "codex_account", empty.clone()).unwrap();
+        let label = &checked["answer"]["read"]["snapshot"]["label"]["known"];
+        assert!(label.as_str().unwrap().starts_with('o'));
+        assert_eq!(state(&window), on);
+    }
+
+    #[test]
+    fn returning_to_settings_respects_an_unsaved_disconnect() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let (_app, window, _) = launch_in(home.path(), None);
+        let empty = serde_json::json!({});
+        invoke(&window, "codex_account", empty.clone()).unwrap();
+        let file = home.path().join("app/storage/usage.sqlite3");
+        let db = rusqlite::Connection::open(file).unwrap();
+        db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let codex = serde_json::json!({ "provider": "codex" });
+        assert_eq!(
+            invoke(&window, "disconnect_provider", codex).unwrap()["saved"],
+            false
+        );
+        db.execute_batch("ROLLBACK").unwrap();
+        let state = || invoke(&window, "setup_state", empty.clone()).unwrap();
+        assert_eq!(state()["connections"][0]["connected"], false);
+        invoke(&window, "codex_account", empty.clone()).unwrap();
+        assert_eq!(state()["connections"][0]["connected"], true);
+    }
+
+    #[test]
+    fn a_located_cli_is_used_once_chosen_and_never_replaced() {
+        let home = tempfile::tempdir().unwrap();
+        // Links in the temporary folder's own path are resolved in the list.
+        let usual = install_fake_codex(home.path());
+        let own = install_fake(&home.path().join("tools"));
+        sign_in(&usual, "usual@example.com");
+        sign_in(&own, "own@example.com");
+        let empty = serde_json::json!({});
+        let codex = serde_json::json!({ "provider": "codex" });
+        let check = |window: &_| invoke(window, "codex_account", empty.clone()).unwrap();
+        let label = |checked: serde_json::Value| {
+            let label = &checked["answer"]["read"]["snapshot"]["label"]["known"];
+            label.as_str().unwrap().chars().next().unwrap()
+        };
+
+        let (_app, window, _) = launch_in(home.path(), Some(own.clone()));
+        assert_eq!(label(check(&window)), 'u');
+        let picked = invoke(&window, "locate_installation", codex.clone());
+        assert_eq!(picked.unwrap(), true);
+        let list = invoke(&window, "provider_installations", codex.clone()).unwrap();
+        assert_eq!(list[0]["in_use"], true);
+        assert_eq!(list[1]["status"], "needs_confirmation");
+        assert!(!own.with_extension("ran").exists());
+        let body = serde_json::json!({ "provider": "codex", "installation": list[1]["id"] });
+        let chosen = invoke(&window, "choose_installation", body).unwrap();
+        assert_eq!(chosen["saved"], true);
+        // Nothing of the other CLI's account stays.
+        let known = invoke(&window, "subscriptions", empty.clone()).unwrap();
+        assert_eq!(known["subscriptions"], serde_json::json!([]));
+        assert_eq!(label(check(&window)), 'o');
+
+        let (_app, window, _) = launch_in(home.path(), None);
+        assert_eq!(label(check(&window)), 'o');
+        let cancelled = invoke(&window, "locate_installation", codex.clone());
+        assert_eq!(cancelled.unwrap(), false);
+        fs::remove_file(&own).unwrap();
+        assert_eq!(check(&window)["answer"]["no_cli"], "choice_missing");
+    }
+
+    #[test]
+    fn a_check_that_comes_too_early_says_when_to_try_again() {
+        let home = tempfile::tempdir().unwrap();
+        let (app, window, _) = launch_in(home.path(), None);
+        let retry_after = Some(Duration::from_secs(600));
+        let paused = || ((), Err(AdapterError::Throttled { retry_after }));
+        let refresher = app.state::<Arc<Refresher>>();
+        refresher.check(ProviderId::Codex, paused).unwrap();
+        let refused = invoke(&window, "codex_account", serde_json::json!({}));
+        let again_at = refused.unwrap_err()["again_at"].take();
+        assert!(again_at.as_str().unwrap().ends_with('Z'));
+    }
+
+    #[test]
+    fn without_a_store_nothing_is_read_and_a_disconnect_still_holds() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        fs::write(home.path().join("app"), "not a folder").unwrap();
+        let (_app, window, _) = launch_in(home.path(), None);
+        let empty = serde_json::json!({});
+        assert!(invoke(&window, "setup_state", empty.clone()).is_err());
+        assert!(!cli.with_extension("ran").exists());
+        invoke(&window, "codex_account", empty.clone()).unwrap();
+        let codex = serde_json::json!({ "provider": "codex" });
+        let off = invoke(&window, "disconnect_provider", codex).unwrap();
+        assert_eq!(off["saved"], false);
+        let known = invoke(&window, "subscriptions", empty).unwrap();
+        assert_eq!(known["subscriptions"], serde_json::json!([]));
+    }
+
+    #[test]
     fn a_hung_cli_does_not_block_the_window_and_dies_on_exit() {
         let home = tempfile::tempdir().unwrap();
         let cli = install_fake_codex(home.path());
         let bin = cli.parent().unwrap();
         fs::write(bin.join("codex.mode"), "hang").unwrap();
 
-        let app = configure(mock_builder()).build(context()).unwrap();
-        open_ledger(&app, Ok(home.path().join("app")));
-        let catalog =
-            manage_providers(&app, Search::in_home(home.path()), status_line(home.path()));
-        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
-            .build()
-            .unwrap();
+        let (_app, window, catalog) = launch_in(home.path(), None);
         let asking = {
             let window = window.clone();
             std::thread::spawn(move || {
-                let body = serde_json::json!({"operation":"discover"});
-                invoke(&window, "provider_clis", body)
+                let body = serde_json::json!({ "provider": "codex" });
+                invoke(&window, "provider_installations", body)
             })
         };
         let ran = bin.join("codex.ran");

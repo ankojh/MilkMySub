@@ -4,7 +4,7 @@ use crate::{
     compatibility::Support,
     launch::Executable,
     process::Outcome as Ended,
-    values::local_id,
+    values::installation_id,
 };
 use mms_domain::{
     Field, Installation, InstallationId, Missing, ProviderId, Snapshot,
@@ -48,9 +48,8 @@ impl Catalog {
             .map_err(|_| AdapterError::IncompatibleCli)?;
         // Without a version the reading goes on, as for any untested one.
         let _ = self.version(&mut executable, &|| self.closing());
-        let path = executable.resolved().to_string_lossy();
         let installation = Installation {
-            id: InstallationId(local_id(provider, &["installation", &path])),
+            id: InstallationId(installation_id(provider, executable.resolved())),
             provider,
             cli_version: match executable.version() {
                 Some(version) => Field::Known(version.into()),

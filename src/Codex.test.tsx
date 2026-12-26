@@ -7,6 +7,8 @@ import payloads from "../fixtures/codex-account-v1.json";
 import { Codex } from "./Codex";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: async () => () => {}, TauriEvent: {} }));
+vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ listen: async () => () => {} }) }));
 
 afterEach(() => {
   cleanup();
@@ -14,15 +16,10 @@ afterEach(() => {
 });
 
 async function check(answer: () => Promise<unknown>) {
-  vi.mocked(invoke).mockImplementation(answer);
-  const user = userEvent.setup();
-  render(<Codex />);
-  expect(invoke).not.toHaveBeenCalled();
-  await user.tab();
-  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Check Codex" }));
-  await user.keyboard("{Enter}");
+  vi.mocked(invoke).mockImplementation(cmd => cmd === "codex_account" ? answer() : Promise.resolve([]));
+  render(<Codex connected={null} />);
   expect(invoke).toHaveBeenCalledExactlyOnceWith("codex_account");
-  return screen.getByRole("status");
+  return screen.getByTestId("result");
 }
 
 const untested = /0\.999\.0.*Not tested with this version/;
@@ -42,7 +39,9 @@ it.each([
   for (const text of present) expect(status.textContent).toMatch(text);
   for (const text of absent) expect(status.textContent).not.toMatch(text);
   // Nothing offers to start a period.
-  expect(screen.getAllByRole("button")).toHaveLength(1);
+  for (const button of screen.getAllByRole("button")) {
+    expect(button.textContent).toMatch(/^(Check|Disconnect|Get|Choose which) /);
+  }
 });
 
 it("shows both reset instants", async () => {
@@ -57,6 +56,7 @@ it("shows both reset instants", async () => {
 
 it.each([
   ["missing", /wasn’t found/],
+  ["choice_missing", /no longer there/],
   ["needs_confirmation", /doesn’t know/],
   ["unsafe_location", /other programs can change/],
   [{ broken: "unknown_wrapper" }, /can’t be run/],
@@ -70,9 +70,10 @@ it.each([
 
 it("checks once at a time and recovers from a failure", async () => {
   let fail = (_: Error) => {};
-  const status = await check(() => new Promise((_, reject) => { fail = reject; }));
-  expect(status.textContent).toMatch(/Checking/);
+  await check(() => new Promise((_, reject) => { fail = reject; }));
+  expect(screen.getByRole("status").textContent).toBe("Checking Codex…");
   const user = userEvent.setup();
+  await user.tab();
   await user.keyboard("{Enter}");
   expect(invoke).toHaveBeenCalledTimes(1);
   fail(Error("host"));

@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
-import { onFocus, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
-import { Claude } from "./Claude";
-import { Codex } from "./Codex";
-import { OpenCode } from "./OpenCode";
+import { useEffect, useRef, useState } from "react";
+import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
+import { Overview } from "./Overview";
+import { Providers, Setup } from "./Setup";
 import mark from "./mark.svg";
 
 const pages = [
-  ["Overview", "No subscriptions connected", "Usage and reset times will appear here once you connect a provider. You can explore the app without signing in."],
+  ["Overview", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
   ["Schedule", "No schedule set", "No automatic requests are enabled. Opening this app won’t use your allowance."],
   ["Activity", "No activity yet", "There are no subscription checks or scheduled requests to show."],
-  ["Settings", "No providers connected", "MilkMySub reads a provider only after you check it here. Until you close the app, it then reads Codex again every five minutes while this window is visible, and all checked providers when your computer wakes up."],
+  ["Settings", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
 ];
 
 function currentPage() {
@@ -64,14 +63,42 @@ function StorageNotice() {
   </div>;
 }
 
+const art = <svg width="72" height="56" viewBox="0 0 72 56" fill="none" aria-hidden="true">
+  {[0, 1, 2].map(i => <rect key={i} x={12 + i * 8} y={3 + i * 8}
+    width="40" height="32" rx="8" fill="#e0f6e9" stroke="currentColor" strokeWidth="2" />)}
+  <path d="M38 31h20M38 39h12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+</svg>;
+
 export function App() {
   const [[title, heading, description], setPage] = useState(currentPage);
+  /** Null until it is known, so that setup never flashes. */
+  const [finished, setFinished] = useState<boolean | null>(null);
+  const [unsaved, setUnsaved] = useState(false);
+  const top = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const navigate = () => setPage(currentPage());
     window.addEventListener("hashchange", navigate);
-    return () => window.removeEventListener("hashchange", navigate);
+    let active = true;
+    // Without storage the notice above explains what to do.
+    readSetup().then(setup => active && setFinished(setup.finished), () => active && setFinished(true));
+    return () => {
+      active = false;
+      window.removeEventListener("hashchange", navigate);
+    };
   }, []);
+  function finish() {
+    setFinished(true);
+    // The button is gone, so keyboard users continue at the top.
+    top.current?.focus();
+    finishSetup().then(saved => setUnsaved(!saved), () => setUnsaved(true));
+  }
 
+  const intro = <section className="intro">
+    {title !== "Settings" && art}
+    <h2>{heading}</h2>
+    <p>{description}</p>
+    {title === "Overview" && <a href="#settings">Provider settings →</a>}
+  </section>;
   return <>
     <header><img src={mark} alt="" width="32" />MilkMySub</header>
     <nav aria-label="Main">
@@ -79,19 +106,12 @@ export function App() {
         aria-current={title === name ? "page" : undefined}>{name}</a>)}
     </nav>
     <StorageNotice />
-    <main aria-live="polite">
-      <h1>{title}</h1>
-      <section>
-        <svg width="72" height="56" viewBox="0 0 72 56" fill="none" aria-hidden="true">
-          {[0, 1, 2].map(i => <rect key={i} x={12 + i * 8} y={3 + i * 8}
-            width="40" height="32" rx="8" fill="#e0f6e9" stroke="currentColor" strokeWidth="2" />)}
-          <path d="M38 31h20M38 39h12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-        </svg>
-        <h2>{heading}</h2>
-        <p>{description}</p>
-        {title === "Overview" && <a href="#settings">Provider settings →</a>}
-      </section>
-      {title === "Settings" && <><Codex /><Claude /><OpenCode /></>}
+    <main>
+      <h1 ref={top} tabIndex={-1} aria-live="polite">{title}</h1>
+      {unsaved && <p role="alert">This couldn’t be saved, so setup opens again next time.</p>}
+      {title !== "Overview" ? intro : finished === null ? null
+        : finished ? <Overview empty={intro} /> : <Setup finish={finish} />}
+      {title === "Settings" && <Providers />}
     </main>
     <footer><Version /></footer>
   </>;

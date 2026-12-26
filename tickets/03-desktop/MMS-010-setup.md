@@ -20,7 +20,18 @@ A user with a supported CLI login can reach a useful overview without entering c
 
 ## Acceptance tests
 
-- [ ] Test a clean computer, two active CLIs, an expired login, a removed executable, and a changed account. A user can finish setup in each state.
-- [ ] A signed-in user can view the first available subscription without typing a secret or a path. A disconnected account stops automatic refresh.
-- [ ] Use only a keyboard to complete the flow. Verify clear focus, labels, retry status announcements, and no trapped focus.
-- [ ] Record the first-run steps on all three platforms with synthetic or masked accounts.
+- [x] Test a clean computer, two active CLIs, an expired login, a removed executable, and a changed account. A user can finish setup in each state.
+- [x] A signed-in user can view the first available subscription without typing a secret or a path. A disconnected account stops automatic refresh.
+- [x] Use only a keyboard to complete the flow. Verify clear focus, labels, retry status announcements, and no trapped focus.
+- [ ] Record the first-run steps on all three platforms with synthetic or masked accounts. See Verify logs for automated coverage. Native desktop walkthroughs remain unverified.
+
+## First-run record
+
+Each platform’s Verify log records the same synthetic steps under `src/Setup.test.tsx` and the desktop host tests. The UI runs in jsdom and the host uses a mock webview with a fake Codex executable. No real accounts or model requests are involved.
+
+1. Launch with empty settings. Check the three missing states, then return after installing a CLI. Skip setup and verify focus moves to Overview.
+2. Launch with Codex signed in and Claude Code delayed. Read Codex first, then check both plans or limits in Overview. Repeat with an expired login, a removed executable and an account switch.
+3. Tab to Check, press Enter and observe the live status. Disconnect and reconnect by keyboard, then tab past the last button and return with Shift+Tab to finish.
+4. In the host tests, choose a located executable, reopen, remove it and verify there is no fallback. Reopen a disconnected provider and verify no refresh occurs. Scheduling stays off.
+
+Also checked on Ubuntu 24.04 x64 in Chromium with a simulated desktop bridge at 520 × 420. Tab reached every setup control with a visible 3 px outline. Enter retried Codex and completed setup, leaving the Overview heading focused.

@@ -30,3 +30,8 @@ pub(crate) fn local_id(provider: ProviderId, parts: &[&str]) -> Uuid {
     }
     Uuid::new_v5(&SPACE, name.as_bytes())
 }
+
+/// Names the program itself, whatever link leads to it.
+pub(crate) fn installation_id(provider: ProviderId, resolved: &std::path::Path) -> Uuid {
+    local_id(provider, &["installation", &resolved.to_string_lossy()])
+}

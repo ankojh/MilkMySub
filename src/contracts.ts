@@ -60,7 +60,9 @@ const support = z.strictObject({
 const adapterProblem = z.union([
   z.enum(["expired_login", "permission_denied", "incompatible_cli", "timeout", "unavailable_field",
     "unsupported", "account_changed", "cancelled", "offline"]),
-  z.strictObject({ throttled: z.strictObject({ retry_after: z.unknown() }) }),
+  z.strictObject({ throttled: z.strictObject({ retry_after: z.strictObject({
+    secs: z.int().nonnegative(), nanos: z.int().nonnegative(),
+  }).nullable() }) }),
 ]);
 
 /** The checked providers. A refresh publishes this after each change. */
@@ -79,15 +81,39 @@ export const subscriptionsV1 = z.strictObject({
   })),
 });
 
+const providerId = z.enum(["codex", "claude_code", "open_code"]);
+const cliProblem = z.strictObject({ broken: z.enum(["unknown_wrapper", "node_missing"]) });
+/** Why a CLI can’t be used. */
+export const unusableV1 = z.union([
+  z.enum(["missing", "choice_missing", "unsafe_location", "needs_confirmation"]), cliProblem,
+]);
+
+/** What the user decided in setup. Null means not yet. */
+export const setupStateV1 = z.strictObject({
+  finished: z.boolean(),
+  connections: z.array(z.strictObject({ provider: providerId, connected: z.boolean().nullable() })),
+});
+export const decisionV1 = z.strictObject({ saved: z.boolean() });
+
+/** The installations of one provider. The host takes back only the ID. */
+export const installationsV1 = z.array(z.strictObject({
+  id, provider: providerId,
+  path: z.string(), resolved: z.string(),
+  kind: z.string().nullable(),
+  status: z.union([z.enum(["ready", "needs_confirmation"]), cliProblem]),
+  version: z.string().nullable(),
+  in_use: z.boolean(),
+}));
+
+/** Why a check has no answer. */
+export const notReadV1 = z.strictObject({ again_at: z.iso.datetime().nullable() });
+
 const checked = <T extends z.ZodType>(problem: T) => z.strictObject({
   version: z.string().nullable(),
   sign_in: support,
   limits: support,
   answer: z.union([
-    z.strictObject({ no_cli: z.union([
-      z.enum(["missing", "unsafe_location", "needs_confirmation"]),
-      z.strictObject({ broken: z.enum(["unknown_wrapper", "node_missing"]) }),
-    ]) }),
+    z.strictObject({ no_cli: unusableV1 }),
     z.strictObject({ failed: adapterProblem }),
     z.strictObject({ read: z.strictObject({
       snapshot: snapshotV1, limits_problem: problem.nullable(),
@@ -116,6 +142,10 @@ export const setupV1 = z.strictObject({
 });
 export const refusedV1 = z.enum(["outdated", "not_possible", "failed"]);
 
+export type ProviderIdV1 = z.infer<typeof providerId>;
+export type UnusableV1 = z.infer<typeof unusableV1>;
+export type SetupStateV1 = z.infer<typeof setupStateV1>;
+export type InstallationsV1 = z.infer<typeof installationsV1>;
 export type CodexV1 = z.infer<typeof codexV1>;
 export type ClaudeV1 = z.infer<typeof claudeV1>;
 export type OpenCodeV1 = z.infer<typeof openCodeV1>;

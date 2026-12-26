@@ -545,3 +545,33 @@ fn links_remove_consent_and_reset_removes_links() {
     assert!(db.links(installation).unwrap().is_empty());
     assert!(db.known_pools(ProviderId::Codex).unwrap().is_empty());
 }
+
+#[test]
+fn setup_is_kept_without_touching_scheduling_and_a_reset_clears_it() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    assert_eq!(db.setup().unwrap(), Setup::default());
+    let chosen = Chosen {
+        path: "/opt/tools/codex".into(),
+        confirmed: Some("/opt/tools/codex-1".into()),
+    };
+    // Choosing a CLI does not connect it, and neither forgets the other.
+    db.save_chosen(ProviderId::Codex, &chosen).unwrap();
+    let codex = |db: &Store| db.setup().unwrap().connections[0].clone();
+    assert_eq!(codex(&db).connected, None);
+    db.save_connected(ProviderId::Codex, true).unwrap();
+    db.save_connected(ProviderId::Codex, false).unwrap();
+    db.finish_setup().unwrap();
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    let decided = Decided {
+        provider: ProviderId::Codex,
+        connected: Some(false),
+        chosen: Some(chosen),
+    };
+    assert_eq!(codex(&db), decided);
+    assert!(db.setup().unwrap().finished);
+    assert!(!db.preferences().unwrap().scheduling);
+    db.reset().unwrap();
+    assert_eq!(db.setup().unwrap(), Setup::default());
+}

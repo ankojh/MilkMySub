@@ -1,10 +1,12 @@
 //! Local storage. Errors never grant permission to dispatch.
 mod ledger;
 mod links;
+mod setup;
 pub use ledger::*;
 use mms_domain::{Field, Meter, PoolId, ProviderId, Snapshot, UtcInstant};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
+pub use setup::{Chosen, Decided, Setup};
 use std::{fs, path::Path, time::Duration};
 use time::{OffsetDateTime, macros::format_description};
 
@@ -60,6 +62,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("001.sql"),
     include_str!("002.sql"),
     include_str!("003.sql"),
+    include_str!("004.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -375,7 +378,7 @@ impl Store {
         }
         tx.execute_batch("DELETE FROM attempts; DELETE FROM observations; DELETE FROM messages;
             DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
-            UPDATE preferences SET retention_days=30;")?;
+            DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0;")?;
         tx.commit()?;
         Ok(())
     }

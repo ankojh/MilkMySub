@@ -3,6 +3,7 @@ use crate::{
     launch::{Executable, Fingerprint, Inspected, Kind, Problem, file_names, inspect},
     process::{Call, Diagnostic, Operation, Outcome, run},
     search::{Search, Trust, command_name},
+    values::installation_id,
 };
 use mms_domain::ProviderId;
 use serde::{Serialize, Serializer};
@@ -13,15 +14,9 @@ use std::{
         Mutex, MutexGuard, RwLock, RwLockReadGuard,
         atomic::{AtomicBool, Ordering},
     },
-    thread,
     time::Duration,
 };
-
-const PROVIDERS: [ProviderId; 3] = [
-    ProviderId::Codex,
-    ProviderId::ClaudeCode,
-    ProviderId::OpenCode,
-];
+use uuid::Uuid;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -35,6 +30,8 @@ pub enum Status {
 /// One installation. Links to the same program appear once.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Found {
+    /// The same as the ID of the installation in a snapshot.
+    pub id: Uuid,
     pub provider: ProviderId,
     #[serde(serialize_with = "lossy")]
     pub path: PathBuf,
@@ -43,6 +40,7 @@ pub struct Found {
     pub kind: Option<Kind>,
     pub status: Status,
     pub version: Option<String>,
+    pub in_use: bool,
 }
 
 fn lossy<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
@@ -53,6 +51,8 @@ fn lossy<S: Serializer>(path: &Path, to: S) -> Result<S::Ok, S::Error> {
 #[serde(rename_all = "snake_case")]
 pub enum Unusable {
     Missing,
+    /// The file that the user chose is gone. Another one may be installed.
+    ChoiceMissing,
     /// In a project, the current folder, or a place anyone can write to.
     UnsafeLocation,
     NeedsConfirmation,
@@ -62,24 +62,35 @@ pub enum Unusable {
 #[derive(Clone)]
 struct Choice {
     path: PathBuf,
-    /// The target the user confirmed. None for an automatic choice, which
-    /// must stay in a known folder.
+    /// The target the user confirmed. None for one that must stay in a known
+    /// folder.
     confirmed: Option<PathBuf>,
     by_user: bool,
+}
+
+/// What the user chose, to give back to [`Catalog::restore`] after a restart.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Selected {
+    pub path: PathBuf,
+    /// The resolved file, when it is outside the known folders.
+    pub confirmed: Option<PathBuf>,
 }
 
 #[derive(Default)]
 struct State {
     choices: HashMap<ProviderId, Choice>,
+    /// Files that the user pointed to. They do not run before they are chosen.
+    located: HashMap<ProviderId, PathBuf>,
     versions: HashMap<PathBuf, (Vec<(PathBuf, Fingerprint)>, String)>,
 }
 
-/// Choices last until the app closes. Saving them belongs to setup.
+/// Choices last until the app closes. The host saves and restores them.
 pub struct Catalog {
     search: Search,
     state: Mutex<State>,
-    /// Held while CLIs are being probed, so repeated requests do not pile up.
-    probing: Mutex<()>,
+    /// Held while the CLIs of a provider are being probed, so repeated
+    /// requests do not pile up.
+    probing: [Mutex<()>; 3],
     /// Shared by adapters while they run a CLI.
     running: RwLock<()>,
     closing: AtomicBool,
@@ -90,7 +101,7 @@ impl Catalog {
         Self {
             search,
             state: Mutex::default(),
-            probing: Mutex::default(),
+            probing: Default::default(),
             running: RwLock::default(),
             closing: AtomicBool::new(false),
         }
@@ -102,28 +113,62 @@ impl Catalog {
 
     fn installed(&self, provider: ProviderId) -> Vec<(PathBuf, Inspected)> {
         let names = file_names(command_name(provider));
+        let folders = self.search.all_folders();
+        let known = folders
+            .iter()
+            .flat_map(|folder| names.iter().map(|name| folder.join(name)));
+        self.inspected(provider, known)
+    }
+
+    fn inspected(
+        &self,
+        provider: ProviderId,
+        files: impl Iterator<Item = PathBuf>,
+    ) -> Vec<(PathBuf, Inspected)> {
         let mut found: Vec<(PathBuf, Inspected)> = vec![];
-        for folder in self.search.all_folders() {
-            for path in names.iter().map(|name| folder.join(name)) {
-                let inspected = inspect(&self.search, provider, &path);
-                if matches!(inspected, Inspected::Absent | Inspected::Unsafe)
-                    || found
-                        .iter()
-                        .any(|(_, seen)| seen.file() == inspected.file())
-                {
-                    continue;
-                }
+        for path in files {
+            let inspected = inspect(&self.search, provider, &path);
+            if !matches!(inspected, Inspected::Absent | Inspected::Unsafe)
+                && !found
+                    .iter()
+                    .any(|(_, seen)| seen.file() == inspected.file())
+            {
                 found.push((path, inspected));
             }
         }
         found
     }
 
+    /// Also the files outside the search that the user chose or pointed to.
+    fn offered(&self, provider: ProviderId) -> Vec<(PathBuf, Inspected)> {
+        let own = {
+            let state = self.state();
+            let chosen = state.choices.get(&provider).map(|c| c.path.clone());
+            [chosen, state.located.get(&provider).cloned()]
+        };
+        let found = self.installed(provider).into_iter().map(|(path, _)| path);
+        self.inspected(provider, found.chain(own.into_iter().flatten()))
+    }
+
     /// Every installation of one provider, in PATH order. Runs nothing.
     pub fn scan(&self, provider: ProviderId) -> Vec<Found> {
-        self.installed(provider)
+        self.describe(provider, self.offered(provider))
+    }
+
+    fn describe(&self, provider: ProviderId, files: Vec<(PathBuf, Inspected)>) -> Vec<Found> {
+        let used = self.executable(provider).ok();
+        let used = used.as_ref().map(Executable::resolved);
+        files
             .into_iter()
             .filter_map(|(path, inspected)| self.found(provider, path, inspected))
+            .map(|mut found| {
+                found.in_use = used == Some(&found.resolved);
+                if found.in_use {
+                    // Also outside the known folders, once it is confirmed.
+                    found.status = Status::Ready;
+                }
+                found
+            })
             .collect()
     }
 
@@ -142,7 +187,9 @@ impl Catalog {
     /// they run in their own group, so they would outlive the app.
     pub fn shut_down(&self) {
         self.closing.store(true, Ordering::Relaxed);
-        drop(self.probing.lock());
+        for probing in &self.probing {
+            drop(probing.lock());
+        }
         drop(self.running.write());
     }
 
@@ -161,38 +208,83 @@ impl Catalog {
             }
         };
         Some(Found {
+            id: installation_id(provider, &resolved),
             provider,
             path,
             resolved,
             kind,
             status,
             version,
+            in_use: false,
         })
     }
 
-    /// Scan every provider and read the version of each trusted CLI. This
+    /// Scans one provider and reads the version of each trusted CLI. This
     /// starts CLIs with `--version` only, and never an unconfirmed one.
-    pub fn discover(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Vec<Found> {
-        let _probing = self.probing.lock().unwrap_or_else(|e| e.into_inner());
+    pub fn discover(
+        &self,
+        provider: ProviderId,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Vec<Found> {
+        let probing = &self.probing[provider as usize];
+        let _probing = probing.lock().unwrap_or_else(|e| e.into_inner());
         let cancelled = &|| self.closing() || cancelled();
-        thread::scope(|scope| {
-            let searches = PROVIDERS.map(|provider| {
-                scope.spawn(move || {
-                    let mut all = vec![];
-                    for (path, mut inspected) in self.installed(provider) {
-                        if let Inspected::Usable(executable, Trust::Familiar) = &mut inspected {
-                            let _ = self.version(executable, cancelled);
-                        }
-                        all.extend(self.found(provider, path, inspected));
-                    }
-                    all
-                })
-            });
-            let found = searches
-                .into_iter()
-                .flat_map(|s| s.join().unwrap_or_default());
-            found.collect()
+        let mut files = self.offered(provider);
+        let used = self.executable(provider).ok();
+        let used = used.as_ref().map(Executable::resolved);
+        for (_, inspected) in &mut files {
+            if let Inspected::Usable(executable, trust) = inspected
+                && (*trust == Trust::Familiar || used == Some(executable.resolved()))
+            {
+                let _ = self.version(executable, cancelled);
+            }
+        }
+        self.describe(provider, files)
+    }
+
+    /// Offers a file that the user pointed to. It runs once it is selected.
+    pub fn locate(&self, provider: ProviderId, path: &Path) -> Result<(), Unusable> {
+        if !path.is_absolute() {
+            return Err(Unusable::UnsafeLocation);
+        }
+        match inspect(&self.search, provider, path) {
+            Inspected::Absent => Err(Unusable::Missing),
+            Inspected::Unsafe => Err(Unusable::UnsafeLocation),
+            Inspected::Broken(_, problem) => Err(Unusable::Broken(problem)),
+            Inspected::Usable(..) => {
+                self.state().located.insert(provider, path.into());
+                Ok(())
+            }
+        }
+    }
+
+    /// Uses an installation that the user was shown. The ID names its
+    /// resolved path, so the user has confirmed exactly that file.
+    pub fn select(&self, provider: ProviderId, id: Uuid) -> Result<Selected, Unusable> {
+        let found = self.scan(provider).into_iter().find(|f| f.id == id);
+        let found = found.ok_or(Unusable::Missing)?;
+        // Only outside the known folders. An update may move the others.
+        let confirmed = match self.choose(provider, &found.path, None) {
+            Err(Unusable::NeedsConfirmation) => Some(found.resolved),
+            other => other.map(|_| None)?,
+        };
+        if confirmed.is_some() {
+            self.choose(provider, &found.path, confirmed.as_deref())?;
+        }
+        Ok(Selected {
+            path: found.path,
+            confirmed,
         })
+    }
+
+    /// Takes back a saved choice. It is checked like any other before it runs.
+    pub fn restore(&self, provider: ProviderId, selected: Selected) {
+        let choice = Choice {
+            path: selected.path,
+            confirmed: selected.confirmed,
+            by_user: true,
+        };
+        self.state().choices.insert(provider, choice);
     }
 
     /// Use this file for a provider. An unfamiliar one is refused until
@@ -240,7 +332,10 @@ impl Catalog {
         if let Some(choice) = choice {
             let checked = self.check(provider, &choice);
             if checked.is_ok() || choice.by_user {
-                return checked;
+                return checked.map_err(|reason| match reason {
+                    Unusable::Missing => Unusable::ChoiceMissing,
+                    other => other,
+                });
             }
         }
         let mut reason = Unusable::Missing;

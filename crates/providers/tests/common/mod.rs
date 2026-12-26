@@ -1,5 +1,6 @@
 #![allow(dead_code)]
-use mms_providers::{Catalog, Search};
+use mms_domain::ProviderId::{ClaudeCode, Codex, OpenCode};
+use mms_providers::{Catalog, Found, Search};
 use std::{
     env::consts::EXE_SUFFIX,
     fs,
@@ -58,4 +59,12 @@ pub fn install(path: &Path) {
 /// How many times the fake CLI at this path was started.
 pub fn starts(cli: &Path) -> usize {
     fs::read(cli.with_extension("ran")).map_or(0, |ran| ran.len())
+}
+
+/// Every provider, one after the other.
+pub fn discover(catalog: &Catalog, cancelled: &(dyn Fn() -> bool + Sync)) -> Vec<Found> {
+    [Codex, ClaudeCode, OpenCode]
+        .into_iter()
+        .flat_map(|provider| catalog.discover(provider, cancelled))
+        .collect()
 }

@@ -1,6 +1,6 @@
 //! Finding, trusting and remembering CLIs.
 mod common;
-use common::{Home, real, starts};
+use common::{Home, discover, real, starts};
 use mms_domain::ProviderId::{ClaudeCode, Codex, OpenCode};
 use mms_providers::{Call, Catalog, Executable, Kind, Operation, Problem, Status, Unusable, run};
 use std::{
@@ -38,7 +38,7 @@ fn finds_each_cli_without_a_path_and_reads_its_version_once() {
     let opencode = home.install(".opencode/bin/opencode");
     let catalog = home.catalog();
     for _ in 0..2 {
-        let found = catalog.discover(&|| false);
+        let found = discover(&catalog, &|| false);
         let seen: Vec<_> = found
             .iter()
             .map(|f| (f.provider, f.resolved.clone(), f.status, f.kind))
@@ -111,7 +111,7 @@ fn a_node_script_runs_with_the_node_beside_it() {
         Status::Broken(Problem::NodeMissing)
     );
     common::install(&version.join("bin/node"));
-    let found = &catalog.discover(&|| false)[0];
+    let found = &discover(&catalog, &|| false)[0];
     assert_eq!(found.kind, Some(Kind::Node));
     assert_eq!(found.resolved, script);
     assert_eq!(found.version.as_deref(), Some("1.2.3"));
@@ -170,7 +170,7 @@ fn a_project_cannot_replace_the_configured_cli() {
     search.path = Some(env::join_paths(entries).unwrap());
     let catalog = Catalog::new(search);
 
-    let found = catalog.discover(&|| false);
+    let found = discover(&catalog, &|| false);
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].resolved, configured);
     assert_eq!(catalog.executable(Codex).unwrap().resolved(), configured);
@@ -197,7 +197,7 @@ fn an_unfamiliar_cli_never_runs_before_its_resolved_path_is_confirmed() {
     let mut search = home.search();
     search.path = Some(home.path.join("tools").into());
     let catalog = Catalog::new(search);
-    let found = catalog.discover(&|| false);
+    let found = discover(&catalog, &|| false);
     assert_eq!(found[0].status, Status::NeedsConfirmation);
     assert_eq!(found[0].resolved, cli);
     for refused in [
@@ -236,13 +236,16 @@ fn replacing_or_removing_a_cli_invalidates_what_is_cached() {
     let other = home.install(".bun/bin/codex");
     let catalog = home.catalog();
     catalog.choose(Codex, &cli, None).unwrap();
-    catalog.discover(&|| false);
+    discover(&catalog, &|| false);
     let old = catalog.executable(Codex).unwrap();
     assert_eq!(old.version(), Some("1.2.3"));
 
     fs::remove_file(&cli).unwrap();
     // The user chose this one, so the other installation must not step in.
-    assert_eq!(catalog.executable(Codex).unwrap_err(), Unusable::Missing);
+    assert_eq!(
+        catalog.executable(Codex).unwrap_err(),
+        Unusable::ChoiceMissing
+    );
     home.install(".local/bin/codex");
     fs::write(cli.with_extension("mode"), "codex-cli 2.0.0-beta.1 (x)\n").unwrap();
     let mut new = catalog.executable(Codex).unwrap();
@@ -270,10 +273,59 @@ fn odd_or_hung_version_answers_leave_the_version_unknown() {
     let claude = home.install(".local/bin/claude");
     let began = Instant::now();
     let done = || starts(&opencode) > 0 && began.elapsed() > Duration::from_secs(2);
-    let found = home.catalog().discover(&done);
+    let found = discover(&home.catalog(), &done);
     assert!(began.elapsed() < Duration::from_secs(8));
     let versions: Vec<_> = found.iter().map(|f| f.version.as_deref()).collect();
     assert_eq!(versions, [None, Some("1.2.3"), None]);
     assert_eq!(starts(&claude), 1);
     assert!(!format!("{found:?}").contains("sk-secret"));
+}
+
+#[test]
+fn a_choice_by_id_is_exactly_the_file_shown_and_survives_a_restart() {
+    let home = Home::new();
+    let usual = home.install(".local/bin/codex");
+    let own = home.install("tools/codex");
+    let catalog = home.catalog();
+    let in_use = |catalog: &Catalog| {
+        let found = catalog.discover(Codex, &|| false);
+        let used = found.into_iter().find(|f| f.in_use).unwrap();
+        (used.resolved, used.status, used.version)
+    };
+    let ready = |file: &std::path::PathBuf| (file.clone(), Status::Ready, Some("1.2.3".into()));
+    assert_eq!(in_use(&catalog), ready(&usual));
+
+    // The user points to a file. It is offered, and does not run yet.
+    let relative = std::path::Path::new("codex");
+    assert_eq!(
+        catalog.locate(Codex, relative),
+        Err(Unusable::UnsafeLocation)
+    );
+    let gone = home.path.join("gone");
+    assert_eq!(catalog.locate(Codex, &gone), Err(Unusable::Missing));
+    catalog.locate(Codex, &own).unwrap();
+    let offered = catalog.discover(Codex, &|| false).pop().unwrap();
+    assert_eq!(offered.status, Status::NeedsConfirmation);
+    assert_eq!((offered.resolved, offered.in_use), (own.clone(), false));
+    assert_eq!(starts(&own), 0);
+
+    let unknown = uuid::Uuid::from_u128(1);
+    assert_eq!(catalog.select(Codex, unknown), Err(Unusable::Missing));
+    assert_eq!(in_use(&catalog), ready(&usual));
+    let selected = catalog.select(Codex, offered.id).unwrap();
+    assert_eq!(selected.confirmed.as_ref(), Some(&own));
+    assert_eq!(in_use(&catalog), ready(&own));
+    // Choosing it again changes nothing.
+    assert_eq!(catalog.select(Codex, offered.id).unwrap(), selected);
+
+    let next = home.catalog();
+    next.restore(Codex, selected);
+    assert_eq!(in_use(&next), ready(&own));
+    fs::remove_file(&own).unwrap();
+    assert_eq!(next.executable(Codex).unwrap_err(), Unusable::ChoiceMissing);
+    let left = next.scan(Codex);
+    assert_eq!(left.len(), 1);
+    let back = next.select(Codex, left[0].id).unwrap();
+    assert_eq!((back.path, back.confirmed), (usual.clone(), None));
+    assert_eq!(in_use(&next), ready(&usual));
 }
