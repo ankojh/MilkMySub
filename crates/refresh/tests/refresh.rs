@@ -4,7 +4,7 @@ use mms_storage::{Schedule, Store, Unavailable};
 use serde_json::{Value, from_value, json, to_value};
 use std::{
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicUsize, Ordering},
         mpsc,
     },
@@ -166,7 +166,7 @@ struct Bench {
     open_code: Arc<Gated>,
     clock: Arc<FakeClock>,
     ledger: Ledger,
-    events: Arc<Mutex<Vec<Subscriptions>>>,
+    events: Arc<(Mutex<Vec<Subscriptions>>, Condvar)>,
     refresher: Arc<Refresher>,
     dir: tempfile::TempDir,
 }
@@ -186,7 +186,7 @@ fn bench() -> Bench {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path()).unwrap();
     let ledger: Ledger = Arc::new(Mutex::new(Ok(store)));
-    let events = Arc::new(Mutex::new(Vec::new()));
+    let events = Arc::new((Mutex::new(Vec::new()), Condvar::new()));
     let sink = events.clone();
     let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![
         (ProviderId::Codex, codex.clone()),
@@ -194,7 +194,8 @@ fn bench() -> Bench {
         (ProviderId::OpenCode, open_code.clone()),
     ];
     let refresher = Refresher::new(adapters, ledger.clone(), clock.clone(), move |event| {
-        sink.lock().unwrap().push(event)
+        sink.0.lock().unwrap().push(event);
+        sink.1.notify_all();
     });
     Bench {
         codex,
@@ -225,6 +226,20 @@ impl Bench {
     fn freshness(&self, provider: ProviderId) -> Vec<Freshness> {
         let mut shown = self.shown(provider);
         meters(&mut shown).map(|m| m.freshness.clone()).collect()
+    }
+    /// All events up to the state that is shown now. A reading wakes those who
+    /// wait for it right before it publishes, so its event can still be missing.
+    fn events(&self) -> MutexGuard<'_, Vec<Subscriptions>> {
+        let shown = self.refresher.subscriptions().revision;
+        let (events, came) = &*self.events;
+        let missing = |events: &mut Vec<Subscriptions>| {
+            events.last().map_or(0, |event| event.revision) < shown
+        };
+        let limit = Duration::from_secs(10);
+        let events = events.lock().unwrap();
+        let (events, waited) = came.wait_timeout_while(events, limit, missing).unwrap();
+        assert!(!waited.timed_out(), "no event for revision {shown}");
+        events
     }
     fn now(&self) -> String {
         self.clock.now().into()
@@ -523,10 +538,10 @@ fn signing_out_during_a_refresh_discards_the_old_result() {
 fn an_account_change_seen_by_the_provider_drops_the_old_data_first() {
     let b = bench();
     b.on(Codex);
-    b.events.lock().unwrap().clear();
+    let before = b.events().len();
     b.codex.show(other_account());
     b.refresh(Codex);
-    let events = b.events.lock().unwrap();
+    let events = &b.events()[before..];
     assert_eq!(events.len(), 2);
     let between = &events[0].subscriptions[0];
     assert_eq!(between.snapshot, None);
@@ -654,7 +669,7 @@ fn an_older_result_never_replaces_a_newer_one() {
     slow.wait();
     assert_eq!(b.shown(Codex), snapshot("no_reset"));
     let slow_answer = snapshot("weekly_only");
-    let events = b.events.lock().unwrap();
+    let events = b.events();
     let shown = |e: &Subscriptions| e.subscriptions.first().and_then(|s| s.snapshot.clone());
     assert!(
         events
@@ -797,7 +812,7 @@ fn a_failed_first_check_leaves_the_source_off() {
     let failed = || ("shown", Err(AdapterError::IncompatibleCli));
     assert_eq!(b.refresher.check(Codex, failed), Ok("shown"));
     assert!(b.refresher.subscriptions().subscriptions.is_empty());
-    assert!(b.events.lock().unwrap().is_empty());
+    assert!(b.events().is_empty());
     // A panic does not leave the source busy.
     b.on(Codex);
     let refresher = b.refresher.clone();
@@ -829,7 +844,7 @@ fn the_window_gets_the_documented_payload() {
         })
         .unwrap();
     let mut sent = to_value(b.refresher.subscriptions()).unwrap();
-    let last = to_value(b.events.lock().unwrap().last().unwrap()).unwrap();
+    let last = to_value(b.events().last().unwrap()).unwrap();
     assert_eq!(sent, last);
     if std::env::var_os("MMS_WRITE_FIXTURE").is_some() {
         let text = serde_json::to_string_pretty(&sent).unwrap() + "\n";
