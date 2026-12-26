@@ -20,7 +20,7 @@ A desktop launch can find installed CLIs even when the graphical session has a d
 
 ## Acceptance tests
 
-- [ ] Run fixture binaries in paths with spaces and Unicode characters. Test a stale symlink, duplicate installations, a missing executable, and a Windows shim.
-- [ ] Simulate a hung process, a subprocess, excessive output, malformed text, and cancellation. Verify resource cleanup and a responsive window.
-- [ ] Pass quotes, command separators, and newlines in a test message. Confirm that the runner launches only the selected executable.
-- [ ] Prove that a fake executable in a project directory cannot replace the configured CLI. Verify that test secrets never appear in logs.
+- [x] Run fixture binaries in paths with spaces and Unicode characters. Test a stale symlink, duplicate installations, a missing executable, and a Windows shim.
+- [x] Simulate a hung process, a subprocess, excessive output, malformed text, and cancellation. Verify resource cleanup and a responsive window.
+- [x] Pass quotes, command separators, and newlines in a test message. Confirm that the runner launches only the selected executable.
+- [x] Prove that a fake executable in a project directory cannot replace the configured CLI. Verify that test secrets never appear in logs.
