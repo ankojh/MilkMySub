@@ -129,3 +129,23 @@ export async function readVersion(): Promise<string> {
 export async function onFocus(retry: () => void) {
   return getCurrentWindow().listen<void>(TauriEvent.WINDOW_FOCUS, retry);
 }
+
+const desktopStatus = z.object({
+  paused: z.boolean(), saved: z.boolean(), can_hide: z.boolean(), close_to_tray: z.boolean(),
+  login: z.boolean().nullable(), failed: z.boolean(), revision: z.number().int().nonnegative(),
+});
+export type DesktopStatus = z.infer<typeof desktopStatus>;
+export type DesktopAction = "pause" | "resume" | { login: boolean } | { close_to_tray: boolean };
+
+export async function desktopControl(action?: DesktopAction) {
+  return desktopStatus.parse(await (action ? invoke("desktop_action", { action }) : invoke("desktop_status")));
+}
+
+export function onDesktopStatus(update: (status: DesktopStatus) => void) {
+  return listen("desktop-status", event => {
+    const status = desktopStatus.safeParse(event.payload);
+    if (status.success) update(status.data);
+  });
+}
+
+export const quit = () => invoke("quit");

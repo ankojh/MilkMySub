@@ -20,10 +20,24 @@ The app can run quietly while the user works. Every supported desktop has an acc
 
 ## Acceptance tests
 
-- [ ] Test two simultaneous launches, login startup enabled and disabled, explicit quit, and restart while paused.
-- [ ] Verify access on macOS, Windows, Linux with a tray, and Linux with no tray. The app must never become unreachable.
-- [ ] With a fake pending request, choose Pause. The Rust service must record the pause before the UI confirms it.
-- [ ] Confirm that opening the menu and updating the countdown do not start CLI processes.
+- [x] Test two simultaneous launches, login startup enabled and disabled, explicit quit, and restart while paused.
+- [ ] Verify access on macOS, Windows, Linux with a tray, and Linux with no tray. The app must never become unreachable. Physical desktop checks remain open.
+- [x] With a fake pending request, choose Pause. The Rust service must record the pause before the UI confirms it.
+- [x] Confirm that opening the menu and updating the countdown do not start CLI processes.
+
+### Evidence and remaining checks
+
+Ubuntu 24.04 x64 with synthetic data. Rust tests race two launchers, round-trip login consent with a fake and exercise the Linux registration in a temporary home. A hung fake CLI remains pending while Pause commits to SQLite. The UI test holds back the host reply and verifies keyboard focus and the session-only warning. Fake time covers ordinary ticks, hidden windows and refresh at expiry.
+
+Under Xvfb without an indicator library, two simultaneous launches produced one window. Settings handled Resume, Pause and Quit by keyboard. The app stayed paused after restart. A second launch exited and the first consumed its focus request during a SQLite write lock. With Ayatana AppIndicator and a simulated StatusNotifierWatcher, opening the exported menu left the fake CLI invocation count unchanged. Resume and Pause changed the menu label and Quit exited successfully.
+
+Repeat on macOS, Windows and Linux with and without a status item host using a disposable user and fake CLIs.
+
+1. Launch twice. Confirm one focused window. Check that both desktop options default off and that closing quits.
+2. Where visible, open the menu by keyboard or secondary click. Check the status and all five actions. Confirm only Refresh requests new readings. Pause and quit, then launch again and confirm the pause.
+3. On macOS and Windows enable Close to tray. Close, wait through a five-minute refresh interval and check for no periodic Codex call. Restore via Open. Hide again and relaunch to restore the same window. Repeat after losing the icon.
+4. On Linux check Settings and Overview with and without the tray. Close to tray must be unavailable. Close and relaunch from the desktop launcher. Verify the window remains reachable.
+5. In the disposable user only, enable Start at login and sign back in. Check for one window. Disable it, quit and sign back in to verify removal.
 
 ## References
 

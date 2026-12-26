@@ -45,7 +45,7 @@ it("opens offline and reaches each empty page by keyboard", async () => {
   screen.getByRole("button", { name: "Connect Claude Code" });
   screen.getByRole("button", { name: "Connect OpenCode" });
   expect(new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd))).toEqual(
-    new Set(["app_version", "storage_status", "setup_state", "subscriptions", "claude_status_line"]));
+    new Set(["desktop_status", "app_version", "storage_status", "setup_state", "subscriptions", "claude_status_line"]));
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {
@@ -76,4 +76,45 @@ it.each([
   await user.click(screen.getByRole("link", { name: "Schedule" }));
   await screen.findByRole("heading", { name: "Schedule", level: 1 });
   screen.getByRole("alert");
+});
+
+it("waits for pause confirmation, exposes failed saves and quits from Settings", async () => {
+  const user = userEvent.setup();
+  location.hash = "#settings";
+  const status = { paused: false, saved: true, can_hide: false, close_to_tray: false,
+    login: false, failed: false, revision: 0 };
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  host(async () => "1.2.3");
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+    if (cmd === "desktop_status") return status;
+    if (cmd === "desktop_action") {
+      expect(args).toEqual({ action: "pause" });
+      await pending;
+      return { ...status, paused: true, saved: false, revision: 1 };
+    }
+    if (cmd === "quit") return;
+    return fallback(cmd, args);
+  });
+  render(<App />);
+  const pause = await screen.findByRole("button", { name: "Pause" });
+  screen.getByText(/Close to tray is unavailable/);
+  expect(screen.queryByRole("checkbox", { name: "Close to tray" })).toBeNull();
+  pause.focus();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(pause);
+  expect(pause.textContent).toBe("Pause");
+  expect(pause.getAttribute("aria-disabled")).toBe("true");
+  finish();
+  await screen.findByText(/paused for this session only/);
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Resume" }));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByText("Save pause again"));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "Start at login" }));
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByText("Quit MilkMySub"));
+  await user.keyboard("{Enter}");
+  expect(invoke).toHaveBeenCalledWith("quit");
 });

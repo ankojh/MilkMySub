@@ -1,3 +1,4 @@
+import { DesktopControls } from "./DesktopControls";
 import { useEffect, useRef, useState } from "react";
 import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
 import { Overview } from "./Overview";
@@ -113,6 +114,7 @@ export function App() {
       {unsaved && <p role="alert">This couldn’t be saved, so setup opens again next time.</p>}
       {title !== "Overview" ? intro : finished === null ? null
         : finished ? <Overview resets={resets} empty={intro} /> : <Setup finish={finish} />}
+      <DesktopControls settings={title === "Settings"} />
       {title === "Settings" && <Providers />}
     </main>
     <footer><Version /></footer>

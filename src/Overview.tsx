@@ -89,8 +89,20 @@ export function Overview({ empty, resets }: { empty: ReactNode; resets: Map<stri
   const { subscriptions, refresh } = useSubscriptions();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    function visibility() {
+      clearInterval(timer);
+      if (!document.hidden) {
+        setNow(Date.now());
+        timer = setInterval(() => setNow(Date.now()), 1000);
+      }
+    }
+    visibility();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, []);
   if (!subscriptions.length) return empty;
   return <>

@@ -92,3 +92,6 @@ nav { flex-wrap: wrap; row-gap: 0; }
 }
 .exhausted meter::-webkit-meter-optimum-value { background: #ca562c; }
 .exhausted meter::-moz-meter-bar { background: #ca562c; }
+
+.desktop label { display: block; margin-top: 14px; }
+.desktop input:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }

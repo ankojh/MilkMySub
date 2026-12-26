@@ -17,6 +17,18 @@ Each bar shows the percentage used. Open **Details** for the remaining amount an
 
 **Manage account** opens Settings. **Hide** collapses a provider while checks continue. **Show** restores it. The webview stores only a visibility flag per hidden provider in local storage, separate from SQLite. These flags survive an app restart and a database reset.
 
+## Desktop controls
+
+Open **Settings → Desktop controls** to pause or resume scheduling. Scheduling starts paused. Resume changes only the global pause. It never connects a provider, enables an account or makes automatic sending available. Read-only subscription checks continue. If a pause cannot be saved, it holds for this session. Fix storage and choose **Save pause again** before quitting.
+
+Closing quits by default. On macOS and Windows, **Close to tray** lets closing hide the window when the tray is available. Hiding stops periodic Codex reads. Use **Open** in the menu bar or notification area, or launch MilkMySub again to recover the window. **Refresh** asks connected providers for an update and respects provider pauses. **Quit** stops timers, scheduling and running provider checks. Your CLI sign-ins are unchanged. Use the CLI to sign out.
+
+Linux always keeps a normal window and quits on close. The optional tray needs an AppIndicator host and a runtime such as Ubuntu’s `libayatana-appindicator3-1`. A loaded library cannot establish that an icon is visible. Without an icon, use Settings for Pause, Resume and Quit, and Overview for Refresh.
+
+**Start at login** is off by default. Check it to open the app at your next login. Uncheck it to remove the registration before moving or uninstalling the app. If the OS blocks startup, check Login Items on macOS, Startup apps on Windows or your desktop’s autostart settings on Linux. Registration uses only your account (`~/Library/LaunchAgents/MilkMySub.plist`, the Windows current-user Run value `MilkMySub`, or `~/.config/autostart/MilkMySub.desktop`). No service or administrator access is required.
+
+The window uses `desktop_status`, `desktop_action`, `desktop-status` events and `quit`. It cannot supply an executable or registration path. Migration 005 adds the close choice to SQLite. Reset clears it and pauses scheduling. The separate OS login entry lasts until removed. An instance lock and temporary focus request in the user cache under `com.ankojh.milkmysub` work independently of SQLite. If the app cannot check for a running copy, it stops before opening SQLite. Restore cache permissions or free space and reopen. The status line helper runs independently.
+
 ## Develop
 
 Install Node.js 24 with npm and stable Rust through rustup, including rustfmt and Clippy. The project targets these minimum OS versions. They are support targets, not a record of testing on every minimum version.

@@ -155,3 +155,18 @@ it("omits seconds for a day or more and keeps them below a day", () => {
   expect(countdown(day)).toBe("1d 0h 0m");
   expect(countdown(day - 1000)).toBe("23h 59m 59s");
 });
+
+it("defers countdown refresh while hidden and catches up on return", async () => {
+  await open();
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  try {
+    fireEvent(document, new Event("visibilitychange"));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(refreshSubscription).not.toHaveBeenCalled();
+    hidden.mockReturnValue(false);
+    await act(async () => { fireEvent(document, new Event("visibilitychange")); });
+    expect(refreshSubscription).toHaveBeenCalledExactlyOnceWith("codex");
+  } finally {
+    hidden.mockRestore();
+  }
+});

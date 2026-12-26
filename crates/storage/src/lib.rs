@@ -63,6 +63,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("002.sql"),
     include_str!("003.sql"),
     include_str!("004.sql"),
+    include_str!("005.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -250,6 +251,27 @@ impl Store {
             },
         )?)
     }
+    pub fn close_to_tray(&self) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT close_to_tray FROM preferences WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
+    pub fn set_close_to_tray(&mut self, enabled: bool) -> Result<()> {
+        let tx = self.write()?;
+        if tx.execute(
+            "UPDATE preferences SET close_to_tray=? WHERE singleton=1",
+            [enabled],
+        )? != 1
+        {
+            return Err(Error::Blocked);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn set_preferences(&mut self, p: &Preferences) -> Result<()> {
         let tx = self.write()?;
         if tx.execute(
@@ -378,7 +400,7 @@ impl Store {
         }
         tx.execute_batch("DELETE FROM attempts; DELETE FROM observations; DELETE FROM messages;
             DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
-            DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0;")?;
+            DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0,close_to_tray=0;")?;
         tx.commit()?;
         Ok(())
     }

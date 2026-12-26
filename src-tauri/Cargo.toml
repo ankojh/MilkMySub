@@ -12,10 +12,12 @@ mms-domain = { path = "../crates/domain" }
 mms-providers = { path = "../crates/providers" }
 mms-refresh = { path = "../crates/refresh" }
 mms-storage = { path = "../crates/storage" }
-tauri = { version = "2", default-features = false, features = ["wry"] }
+tauri = { version = "2", default-features = false, features = ["wry", "tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["serde"] }
 tauri-plugin-dialog = "2.9"
+rfd = { version = "0.18", default-features = false }
+dirs = "6"
 open = "5.4"
 
 [dev-dependencies]
@@ -26,3 +28,12 @@ tempfile = "3"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.9"
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
+
+[target.'cfg(unix)'.dependencies]
+auto-launch = "0.6"

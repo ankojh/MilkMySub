@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod controls;
+mod instance;
+mod login;
 mod setup;
 
 use mms_domain::{
@@ -230,11 +233,26 @@ fn outside(app: AppHandle) -> Outside {
     }
 }
 
-/// Keeps the subscriptions up to date while the user can see the window.
-fn keep_fresh<R: Runtime>(app: AppHandle<R>) {
+struct Stop(std::sync::mpsc::Sender<()>);
+
+/// Keep receiving focus requests even when periodic reads are suspended.
+fn keep_fresh<R: Runtime>(app: AppHandle<R>, instance: instance::Instance) {
+    let (stop, stopped) = std::sync::mpsc::channel();
+    app.manage(Stop(stop));
+    app.manage(instance);
     std::thread::spawn(move || {
-        loop {
-            std::thread::sleep(Duration::from_secs(5));
+        let mut ticks = 0;
+        while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+            stopped.recv_timeout(Duration::from_millis(500))
+        {
+            if app.state::<instance::Instance>().requested() {
+                controls::open(&app);
+            }
+            ticks += 1;
+            if ticks < 10 {
+                continue;
+            }
+            ticks = 0;
             let active = app.get_webview_window("main").is_some_and(|window| {
                 window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
             });
@@ -258,6 +276,9 @@ fn open_ledger<R: Runtime>(app: &App<R>, data_dir: tauri::Result<PathBuf>) {
 
 fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
+        controls::desktop_status,
+        controls::desktop_action,
+        controls::quit,
         app_version,
         storage_status,
         subscriptions,
@@ -283,23 +304,50 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 }
 
 fn main() {
+    // Resolve ownership before Tauri can open a second window or touch SQLite.
+    let instance = match dirs::cache_dir()
+        .map(|dir| instance::Instance::acquire(&dir.join("com.ankojh.milkmysub")))
+    {
+        Some(Ok(None)) => return,
+        Some(Ok(Some(owner))) => owner,
+        _ => {
+            rfd::MessageDialog::new()
+                .set_title("MilkMySub")
+                .set_description("Couldn’t check for a running copy. Check free space and write access to your user cache, then reopen MilkMySub.")
+                .show();
+            return;
+        }
+    };
     configure(Builder::default())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && controls::hide_on_close(window)
+            {
+                api.prevent_close();
+            }
+        })
         // For the host only. The window has no permission to use it.
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .setup(move |app| {
             open_ledger(app, app.path().app_data_dir());
             // Without a folder the status line cannot be set up.
             let data_dir = app.path().app_data_dir().unwrap_or_default();
             let status_line = StatusLine::system(&data_dir);
             let outside = outside(app.handle().clone());
             manage_providers(app, Search::system(), status_line, outside);
-            keep_fresh(app.handle().clone());
+            controls::install(app);
+            keep_fresh(app.handle().clone(), instance);
             Ok(())
         })
         .build(context())
         .expect("could not start MilkMySub")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = event {
+                controls::open(app);
+            }
             if let RunEvent::Exit = event {
+                let _ = app.state::<Stop>().0.send(());
                 app.state::<Arc<Catalog>>().shut_down();
             }
         });
@@ -794,7 +842,22 @@ mod tests {
         let bin = cli.parent().unwrap();
         fs::write(bin.join("codex.mode"), "hang").unwrap();
 
-        let (_app, window, catalog) = launch_in(home.path(), None);
+        let (app, window, catalog) = launch_in(home.path(), None);
+        let ledger = app.state::<Ledger>().inner().clone();
+        app.manage(controls::Controls::new(
+            ledger,
+            false,
+            Box::new(|_| Some(false)),
+        ));
+        let decide = |action| {
+            invoke(
+                &window,
+                "desktop_action",
+                serde_json::json!({"action":action}),
+            )
+            .unwrap()
+        };
+        assert_eq!(decide("resume")["paused"], false);
         let asking = {
             let window = window.clone();
             std::thread::spawn(move || {
@@ -812,6 +875,18 @@ mod tests {
         let version = invoke(&window, "app_version", serde_json::json!({}));
         assert_eq!(version.unwrap(), app_version());
         assert!(asked.elapsed() < Duration::from_secs(1));
+        assert!(!asking.is_finished());
+
+        let result = decide("pause");
+        assert_eq!(result["saved"], true);
+        assert_eq!(result["paused"], true);
+        assert!(
+            !Store::open(&home.path().join("app"))
+                .unwrap()
+                .preferences()
+                .unwrap()
+                .scheduling
+        );
         assert!(!asking.is_finished());
 
         let closing = Instant::now();
