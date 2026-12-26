@@ -30,6 +30,8 @@ The [app server](https://developers.openai.com/codex/app-server) is meant for "d
 
 ## How the app reads it
 
+Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../../README.md#refreshing) on launch and wake.
+
 The [adapter](../../crates/providers/src/codex.rs) starts an app server for each check or [refresh](../../README.md#refreshing) and ends it afterwards, also when the app closes.
 
 - It asks for limits only with a ChatGPT sign-in, and refuses anything the server asks of it, such as tokens or approvals.

@@ -58,7 +58,9 @@ The [status line](https://code.claude.com/docs/en/statusline) receives `rate_lim
 
 ## How the app reads it
 
-**Check Claude Code** in Settings runs `claude auth status --json` and reads the limits that the helper kept. It sends no message. An answer whose exit code and `loggedIn` disagree, or that lacks `loggedIn` or `authMethod`, is refused. API keys, cloud providers and unknown providers show no subscription limits. The app can't tell whether usage credits are on (gap C3), so it never calls the billing subscription-only.
+Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../../README.md#refreshing) on launch and wake.
+
+MilkMySub runs `claude auth status --json` and reads the limits that the helper kept. It sends no message. An answer whose exit code and `loggedIn` disagree, or that lacks `loggedIn` or `authMethod`, is refused. API keys, cloud providers and unknown providers show no subscription limits. The app can't tell whether usage credits are on (gap C3), so it never calls the billing subscription-only.
 
 ### The status line helper
 

@@ -25,9 +25,8 @@ pub struct Connections {
     refresher: Arc<Refresher>,
     ledger: Ledger,
     outside: Outside,
-    /// Held while a decision is saved and applied, so that a check that ends
-    /// at that moment cannot undo a disconnect.
-    /// Remember unsaved disconnects across page changes, too.
+    /// Serializes connection changes with check completion. The list keeps
+    /// unsaved disconnects in effect across page changes until reconnect or exit.
     deciding: Mutex<Vec<ProviderId>>,
 }
 

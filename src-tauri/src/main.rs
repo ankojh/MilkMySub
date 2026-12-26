@@ -103,7 +103,7 @@ async fn check<P: Send + 'static>(
         .map_err(|at| NotRead { again_at: Some(at) })
 }
 
-/// Reads the sign-in, plan and limits when the user asks. Sends no prompt.
+/// Reads the sign-in, plan and limits for automatic and manual checks. Sends no prompt.
 #[tauri::command]
 async fn codex_account(
     codex: State<'_, Arc<Codex>>,
