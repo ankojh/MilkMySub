@@ -711,6 +711,17 @@ mod tests {
         assert!(!saved.contains("private") && !saved.contains("someone@"));
     }
 
+    /// A zone in which it is past this hour now, and by how many minutes.
+    fn zone_at(hour: i64) -> (String, u16) {
+        let now = std::time::SystemTime::now();
+        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 60;
+        let mut behind = ((now / 60 % 24) as i64 - hour).rem_euclid(24);
+        if behind > 12 {
+            behind -= 24;
+        }
+        (format!("Etc/GMT{behind:+}"), (now % 60) as u16)
+    }
+
     /// Everything that the schedule screen asks for, as shipped.
     #[test]
     fn the_schedule_screen_runs_no_cli_and_can_switch_nothing_on() {
@@ -746,6 +757,10 @@ mod tests {
         assert_eq!(subscription["saved"], serde_json::Value::Null);
         let pool = subscription["pool"].clone();
         let mut form = subscription["form"].clone();
+        assert_eq!(form["zone"], "UTC");
+        // Work is long over there today, and midnight is hours away. So the first
+        // day is always a whole workday ahead.
+        form["zone"] = zone_at(20).0.into();
         form["active_minutes"] = "180".into();
         form["reminder"] = true.into();
 
@@ -803,14 +818,7 @@ mod tests {
         let resume = serde_json::json!({ "action": "resume" });
         invoke(&window, "desktop_action", resume).unwrap();
 
-        // A zone in which it is past six in the morning now.
-        let now = std::time::SystemTime::now();
-        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 60;
-        let mut behind = (now / 60 % 24) as i64 - 6;
-        if behind > 12 {
-            behind -= 24;
-        }
-        let zone = format!("Etc/GMT{behind:+}");
+        let (zone, past) = zone_at(6);
         let known = app.state::<Arc<Refresher>>().subscriptions().subscriptions;
         let snapshot = known[0].snapshot.as_ref().unwrap();
         let pool = snapshot.confirmed_pool(0).unwrap();
@@ -835,7 +843,7 @@ mod tests {
             breaks: vec![],
             days_off: vec![],
             start: mms_scheduler::Start::Manual {
-                minute: (6 * 60 + now % 60) as u16 - 1,
+                minute: 6 * 60 + past - 1,
             },
             active_minutes: None,
             reserve: mms_scheduler::decide::Reserve::new(10).unwrap(),
