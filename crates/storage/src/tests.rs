@@ -435,3 +435,20 @@ fn two_connections_cannot_claim_distinct_slots_on_one_workday() {
     });
     assert_eq!(first.attempts(slot.pool, slot.work_date).unwrap().len(), 1);
 }
+
+#[test]
+fn open_failures_map_to_a_recoverable_reason() {
+    let sqlite = |code| Error::Database(rusqlite::Error::SqliteFailure(code, None));
+    for (code, reason) in [
+        (rusqlite::ffi::SQLITE_FULL, Unavailable::DiskFull),
+        (rusqlite::ffi::SQLITE_BUSY, Unavailable::Locked),
+        (rusqlite::ffi::SQLITE_CORRUPT, Unavailable::Damaged),
+        (rusqlite::ffi::SQLITE_CANTOPEN, Unavailable::Inaccessible),
+        (rusqlite::ffi::SQLITE_READONLY, Unavailable::Inaccessible),
+    ] {
+        let error = sqlite(rusqlite::ffi::Error::new(code));
+        assert_eq!(Unavailable::from(error), reason);
+    }
+    let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
+    assert_eq!(Unavailable::from(Error::from(full)), Unavailable::DiskFull);
+}

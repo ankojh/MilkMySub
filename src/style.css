@@ -22,4 +22,6 @@ section {
 h2 { font-size: 21px; margin: 14px 0 8px; }
 p { color: #50625c; max-width: 46ch; margin: 0 auto; }
 section a { display: inline-block; margin-top: 22px; }
+.notice { margin-top: 24px; padding: 14px 18px; background: #fff6e5; border: 1px solid #b7791f; border-radius: 12px; }
+.notice p { margin: 4px 0 0; max-width: none; color: inherit; }
 footer { padding: 16px 0; font-size: 14px; color: #50625c; }

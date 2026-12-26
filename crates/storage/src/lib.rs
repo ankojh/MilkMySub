@@ -21,6 +21,38 @@ pub enum Error {
     Blocked,
 }
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Why the store could not open, without paths or database details.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unavailable {
+    NewerVersion,
+    Locked,
+    DiskFull,
+    Damaged,
+    Inaccessible,
+}
+
+impl From<Error> for Unavailable {
+    fn from(error: Error) -> Self {
+        use rusqlite::ErrorCode as Code;
+        use std::io::ErrorKind as Kind;
+        match error {
+            Error::NewerSchema => Self::NewerVersion,
+            Error::Io(e) if matches!(e.kind(), Kind::StorageFull | Kind::QuotaExceeded) => {
+                Self::DiskFull
+            }
+            Error::Database(e) => match e.sqlite_error_code() {
+                Some(Code::DatabaseBusy | Code::DatabaseLocked) => Self::Locked,
+                Some(Code::DiskFull) => Self::DiskFull,
+                Some(Code::DatabaseCorrupt | Code::NotADatabase) => Self::Damaged,
+                _ => Self::Inaccessible,
+            },
+            Error::Invalid(_) => Self::Damaged,
+            Error::Io(_) | Error::Blocked => Self::Inaccessible,
+        }
+    }
+}
 pub struct Store(Connection);
 
 const MIGRATIONS: &[&str] = &[include_str!("001.sql"), include_str!("002.sql")];

@@ -34,7 +34,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The host exposes only `app_version`. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The host exposes only `app_version` and `storage_status`. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. No provider CLIs were tested.
 
@@ -54,4 +54,4 @@ The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 3
 
 A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Never delete a ledger to resolve a lock.
 
-If startup fails, close other instances, check free space and application data permissions, then retry. A database from a newer release requires updating the app. Migrations roll back on failure. The app will not start with an unavailable ledger.
+If the app reports that automatic requests are blocked, follow the step it shows: close other instances, free disk space, or check application data permissions, then reopen the app. A database from a newer release requires updating the app. Migrations roll back on failure. With an unavailable ledger the app still opens, blocks every automatic request, and shows the reason and recovery step above each page. It never replaces or deletes the database. A failed launch cleanup is retried at the next launch.

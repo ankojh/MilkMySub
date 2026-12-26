@@ -10,17 +10,22 @@ vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ listen: async () => () => {} }),
 }));
 
+function host(version: () => Promise<unknown>, storage: () => Promise<unknown> = async () => null) {
+  vi.mocked(invoke).mockImplementation(cmd => cmd === "storage_status" ? storage() : version());
+}
+
 afterEach(() => {
   cleanup();
   history.replaceState(null, "", "/");
 });
 
 it("opens offline and reaches each empty page by keyboard", async () => {
-  vi.mocked(invoke).mockResolvedValue("1.2.3");
+  host(async () => "1.2.3");
   const user = userEvent.setup();
   render(<App />);
   await screen.findByText("v1.2.3");
   expect(invoke).toHaveBeenCalledWith("app_version");
+  expect(screen.queryByRole("alert")).toBeNull();
   for (const name of ["Overview", "Schedule", "Activity", "Settings"]) {
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("link", { name }));
@@ -31,10 +36,31 @@ it("opens offline and reaches each empty page by keyboard", async () => {
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {
-  if (kind === "missing") vi.mocked(invoke).mockResolvedValue("");
-  else vi.mocked(invoke).mockRejectedValue(new Error("offline"));
+  host(async () => {
+    if (kind === "missing") return "";
+    throw new Error("offline");
+  });
   location.hash = "#unknown";
   render(<App />);
   await screen.findByText(/Version unavailable/);
   screen.getByRole("link", { name: "Overview", current: "page" });
+});
+
+it.each([
+  ["newer_version", /newer version.*Update MilkMySub/],
+  ["locked", /Another program.*Close other copies/],
+  ["disk_full", /free disk space.*Free some space/],
+  ["damaged", /can’t be read.*Restore it from a backup/],
+  ["inaccessible", /can’t open its data folder.*Check that/],
+  ["unexpected", /couldn’t check.*Reopen MilkMySub/],
+])("explains %s storage on every page", async (reason, text) => {
+  host(async () => "1.2.3", async () => reason);
+  const user = userEvent.setup();
+  render(<App />);
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toMatch(/^Automatic requests are blocked/);
+  expect(alert.textContent).toMatch(text);
+  await user.click(screen.getByRole("link", { name: "Schedule" }));
+  await screen.findByRole("heading", { name: "Schedule", level: 1 });
+  screen.getByRole("alert");
 });

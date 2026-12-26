@@ -12,7 +12,9 @@ tauri = { version = "2", default-features = false, features = ["wry"] }
 
 [dev-dependencies]
 tauri = { version = "2", default-features = false, features = ["test"] }
+rusqlite = "0.44"
 serde_json = "1"
+tempfile = "3"
 
 [features]
 custom-protocol = ["tauri/custom-protocol"]

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { onFocus, readVersion } from "./desktop";
+import { onFocus, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
 import mark from "./mark.svg";
 
 const pages = [
@@ -34,6 +34,33 @@ function Version() {
     version === null ? "Version unavailable. Reopen the app to retry." : "v" + version}</span>;
 }
 
+const storageHelp: Record<StorageProblem | "unknown", [reason: string, recovery: string]> = {
+  newer_version: ["Your data was saved by a newer version of MilkMySub.", "Update MilkMySub, then reopen it."],
+  locked: ["Another program is using MilkMySub’s data.", "Close other copies of MilkMySub, then reopen it."],
+  disk_full: ["There isn’t enough free disk space.", "Free some space, then reopen MilkMySub."],
+  damaged: ["The data file can’t be read.", "Keep the file. Restore it from a backup if you have one, then reopen MilkMySub."],
+  inaccessible: ["MilkMySub can’t open its data folder.", "Check that your user account can write to the application data folder, then reopen MilkMySub."],
+  unknown: ["MilkMySub couldn’t check its data.", "Reopen MilkMySub to try again."],
+};
+
+function StorageNotice() {
+  const [problem, setProblem] = useState<keyof typeof storageHelp | null>(null);
+  useEffect(() => {
+    let active = true;
+    readStorageProblem().then(
+      value => active && setProblem(value),
+      () => active && setProblem("unknown"),
+    );
+    return () => { active = false; };
+  }, []);
+  if (!problem) return null;
+  const [reason, recovery] = storageHelp[problem];
+  return <div role="alert" className="notice">
+    <strong>Automatic requests are blocked</strong>
+    <p>{reason} {recovery} Your data hasn’t been deleted or replaced.</p>
+  </div>;
+}
+
 export function App() {
   const [[title, heading, description], setPage] = useState(currentPage);
   useEffect(() => {
@@ -48,6 +75,7 @@ export function App() {
       {pages.map(([name]) => <a key={name} href={"#" + name.toLowerCase()}
         aria-current={title === name ? "page" : undefined}>{name}</a>)}
     </nav>
+    <StorageNotice />
     <main aria-live="polite">
       <h1>{title}</h1>
       <section>
