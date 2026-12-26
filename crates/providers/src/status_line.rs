@@ -148,7 +148,7 @@ impl StatusLine {
 
     /// Safe mode still honors administrator policy. Reject the whole policy
     /// directory, including links and unreadable paths. Only allow user
-    /// customizations that the isolated command explicitly switches off.
+    /// settings checked with --setting-sources "" (docs/providers/claude-code.md).
     pub(crate) fn isolated_start(&self) -> bool {
         let absent = |path: &Path| matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound);
         if !self.folder.is_absolute()
@@ -169,7 +169,22 @@ impl StatusLine {
                 all.iter().all(|item| {
                     matches!(
                         item.name.as_str(),
-                        "statusLine" | "hooks" | "enabledPlugins" | "$schema"
+                        "statusLine"
+                            | "hooks"
+                            | "enabledPlugins"
+                            | "$schema"
+                            | "model"
+                            | "permissions"
+                            | "theme"
+                            | "language"
+                            | "editorMode"
+                            | "spinnerTipsEnabled"
+                            | "showTurnDuration"
+                            | "verbose"
+                            | "attribution"
+                            | "respectGitignore"
+                            | "outputStyle"
+                            | "promptSuggestionEnabled"
                     )
                 })
             })

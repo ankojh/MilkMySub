@@ -12,7 +12,6 @@ use serde_json::{Value, from_str, json, to_string, to_value};
 use std::{
     env, fs,
     path::PathBuf,
-    process::Command,
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -701,10 +700,6 @@ struct Start {
 impl Start {
     /// No period runs before the start, and one does afterwards.
     fn new() -> Self {
-        assert!(
-            env::var_os("OPENAI_API_KEY").is_none() || env::var_os("MMS_ROUTE").is_some(),
-            "a start refuses while OPENAI_API_KEY is set, so unset it for these tests"
-        );
         let mut fake = Fake::new(TESTED, json!([normal()]));
         fake.codex = fake
             .codex
@@ -757,6 +752,9 @@ const UNCONFIRMED: Outcome<Receipt> = Ok(Receipt::Accepted { reset_at: None });
 
 #[test]
 fn a_start_runs_the_cli_once_in_an_empty_folder_with_the_message_on_stdin() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     let reset_at = Some(at("2026-12-26T15:00:00Z"));
     assert_eq!(start.run(), Ok(Receipt::Accepted { reset_at }));
@@ -798,7 +796,6 @@ fn a_start_runs_the_cli_once_in_an_empty_folder_with_the_message_on_stdin() {
 /// tests that run at the same time.
 #[test]
 fn another_route_in_the_environment_is_refused_and_no_key_reaches_the_cli() {
-    const NAME: &str = "another_route_in_the_environment_is_refused_and_no_key_reaches_the_cli";
     if let Ok(name) = env::var("MMS_ROUTE") {
         let start = Start::new();
         let before = starts(&start.fake.cli);
@@ -826,8 +823,7 @@ fn another_route_in_the_environment_is_refused_and_no_key_reaches_the_cli() {
         "ANTHROPIC_API_KEY",
         "AWS_SECRET_ACCESS_KEY",
     ] {
-        let run = Command::new(env::current_exe().unwrap())
-            .args(["--exact", NAME])
+        let run = common::clean_start_test()
             .env("MMS_ROUTE", name)
             .env(name, "dummy")
             .output()
@@ -840,6 +836,9 @@ fn another_route_in_the_environment_is_refused_and_no_key_reaches_the_cli() {
 
 #[test]
 fn a_configuration_with_another_route_or_an_administrator_is_refused() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     let result = "/config~1read/0/0/result";
     let changes = [
@@ -884,6 +883,9 @@ fn a_configuration_with_another_route_or_an_administrator_is_refused() {
 
 #[test]
 fn instructions_that_codex_would_add_to_the_message_are_refused() {
+    if common::ran_in_child() {
+        return;
+    }
     for name in ["AGENTS.md", "AGENTS.override.md"] {
         let start = Start::new();
         let file = PathBuf::from(&start.home).join(name);
@@ -897,6 +899,9 @@ fn instructions_that_codex_would_add_to_the_message_are_refused() {
 
 #[test]
 fn another_account_sign_in_or_payment_is_refused() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     let refuse = |path: &str, value: Value, expected| {
         let mut server = plain(&start.home, Value::Null);
@@ -923,6 +928,9 @@ fn another_account_sign_in_or_payment_is_refused() {
 
 #[test]
 fn without_permission_or_a_tested_version_nothing_runs() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     let before = starts(&start.fake.cli);
     for codex in [
@@ -964,6 +972,9 @@ impl WallClock for Slow {
 
 #[test]
 fn a_start_that_is_too_late_or_cancelled_sends_nothing() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     let slow = Codex::new(start.fake.catalog.clone(), Arc::new(Slow(0.into())))
         .with_permission(Permission::fake(ProviderId::Codex));
@@ -978,6 +989,9 @@ fn a_start_that_is_too_late_or_cancelled_sends_nothing() {
 
 #[test]
 fn every_unclear_end_counts_as_sent_and_is_not_tried_again() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     for (code, output) in [
         // Throttled, signed out, or a flag that the CLI does not know.
@@ -1005,6 +1019,9 @@ fn every_unclear_end_counts_as_sent_and_is_not_tried_again() {
 
 #[test]
 fn a_timeout_cancel_or_quit_after_the_message_is_uncertain() {
+    if common::ran_in_child() {
+        return;
+    }
     // The CLI waits for an answer that nobody gives.
     let start = Start::new();
     start.answer("hang", "Allow this command? [y/N]");
@@ -1039,6 +1056,9 @@ fn a_timeout_cancel_or_quit_after_the_message_is_uncertain() {
 
 #[test]
 fn a_success_without_a_new_period_is_not_confirmed_and_not_sent_again() {
+    if common::ran_in_child() {
+        return;
+    }
     let start = Start::new();
     let past = json!(1_798_270_000);
     let running = json!(1_798_286_400);

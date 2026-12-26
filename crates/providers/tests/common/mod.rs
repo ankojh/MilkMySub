@@ -68,3 +68,40 @@ pub fn discover(catalog: &Catalog, cancelled: &(dyn Fn() -> bool + Sync)) -> Vec
         .flat_map(|provider| catalog.discover(provider, cancelled))
         .collect()
 }
+
+/// Keep the real route checks in the loop without changing the environment
+/// of other tests running in parallel. Route tests add one variable back.
+fn route_names() -> impl Iterator<Item = std::ffi::OsString> {
+    std::env::vars_os().map(|(name, _)| name).filter(|name| {
+        let upper = name.to_string_lossy().to_ascii_uppercase();
+        ["CLAUDE_", "ANTHROPIC_", "CODEX_", "OPENAI_"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
+    })
+}
+
+pub fn clean_start_test() -> std::process::Command {
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child
+        .arg("--exact")
+        .arg(std::thread::current().name().unwrap());
+    for name in route_names() {
+        child.env_remove(name);
+    }
+    child
+}
+
+/// Run this test in a clean child only when the caller has provider variables.
+pub fn ran_in_child() -> bool {
+    if route_names().next().is_none() {
+        return false;
+    }
+    let result = clean_start_test().output().unwrap();
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(
+        result.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    true
+}

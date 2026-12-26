@@ -115,7 +115,7 @@ The app refuses before running even a version check for a start. The shared runn
 
 The [manual procedure](claude-live-start.md) lists the exact print arguments and [environment controls](https://code.claude.com/docs/en/env-vars). The runner passes the approved message on stdin in a new empty directory and caps time and output. It never resumes a session. The isolated account check puts `--safe-mode --setting-sources ""` before `auth status --json`. It must show first-party Claude login and the scheduled sign-in's expiry hash. Safe mode preserves authentication according to CLI help. We have not confirmed subscription billing in print mode.
 
-A start refuses inherited `ANTHROPIC_*` and `CLAUDE_*` variables except the configuration directory. It refuses the local administrator directory, local settings overrides, unreadable or linked settings, and user settings other than the schema, status line, hooks and plugin enablement. This excludes key helpers and environment overrides. Non-file policy remains unverified (C5).
+A start refuses inherited `ANTHROPIC_*` and `CLAUDE_*` variables except the configuration directory. It refuses the local administrator directory, local settings overrides, unreadable or linked settings, and any top-level user setting outside the list below. This excludes `env`, `apiKeyHelper`, login controls, gateway settings and billing overrides such as fast mode. Non-file policy remains unverified (C5).
 
 Only a zero exit and a single successful JSON result with one turn, `end_turn`, no API error and `is_error: false` count as accepted. Token counts and cost estimates do not establish subscription use or a reset. The app discards response text. Anything else after launch counts as possibly sent, including a rate limit or interruption. Never resend. Print mode produced no status line observation. Only a later valid reading could confirm the reset.
 
@@ -130,6 +130,14 @@ Ubuntu 24.04 x64, Claude Code 2.1.358, disposable home and configuration, dummy 
 | Tools in request | 12 | 0 |
 | New session transcript | Yes | No |
 | Status line command | Did not run | Did not run |
+
+The [documented settings](https://code.claude.com/docs/en/settings-reference) allowed in `settings.json` are:
+
+- `$schema`, `statusLine`, `hooks`, `enabledPlugins`
+- `model`, `permissions`, `language`, `outputStyle`, `attribution`
+- `theme`, `editorMode`, `spinnerTipsEnabled`, `showTurnDuration`, `verbose`, `respectGitignore`, `promptSuggestionEnabled`
+
+With the hook and status line installed, we varied plugin enablement and the last two groups one key at a time and together. Ordinary print picked Haiku when `model` was set to `haiku`. The isolated command with `--setting-sources ""` kept the baseline model even with that setting. Permission rules granting Bash and Read, asking for Edit, denying Write, adding a directory and selecting `acceptEdits` exposed no tools or instructions. In all isolated cases the mock saw one request identical to the baseline apart from session metadata. No marker command ran.
 
 The existing transcript and `settings.json` stayed byte-for-byte unchanged in the isolated run. Claude still wrote internal state to `.claude.json`, including migration and built-in plugin metadata on first use. A second isolated invocation left the initialized JSON unchanged, including the MCP configuration. Safe mode disables installed custom plugins according to help. Built-in and managed plugins are outside that guarantee.
 

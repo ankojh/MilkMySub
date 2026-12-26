@@ -623,6 +623,9 @@ mod start {
 
     #[test]
     fn permission_and_evidence_are_independent() {
+        if common::ran_in_child() {
+            return;
+        }
         let f = Fake::ready(TESTED);
         let req = f.request();
         let before = starts(&f.cli);
@@ -638,6 +641,9 @@ mod start {
 
     #[test]
     fn one_isolated_turn_without_confirmation_matches_the_manual_check() {
+        if common::ran_in_child() {
+            return;
+        }
         let f = Fake::ready(TESTED).cleared(Billing::Subscription);
         let settings = f.home.path.join(".claude/settings.json");
         let mut user: Value = from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
@@ -688,6 +694,9 @@ mod start {
 
     #[test]
     fn uncertain_results_never_get_another_turn() {
+        if common::ran_in_child() {
+            return;
+        }
         for (code, answer) in [
             ("0", OK.replace("false", "true")),
             ("1", OK.into()),
@@ -712,6 +721,9 @@ mod start {
 
     #[test]
     fn the_last_status_must_be_the_scheduled_subscription() {
+        if common::ran_in_child() {
+            return;
+        }
         use AdapterError::*;
         for (code, fields, reason) in [
             (
@@ -745,6 +757,9 @@ mod start {
 
     #[test]
     fn unknown_routes_managed_settings_and_old_evidence_stop_before_print() {
+        if common::ran_in_child() {
+            return;
+        }
         use AdapterError::*;
         for value in [
             json!({"env":{"ANTHROPIC_BASE_URL":"gateway"}}),
@@ -774,8 +789,49 @@ mod start {
     }
 
     #[test]
+    fn ordinary_settings_are_ignored_but_route_and_unknown_keys_still_refuse() {
+        if common::ran_in_child() {
+            return;
+        }
+        let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+        let mut settings = json!({
+            "model":"haiku", "permissions":{"allow":["Read"], "defaultMode":"acceptEdits"},
+            "theme":"light","language":"Japanese","editorMode":"vim",
+            "spinnerTipsEnabled":false,"showTurnDuration":false,"verbose":true,
+            "attribution":{"commit":"example"},"respectGitignore":false,
+            "outputStyle":"Explanatory","promptSuggestionEnabled":false
+        });
+        f.settings(&settings);
+        fs::write(f.cli.with_extension("answer"), format!("0\n{OK}")).unwrap();
+        assert_eq!(
+            f.claude.execute(f.request()),
+            Ok(Receipt::Accepted { reset_at: None })
+        );
+        for key in [
+            "env",
+            "apiKeyHelper",
+            "forceLoginMethod",
+            "forceLoginOrgUUID",
+            "awsAuthRefresh",
+            "modelOverrides",
+            "fastMode",
+            "unknown",
+        ] {
+            settings[key] = json!("dummy");
+            f.settings(&settings);
+            assert_eq!(
+                f.claude.execute(f.request()),
+                Err(AdapterError::NotASubscription),
+                "{key}"
+            );
+            settings.as_object_mut().unwrap().remove(key);
+        }
+        assert_eq!(f.sent().len(), 1);
+    }
+
+    #[test]
     fn route_variables_refuse_before_any_cli_runs() {
-        use std::{env, process::Command};
+        use std::env;
         if env::var_os("MMS_CLAUDE_ROUTE_TEST").is_some() {
             let f = Fake::ready(TESTED).cleared(Billing::Subscription);
             let req = f.request();
@@ -793,11 +849,7 @@ mod start {
             "CLAUDE_CODE_USE_FOUNDRY",
             "CLAUDE_CODE_OAUTH_TOKEN",
         ] {
-            let child = Command::new(env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "start::route_variables_refuse_before_any_cli_runs",
-                ])
+            let child = common::clean_start_test()
                 .env("MMS_CLAUDE_ROUTE_TEST", "1")
                 .env(name, "dummy")
                 .output()
