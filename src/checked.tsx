@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { ClaudeV1, CodexV1, MeterV1, SnapshotV1 } from "./contracts";
+import type { ClaudeV1, CodexV1, MeterV1, OpenCodeV1, SnapshotV1 } from "./contracts";
 
 type Field<T> = { known: T } | { missing: string };
-type Checked = CodexV1 | ClaudeV1;
+type Checked = CodexV1 | ClaudeV1 | OpenCodeV1;
 type NoCliReason = Extract<Checked["answer"], { no_cli: unknown }>["no_cli"];
 export const known = <T,>(field: Field<T>) => "known" in field ? field.known : undefined;
 

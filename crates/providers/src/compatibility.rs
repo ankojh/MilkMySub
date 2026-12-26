@@ -114,9 +114,9 @@ const OPEN_CODE: Compatibility = Compatibility {
     tested_version: "1.19.6",
     discover: DISCOVER,
     inspect: support(
-        Evidence::Unavailable,
-        "OpenCode lists configured providers. It does not report whether a Go subscription is active.",
-        "Open the Go page in the OpenCode console.",
+        Evidence::Verified,
+        "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is.",
+        "Run `opencode auth list`.",
     ),
     refresh: support(
         Evidence::Unavailable,

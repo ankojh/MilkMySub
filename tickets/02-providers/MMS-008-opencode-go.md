@@ -21,9 +21,10 @@ The app can identify an OpenCode installation without assuming that every OpenCo
 ## Acceptance tests
 
 - [ ] Test OpenCode with no login, only a third-party provider, Go, Go Teams, and a configured provider with no confirmed plan.
-- [ ] A CLI with no usage operation still appears in the UI. No request uses a copied secret or an undocumented endpoint.
-- [ ] Map a synthetic three-meter response and verify that a moving reset timestamp alone cannot trigger a scheduled action.
-- [ ] Verify that shared coverage cannot produce two scheduled requests for the same subscription.
+  Tested with a fake CLI. Missing: a real saved login. Only keys from the environment were seen in the real list, and the layout of a saved one is assumed. The CLI lists Go and Go Teams the same way.
+- [x] A CLI with no usage operation still appears in the UI. No request uses a copied secret or an undocumented endpoint.
+- [x] Map a synthetic three-meter response and verify that a moving reset timestamp alone cannot trigger a scheduled action.
+- [x] Verify that shared coverage cannot produce two scheduled requests for the same subscription.
 
 ## References
 

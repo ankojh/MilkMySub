@@ -82,6 +82,9 @@ const checked = <T extends z.ZodType>(problem: T) => z.strictObject({
 export const codexV1 = checked(adapterProblem);
 export const claudeV1 = checked(z.enum(["not_set_up", "waiting", "sign_in_changed", "sign_in_unclear", "storage_failed"]));
 
+/** What is set up in OpenCode. It proves no subscription. */
+export const openCodeV1 = checked(z.strictObject({ go: z.boolean(), zen: z.boolean(), others: z.array(z.string()) }));
+
 /** Claude Code's status line now, and as each change would leave it. */
 export const setupV1 = z.strictObject({
   file: z.string(),
@@ -99,6 +102,7 @@ export const refusedV1 = z.enum(["outdated", "not_possible", "failed"]);
 
 export type CodexV1 = z.infer<typeof codexV1>;
 export type ClaudeV1 = z.infer<typeof claudeV1>;
+export type OpenCodeV1 = z.infer<typeof openCodeV1>;
 export type SetupV1 = z.infer<typeof setupV1>;
 export type RefusedV1 = z.infer<typeof refusedV1>;
 export type ProblemV1 = z.infer<typeof adapterProblem>;

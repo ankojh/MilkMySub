@@ -1,7 +1,8 @@
 //! Stands in for codex, claude and opencode in tests. It contacts nothing.
 //! `<name>.mode` beside it changes what `--version` does, and `<name>.ran`
 //! gets one byte for each start. `<name>.server` scripts `app-server`, and
-//! `<name>.auth` holds the exit code and the answer of `auth status`.
+//! `<name>.auth` holds the exit code and the answer of `auth status` or
+//! `auth list`.
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -94,7 +95,7 @@ fn main() {
             Err(_) => println!("fake-cli 1.2.3"),
         },
         Some("app-server") => serve(&me),
-        Some("auth") if args[1..] == ["status", "--json"] => {
+        Some("auth") if args[1..] == ["status", "--json"] || args[1..] == ["list"] => {
             let script = fs::read_to_string(me.with_extension("auth")).unwrap();
             let (code, answer) = script.split_once('\n').unwrap();
             print!("{answer}");

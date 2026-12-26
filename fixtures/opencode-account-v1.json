@@ -1,0 +1,428 @@
+{
+  "go": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "go": true,
+          "others": [],
+          "zen": true
+        },
+        "snapshot": {
+          "account": {
+            "missing": "unsupported"
+          },
+          "auth": {
+            "known": "other"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "1.19.6"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "unsupported"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "unsupported"
+          },
+          "pools": {
+            "missing": "unsupported"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  },
+  "go_and_open_ai": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "go": true,
+          "others": [
+            "OpenAI"
+          ],
+          "zen": false
+        },
+        "snapshot": {
+          "account": {
+            "missing": "unsupported"
+          },
+          "auth": {
+            "known": "other"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "1.19.6"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "unsupported"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "unsupported"
+          },
+          "pools": {
+            "missing": "unsupported"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  },
+  "missing": {
+    "answer": {
+      "no_cli": "missing"
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "untested",
+      "instead": "Run `opencode auth list`.",
+      "reason": "Not tested with this version. The app shows only what it can check."
+    },
+    "version": null
+  },
+  "open_ai": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "go": false,
+          "others": [
+            "OpenAI"
+          ],
+          "zen": false
+        },
+        "snapshot": {
+          "account": {
+            "missing": "not_applicable"
+          },
+          "auth": {
+            "known": "other"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "1.19.6"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "not_applicable"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "not_applicable"
+          },
+          "pools": {
+            "missing": "not_applicable"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  },
+  "signed_out": {
+    "answer": {
+      "read": {
+        "limits_problem": null,
+        "snapshot": {
+          "account": {
+            "missing": "signed_out"
+          },
+          "auth": {
+            "known": "signed_out"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "1.19.6"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "signed_out"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "signed_out"
+          },
+          "pools": {
+            "missing": "signed_out"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  },
+  "third_party": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "go": false,
+          "others": [
+            "Anthropic"
+          ],
+          "zen": false
+        },
+        "snapshot": {
+          "account": {
+            "missing": "not_applicable"
+          },
+          "auth": {
+            "known": "other"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "1.19.6"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "not_applicable"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "not_applicable"
+          },
+          "pools": {
+            "missing": "not_applicable"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  },
+  "unreadable": {
+    "answer": {
+      "failed": "incompatible_cli"
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  },
+  "untested": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "go": true,
+          "others": [],
+          "zen": false
+        },
+        "snapshot": {
+          "account": {
+            "missing": "unsupported"
+          },
+          "auth": {
+            "known": "other"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "9.9.9"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "unsupported"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "unsupported"
+          },
+          "pools": {
+            "missing": "unsupported"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "untested",
+      "instead": "Run `opencode auth list`.",
+      "reason": "Not tested with this version. The app shows only what it can check."
+    },
+    "version": "9.9.9"
+  },
+  "zen": {
+    "answer": {
+      "read": {
+        "limits_problem": {
+          "go": false,
+          "others": [],
+          "zen": true
+        },
+        "snapshot": {
+          "account": {
+            "missing": "not_applicable"
+          },
+          "auth": {
+            "known": "other"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "1.19.6"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "open_code"
+          },
+          "label": {
+            "missing": "not_applicable"
+          },
+          "observed_at": {
+            "known": "2026-12-26T10:00:00Z"
+          },
+          "plan": {
+            "missing": "not_applicable"
+          },
+          "pools": {
+            "missing": "not_applicable"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "unavailable",
+      "instead": "Open the Go page in the OpenCode console.",
+      "reason": "Go limits are available only from OpenCode's web service with your key, which this app does not read."
+    },
+    "sign_in": {
+      "evidence": "verified",
+      "instead": "Run `opencode auth list`.",
+      "reason": "OpenCode lists the providers set up in it. It does not report whether a Go subscription is active, or which plan it is."
+    },
+    "version": "1.19.6"
+  }
+}

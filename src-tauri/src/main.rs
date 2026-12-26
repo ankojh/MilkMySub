@@ -2,8 +2,8 @@
 
 use mms_domain::adapter::AdapterError;
 use mms_providers::{
-    Catalog, Change, Checked, Claude, Codex, Found, NoLimits, Refused, Search, Setup, StatusLine,
-    SystemClock,
+    Catalog, Change, Checked, Claude, Codex, Found, Listed, NoLimits, OpenCode, Refused, Search,
+    Setup, StatusLine, SystemClock,
 };
 use mms_storage::{Store, Unavailable};
 use serde::Deserialize;
@@ -70,6 +70,14 @@ async fn claude_account(claude: State<'_, Arc<Claude>>) -> Result<Checked<NoLimi
     done.map_err(|_| ())
 }
 
+/// Reads which providers are set up in OpenCode. Sends no prompt.
+#[tauri::command]
+async fn open_code_account(open_code: State<'_, Arc<OpenCode>>) -> Result<Checked<Listed>, ()> {
+    let open_code = open_code.inner().clone();
+    let done = tauri::async_runtime::spawn_blocking(move || open_code.check()).await;
+    done.map_err(|_| ())
+}
+
 /// The preview: what the settings hold, and what each change would leave.
 #[tauri::command]
 async fn claude_status_line(claude: State<'_, Arc<Claude>>) -> Result<Setup, ()> {
@@ -104,6 +112,8 @@ fn manage_providers<R: Runtime>(
     app.manage(Arc::new(codex));
     let claude = Claude::new(catalog.clone(), Arc::new(SystemClock), status_line);
     app.manage(Arc::new(claude));
+    let open_code = OpenCode::new(catalog.clone(), Arc::new(SystemClock));
+    app.manage(Arc::new(open_code));
     catalog
 }
 
@@ -127,6 +137,7 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         provider_clis,
         codex_account,
         claude_account,
+        open_code_account,
         claude_status_line,
         change_claude_status_line
     ])
@@ -292,12 +303,14 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_codex_is_an_answer_and_not_an_error() {
+    fn a_missing_cli_is_an_answer_and_not_an_error() {
         let dir = tempfile::tempdir().unwrap();
         let (_app, window) = launch(Ok(dir.path().into()));
         let checked = invoke(&window, "codex_account", serde_json::json!({})).unwrap();
         assert_eq!(checked["answer"]["no_cli"], "missing");
         assert_eq!(checked["limits"]["evidence"], "untested");
+        let checked = invoke(&window, "open_code_account", serde_json::json!({})).unwrap();
+        assert_eq!(checked["answer"]["no_cli"], "missing");
     }
 
     #[test]

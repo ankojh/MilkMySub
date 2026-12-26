@@ -36,6 +36,7 @@ it("opens offline and reaches each empty page by keyboard", async () => {
   // A CLI runs only when asked.
   screen.getByRole("button", { name: "Check Codex" });
   screen.getByRole("button", { name: "Check Claude Code" });
+  screen.getByRole("button", { name: "Check OpenCode" });
   expect(new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd))).toEqual(new Set(["app_version", "storage_status"]));
 });
 

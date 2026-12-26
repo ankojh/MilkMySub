@@ -1,6 +1,6 @@
 # MilkMySub
 
-A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule and Activity currently show empty states. In Settings, **Check Codex** and **Check Claude Code** show the plan, limits and reset times with the existing sign-in of each CLI. Claude Code passes its limits only to a status line, so they need an optional setup there. No account, provider CLI, Python or API key is needed to explore the app. It creates a local SQLite database and makes no model requests.
+A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule and Activity currently show empty states. In Settings, **Check Codex** and **Check Claude Code** show the plan, limits and reset times with the existing sign-in of each CLI. **Check OpenCode** lists the providers saved there. OpenCode does not report whether a Go subscription is active or how much is left. Claude Code passes its limits only to a status line, so they need an optional setup there. No account, provider CLI, Python or API key is needed to explore the app. It creates a local SQLite database and makes no model requests.
 
 ## Develop
 
@@ -34,7 +34,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The host exposes only `app_version`, `storage_status`, `provider_clis`, `codex_account`, `claude_account`, `claude_status_line` and `change_claude_status_line`. `provider_clis` accepts one operation, `discover`. The two `_account` commands read the sign-in, plan and limits. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The host exposes only `app_version`, `storage_status`, `provider_clis`, `codex_account`, `claude_account`, `open_code_account`, `claude_status_line` and `change_claude_status_line`. `provider_clis` accepts one operation, `discover`. The three `_account` commands read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. Tests use a [fake provider CLI](crates/providers/fixtures/fake_cli.rs).
 
@@ -71,5 +71,7 @@ Windows has no check for folders that anyone can write to. The known folders and
 Reading Codex starts `codex app-server` when the user asks. It never starts a thread, a turn or a sign-in. The result is not saved or refreshed yet. [How it works](docs/providers/codex.md#how-the-app-reads-it).
 
 Reading Claude Code runs `claude auth status --json` when the user asks. Limits come from `milkmysub-status-line`, a small program next to the app that Claude Code runs with its status line once the user has confirmed a preview. It keeps two limits in `status-line` inside the application data directory and drops the rest of its input. [How it works, and how to remove it](docs/providers/claude-code.md#how-the-app-reads-it).
+
+Reading OpenCode runs `opencode auth list` when the user asks. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 
 Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts.

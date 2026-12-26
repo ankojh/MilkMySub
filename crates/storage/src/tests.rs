@@ -172,6 +172,44 @@ fn try_send(db: &mut Store, slot: Slot, sends: &mut usize) -> Result<()> {
     Ok(())
 }
 
+/// Two CLIs that report the same confirmed account and allowance.
+#[test]
+fn a_subscription_seen_by_two_providers_is_used_once() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let mut other = fixture();
+    other.installation.id.0 =
+        serde_json::from_str("\"00000000-0000-4000-8000-000000000077\"").unwrap();
+    other.installation.provider = ProviderId::OpenCode;
+    db.record(&other).unwrap();
+    let shared = Slot {
+        pool: other.confirmed_pool(0).unwrap(),
+        ..slot
+    };
+    assert_eq!(shared.pool, slot.pool);
+
+    let mut sends = 0;
+    try_send(&mut db, slot, &mut sends).unwrap();
+    // Neither the same slot nor a later one on that day, from any connection.
+    let mut second = Store::open(dir.path()).unwrap();
+    for start in [slot.start, at(8), at(12)] {
+        let again = Slot {
+            start,
+            until: at(17),
+            ..shared
+        };
+        assert!(try_send(&mut second, again, &mut sends).is_err());
+    }
+    assert_eq!(sends, 1);
+
+    // Without a confirmed identity there is no pool to claim at all.
+    let Field::Known(pools) = &mut other.pools else {
+        panic!("pools expected")
+    };
+    pools[0].identity = mms_domain::Identity::Unresolved;
+    assert_eq!(other.confirmed_pool(0), None);
+}
+
 #[test]
 fn locked_full_and_future_ledgers_cannot_send() {
     let dir = tempdir().unwrap();

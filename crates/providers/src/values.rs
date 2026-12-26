@@ -5,7 +5,11 @@ use uuid::Uuid;
 
 /// Short printable text, or nothing.
 pub(crate) fn text(value: &Value) -> Option<String> {
-    let text = value.as_str()?.trim();
+    plain(value.as_str()?)
+}
+
+pub(crate) fn plain(text: &str) -> Option<String> {
+    let text = text.trim();
     let plain = !text.is_empty() && text.len() <= 200 && !text.chars().any(char::is_control);
     plain.then(|| text.to_owned())
 }

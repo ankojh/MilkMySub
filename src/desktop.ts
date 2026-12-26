@@ -2,7 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
-import { claudeV1, codexV1, refusedV1, setupV1, type ClaudeV1, type CodexV1, type SetupV1 } from "./contracts";
+import {
+  claudeV1, codexV1, openCodeV1, refusedV1, setupV1,
+  type ClaudeV1, type CodexV1, type OpenCodeV1, type SetupV1,
+} from "./contracts";
 
 const storageProblem = z.enum(["newer_version", "locked", "disk_full", "damaged", "inaccessible"]);
 export type StorageProblem = z.infer<typeof storageProblem>;
@@ -21,6 +24,11 @@ export async function checkCodex(): Promise<CodexV1> {
 export async function checkClaude(): Promise<{ checked: ClaudeV1; setup: SetupV1 }> {
   const checked = claudeV1.parse(await invoke("claude_account"));
   return { checked, setup: setupV1.parse(await invoke("claude_status_line")) };
+}
+
+/** Runs the installed OpenCode. It sends no prompt. */
+export async function checkOpenCode(): Promise<OpenCodeV1> {
+  return openCodeV1.parse(await invoke("open_code_account"));
 }
 
 /** Changes Claude Code's settings if they are still the ones in `setup`. Rejects with a `RefusedV1`. */
