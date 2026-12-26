@@ -184,3 +184,13 @@ pub(crate) fn codex_rule(
         Rule::Unknown
     }
 }
+
+/// Claude's five-hour period starts with the first message. For the weekly one
+/// this is not documented. Source: `docs/providers/README.md`.
+pub(crate) fn claude_rule(version: Option<&str>, seconds: u32) -> Rule {
+    if version == Some(CLAUDE_CODE.tested_version) && seconds == 5 * 60 * 60 {
+        Rule::FirstUse
+    } else {
+        Rule::Unknown
+    }
+}

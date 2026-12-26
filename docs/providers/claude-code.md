@@ -34,6 +34,17 @@ Evidence the other way does not settle it. `claude setup-token` is [documented f
 | `oauth_token` | `firstParty` | A token from the environment. No plan is reported. |
 | `third_party` | `bedrock` | Metered by a cloud provider |
 
+These were not observed. They were read in the program code of 2.1.337:
+
+| Value | Meaning |
+| --- | --- |
+| `authMethod` `claude.ai` | Signed in with a Claude account |
+| `authMethod` `api_key_helper` | Metered. A script supplies the key. |
+| `apiProvider` `gateway` | Requests go through a gateway |
+| `subscriptionType` | Plan name of a Claude account |
+| `loginExpiresAt` | When the sign-in ends, to the millisecond. In 2.1.358 too. Null when not known. |
+| `email`, `orgId`, `orgName` | Personal data. The app never looks at them. |
+
 `loggedIn` is true for a made-up key, so it does not prove a working sign-in. The output also contains local folder paths. Drop them.
 
 ## Limits
@@ -44,6 +55,46 @@ The [status line](https://code.claude.com/docs/en/statusline) receives `rate_lim
 - They appear only for Pro, Max and Ultra, or behind a gateway, and only after the first response in a session.
 - Either window can be missing, and one is dropped once its reset time passes. **A missing window does not prove that no period is running.**
 - Pro and Max have five-hour and weekly limits, and verified Ultra accounts weekly only. Max and Ultra also have a [weekly Fable limit](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans) that the status line does not list.
+
+## How the app reads it
+
+**Check Claude Code** in Settings runs `claude auth status --json` and reads the limits that the helper kept. It sends no message. An answer whose exit code and `loggedIn` disagree, or that lacks `loggedIn` or `authMethod`, is refused. API keys, gateways and cloud providers show no subscription limits. The app can't tell whether usage credits are on (gap C3), so it never calls the billing subscription-only.
+
+### The status line helper
+
+`milkmysub-status-line` reads the status line input and keeps `used_percentage` and `resets_at` of the two windows, with the time they arrived. Nothing else is stored, logged or shown. It prints nothing, always succeeds, and gives up after half a second.
+
+Setup and removal each show the command before and after, and change nothing until the user confirms. If the settings changed after the preview, nothing is written. Only the `statusLine` value in the user's `settings.json` is replaced. An existing command is wrapped: it gets the same input, and its output and exit code are the ones Claude Code sees, even when the helper is missing or fails. Removal puts back the user's part as it is then, including later edits.
+
+The app shows the setting to copy instead of writing it when:
+
+- an administrator manages the status line or hooks,
+- the settings file is a link, is read-only or isn't valid JSON,
+- the status line isn't a command,
+- on Windows, the command would differ between Git Bash and PowerShell. That is every existing command, and paths with spaces or special characters.
+
+To remove it without the app, delete `statusLine` from `settings.json`, or keep only the lines between `{` and `}` at the end of its command.
+
+### Which sign-in a limit belongs to
+
+Claude Code gives no account ID with the limits, so they are always marked unresolved. The app never uses the email address, organization or plan to match them. It recognizes a sign-in by a hash of `loginExpiresAt`.
+
+- At a check, a different sign-in, a sign-out or another kind of sign-in deletes the kept limits.
+- The helper adds limits only for a Claude Code process that started after the app saw the current sign-in. Sessions already open may still use the previous account.
+- It adds none when the session has an API key, token, gateway or cloud provider in its environment, or uses another configuration folder.
+- Without `loginExpiresAt`, the app keeps no limits and suggests updating Claude Code and signing in again.
+
+A limit past its reset time is shown as expired, and one older than an hour as possibly changed. When a limit is missing, its last value stays with its time. A missing limit is never shown as a new period.
+
+### Limitations
+
+- A sign-in change shows only at the next check. If the user signs in to another account and starts a session before checking, that session's limits are kept until the check, which then deletes them. They are never shown.
+- A shortened expiry of the same sign-in looks like a new sign-in. The limits are then deleted needlessly.
+- If the provider lowers the usage within a period, the old, higher value stays until the reset.
+- Status lines from project settings, `--settings`, and settings managed through macOS profiles, the Windows registry or a server are not seen. They can replace the user's status line, and then no limits arrive.
+- Claude Code may hide credentials from the programs it starts. The helper can't see those.
+- A settings file that didn't exist remains as `{}` after removal.
+- Moving the app breaks the helper's path. The user's own status line still works, and Settings offers an update.
 
 ## What can cost money or run other code
 
@@ -56,6 +107,6 @@ The [status line](https://code.claude.com/docs/en/statusline) receives `rate_lim
 
 | ID | Gap | Needed |
 | --- | --- | --- |
-| C1 | Fields for a signed-in subscription, including the plan name | Read-only trial with an authorized account |
-| C2 | No read-only command for limits | A new CLI operation. Until then, the optional status line |
+| C1 | Fields for a signed-in subscription, including the plan name and `loginExpiresAt`. Read in the program, not seen in an answer | Read-only trial with an authorized account |
+| C2 | No read-only command for limits | A new CLI operation. Until then, the optional status line. Not tried in a signed-in session |
 | C3 | Whether usage credits are on | A supported way to read the setting |

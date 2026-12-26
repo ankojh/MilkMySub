@@ -1,0 +1,34 @@
+{
+  "installed": [
+    "no",
+    "yes",
+    "elsewhere",
+    "by_hand"
+  ],
+  "problems": [
+    "managed",
+    "disabled",
+    "helper_missing",
+    "linked",
+    "read_only",
+    "unreadable",
+    "not_a_command",
+    "windows_shell"
+  ],
+  "refused": [
+    "outdated",
+    "not_possible",
+    "failed"
+  ],
+  "setup": {
+    "can_add": true,
+    "can_remove": false,
+    "current": "my-line",
+    "file": "/home/user/.claude/settings.json",
+    "installed": "no",
+    "problem": null,
+    "shown": "00000000-0000-0000-0000-000000000001",
+    "with_helper": "helper; my-line",
+    "without_helper": null
+  }
+}

@@ -61,7 +61,7 @@ The script gives each CLI an empty home folder and none of your environment, so 
 
 Result on 2026-12-26, signed out: all eight checks matched with every connection refused, so none of them needed a model request. Only the Codex app server tried to connect. It looks up `chatgpt.com` and `api.github.com` when it starts.
 
-The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives.
+The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives. To read Claude Code it runs only `auth status --json`, and the [Claude Code tests](../../crates/providers/tests/claude.rs) count those starts. The [status line tests](../../src-tauri/tests/status_line.rs) run the helper as a real process behind a fake Claude Code.
 
 **Not shown:** that reading limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
 
@@ -72,7 +72,7 @@ The app itself runs only `--version` during discovery. The [catalog tests](../..
 | CLI not found | Install it, or choose its path. |
 | Version not tested | Nothing, as long as values appear. For a missing value, use the provider's own usage page. |
 | Signed out | Sign in with the CLI's own command. The app never asks for a key or token. |
-| No limits reported | Claude Code: set up the status line. Codex: Settings > Usage in ChatGPT. OpenCode Go: the Go page in its console. |
+| No limits reported | Claude Code: set up the status line in Settings. Codex: Settings > Usage in ChatGPT. OpenCode Go: the Go page in its console. |
 | No automatic start | Set a reminder and send the first message yourself. |
 
 ## Shared allowances
@@ -85,7 +85,7 @@ The app itself runs only `--version` during discovery. The [catalog tests](../..
 | Provider | Field that can identify the allowance |
 | --- | --- |
 | Codex | `accountId` in `account/rateLimits/read` together with `userId` in `account/read`. Both can be null. |
-| Claude Code | None confirmed. |
+| Claude Code | None confirmed. Limits stay unresolved and are deleted when the [sign-in changes](claude-code.md#which-sign-in-a-limit-belongs-to). |
 | OpenCode Go | None in the CLI. |
 
 Email addresses, workspace names and plan names never merge two subscriptions. Without a stable field the pool stays unresolved until the user links it. One person can hold a personal and a workspace plan under the same address.

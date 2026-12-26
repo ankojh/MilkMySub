@@ -3,11 +3,13 @@
 //! Each reading starts its own server, so it uses the current sign-in and
 //! leaves nothing running. Only [`METHODS`] are ever requested.
 use crate::{
-    catalog::{Catalog, Unusable},
+    catalog::Catalog,
+    check::{Answer, Checked, unanswered},
     clock::utc,
-    compatibility::{Support, codex_rule, compatibility},
+    compatibility::{codex_rule, compatibility},
     launch::Executable,
     process::{Operation, Outcome as Ended, Session},
+    values::text,
 };
 use mms_domain::{
     AccountId, AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
@@ -15,7 +17,6 @@ use mms_domain::{
     Scope, Snapshot, Source, Usage, UtcInstant, Version, Window, WorkspaceId,
     adapter::{Adapter, AdapterError, Capabilities, Outcome, Receipt, Request, WallClock},
 };
-use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::{
     num::NonZeroU32,
@@ -40,29 +41,6 @@ const DAY: i64 = 24 * 60 * 60;
 /// The group for ordinary Codex use. Other groups cover single models.
 const MAIN: &str = "codex";
 
-/// What the window shows for Codex.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-pub struct Checked {
-    pub version: Option<String>,
-    /// What this version is known to report, and what to do without it.
-    pub sign_in: Support,
-    pub limits: Support,
-    pub answer: Answer,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Answer {
-    /// There is no CLI that may run.
-    NoCli(Unusable),
-    Failed(AdapterError),
-    Read {
-        snapshot: Box<Snapshot>,
-        /// Why a signed-in account came without its limits.
-        limits_problem: Option<AdapterError>,
-    },
-}
-
 pub struct Codex {
     catalog: Arc<Catalog>,
     clock: Arc<dyn WallClock>,
@@ -85,7 +63,7 @@ impl Codex {
     }
 
     /// Read the CLI in use now, for the window.
-    pub fn check(&self) -> Checked {
+    pub fn check(&self) -> Checked<AdapterError> {
         let answer = match self.catalog.executable(ProviderId::Codex) {
             Err(reason) => Answer::NoCli(reason),
             Ok(_) => match self.read(None) {
@@ -96,7 +74,7 @@ impl Codex {
                 },
             },
         };
-        let version = self.version();
+        let version = self.catalog.known_version(ProviderId::Codex);
         let report = compatibility(ProviderId::Codex, version.as_deref());
         Checked {
             sign_in: report.inspect,
@@ -106,37 +84,10 @@ impl Codex {
         }
     }
 
-    /// Known once the CLI has run.
-    fn version(&self) -> Option<String> {
-        let executable = self.catalog.executable(ProviderId::Codex).ok()?;
-        executable.version().map(Into::into)
-    }
-
-    fn installed(&self) -> Outcome<(Executable, Installation)> {
-        let mut executable = self
-            .catalog
-            .executable(ProviderId::Codex)
-            .map_err(|_| AdapterError::IncompatibleCli)?;
-        // Without a version the reading goes on, as for any untested one.
-        let _ = self
-            .catalog
-            .version(&mut executable, &|| self.catalog.closing());
-        let path = executable.resolved().to_string_lossy();
-        let installation = Installation {
-            id: InstallationId(local_id(&["installation", &path])),
-            provider: ProviderId::Codex,
-            cli_version: match executable.version() {
-                Some(version) => Field::Known(version.into()),
-                None => Field::Missing(Missing::NotReported),
-            },
-        };
-        Ok((executable, installation))
-    }
-
     /// The error says why a signed-in account came without its limits.
     fn read(&self, id: Option<InstallationId>) -> Outcome<(Snapshot, Option<AdapterError>)> {
         let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
-        let (executable, installation) = self.installed()?;
+        let (executable, installation) = self.catalog.installation(ProviderId::Codex)?;
         if id.is_some_and(|id| id != installation.id) {
             return Err(AdapterError::IncompatibleCli);
         }
@@ -219,7 +170,10 @@ impl Codex {
 
 impl Adapter for Codex {
     fn capabilities(&self) -> Capabilities {
-        let report = compatibility(ProviderId::Codex, self.version().as_deref());
+        let report = compatibility(
+            ProviderId::Codex,
+            self.catalog.known_version(ProviderId::Codex).as_deref(),
+        );
         Capabilities {
             discover: true,
             inspect: report.inspect.may_read(),
@@ -231,7 +185,7 @@ impl Adapter for Codex {
     /// The installation in use. The catalog lists the others.
     fn discover(&self) -> Outcome<Vec<Installation>> {
         let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
-        Ok(vec![self.installed()?.1])
+        Ok(vec![self.catalog.installation(ProviderId::Codex)?.1])
     }
 
     fn inspect(&self, installation: InstallationId) -> Outcome<Snapshot> {
@@ -281,13 +235,10 @@ impl Fault {
 impl From<Fault> for AdapterError {
     fn from(fault: Fault) -> Self {
         match fault {
-            Fault::Ended(Ended::TimedOut) => Self::Timeout,
-            Fault::Ended(Ended::Cancelled) => Self::Cancelled,
+            Fault::Ended(ended) => unanswered(ended),
             Fault::Refused(OVERLOADED) => Self::Throttled { retry_after: None },
             Fault::AccountChanged => Self::AccountChanged,
-            Fault::Ended(_) | Fault::Invalid | Fault::Refused(NO_METHOD | BAD_PARAMS) => {
-                Self::IncompatibleCli
-            }
+            Fault::Invalid | Fault::Refused(NO_METHOD | BAD_PARAMS) => Self::IncompatibleCli,
             Fault::Refused(_) => Self::UnavailableField,
         }
     }
@@ -623,26 +574,11 @@ fn checked<T>(value: &Value, read: impl Fn(i64) -> Option<T>) -> Field<T> {
     known.map_or(Field::Missing(Missing::Unverified), Field::Known)
 }
 
-/// Short printable text, or nothing.
-fn text(value: &Value) -> Option<String> {
-    let text = value.as_str()?.trim();
-    let plain = !text.is_empty() && text.len() <= 200 && !text.chars().any(char::is_control);
-    plain.then(|| text.to_owned())
-}
-
 fn masked(email: &str) -> Option<String> {
     let (name, domain) = email.rsplit_once('@')?;
     Some(format!("{}•••@{domain}", name.chars().next()?))
 }
 
-/// The same input always gives the same ID, so nothing needs to be saved to
-/// recognize an account again, and provider identifiers never leave here.
 fn local_id(parts: &[&str]) -> Uuid {
-    const SPACE: Uuid = Uuid::from_u128(0x5d0c_1f7e_93b4_4a52_8f6e_2b7a_c41d_9e30);
-    let mut name = "codex".to_owned();
-    for part in parts {
-        name.push('\0');
-        name.push_str(part);
-    }
-    Uuid::new_v5(&SPACE, name.as_bytes())
+    crate::values::local_id(ProviderId::Codex, parts)
 }

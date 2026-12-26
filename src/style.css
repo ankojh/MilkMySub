@@ -31,6 +31,16 @@ button { font: inherit; font-weight: 600; margin-top: 14px; padding: 8px 16px; c
 button:hover { background: #07583e; }
 button:focus-visible { outline: 3px solid #265bcc; outline-offset: 4px; }
 button[aria-disabled="true"] { background: #50625c; cursor: default; }
+button.quiet { color: #086349; background: none; box-shadow: inset 0 0 0 1px #086349; }
+button.quiet:hover { background: #eef6f1; }
+button + button { margin-left: 10px; }
+h3 { font-size: 17px; margin: 24px 0 0; }
+h4 { font-size: 14px; margin: 12px 0 4px; }
+small { display: block; color: #50625c; }
+[role="group"]:focus { outline: none; }
+code { overflow-wrap: anywhere; }
+pre { margin: 4px 0 0; padding: 10px 14px; background: #f1f5f2; border: 1px solid #dbe4df; border-radius: 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre:focus-visible { outline: 3px solid #265bcc; }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 20px; margin: 16px 0 0; }
 dt { color: #50625c; }
 dd { margin: 0; overflow-wrap: anywhere; }

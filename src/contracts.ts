@@ -57,13 +57,13 @@ const support = z.strictObject({
   reason: z.string(),
   instead: z.string(),
 });
-const problem = z.union([
+const adapterProblem = z.union([
   z.enum(["expired_login", "permission_denied", "incompatible_cli", "timeout", "unavailable_field",
     "unsupported", "account_changed", "cancelled", "offline"]),
   z.strictObject({ throttled: z.strictObject({ retry_after: z.unknown() }) }),
 ]);
 
-export const checkedV1 = z.strictObject({
+const checked = <T extends z.ZodType>(problem: T) => z.strictObject({
   version: z.string().nullable(),
   sign_in: support,
   limits: support,
@@ -72,15 +72,36 @@ export const checkedV1 = z.strictObject({
       z.enum(["missing", "unsafe_location", "needs_confirmation"]),
       z.strictObject({ broken: z.enum(["unknown_wrapper", "node_missing"]) }),
     ]) }),
-    z.strictObject({ failed: problem }),
+    z.strictObject({ failed: adapterProblem }),
     z.strictObject({ read: z.strictObject({
       snapshot: snapshotV1, limits_problem: problem.nullable(),
     }) }),
   ]),
 });
 
-export type CheckedV1 = z.infer<typeof checkedV1>;
-export type ProblemV1 = z.infer<typeof problem>;
+export const codexV1 = checked(adapterProblem);
+export const claudeV1 = checked(z.enum(["not_set_up", "waiting", "sign_in_changed", "sign_in_unclear", "storage_failed"]));
+
+/** Claude Code's status line now, and as each change would leave it. */
+export const setupV1 = z.strictObject({
+  file: z.string(),
+  installed: z.enum(["no", "yes", "elsewhere", "by_hand"]),
+  current: z.string().nullable(),
+  with_helper: z.string().nullable(),
+  without_helper: z.string().nullable(),
+  can_add: z.boolean(),
+  can_remove: z.boolean(),
+  problem: z.enum(["managed", "disabled", "helper_missing", "linked", "read_only", "unreadable",
+    "not_a_command", "windows_shell"]).nullable(),
+  shown: id,
+});
+export const refusedV1 = z.enum(["outdated", "not_possible", "failed"]);
+
+export type CodexV1 = z.infer<typeof codexV1>;
+export type ClaudeV1 = z.infer<typeof claudeV1>;
+export type SetupV1 = z.infer<typeof setupV1>;
+export type RefusedV1 = z.infer<typeof refusedV1>;
+export type ProblemV1 = z.infer<typeof adapterProblem>;
 export type SnapshotV1 = z.infer<typeof snapshotV1>;
 export type MeterV1 = z.infer<typeof meterV1>;
 export type AccountRefV1 = z.infer<typeof account>;

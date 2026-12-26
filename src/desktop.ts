@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
-import { checkedV1, type CheckedV1 } from "./contracts";
+import { claudeV1, codexV1, refusedV1, setupV1, type ClaudeV1, type CodexV1, type SetupV1 } from "./contracts";
 
 const storageProblem = z.enum(["newer_version", "locked", "disk_full", "damaged", "inaccessible"]);
 export type StorageProblem = z.infer<typeof storageProblem>;
@@ -13,8 +13,23 @@ export async function readStorageProblem(): Promise<StorageProblem | null> {
 }
 
 /** Runs the installed Codex. It sends no prompt. */
-export async function checkCodex(): Promise<CheckedV1> {
-  return checkedV1.parse(await invoke("codex_account"));
+export async function checkCodex(): Promise<CodexV1> {
+  return codexV1.parse(await invoke("codex_account"));
+}
+
+/** Runs the installed Claude Code and looks at its status line. It sends no prompt. */
+export async function checkClaude(): Promise<{ checked: ClaudeV1; setup: SetupV1 }> {
+  const checked = claudeV1.parse(await invoke("claude_account"));
+  return { checked, setup: setupV1.parse(await invoke("claude_status_line")) };
+}
+
+/** Changes Claude Code's settings if they are still the ones in `setup`. Rejects with a `RefusedV1`. */
+export async function changeStatusLine(change: "add" | "remove", { shown }: SetupV1): Promise<void> {
+  try {
+    await invoke("change_claude_status_line", { change, shown });
+  } catch (error) {
+    throw refusedV1.catch("failed").parse(error);
+  }
 }
 
 export async function readVersion(): Promise<string> {

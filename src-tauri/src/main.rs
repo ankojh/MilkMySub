@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use mms_providers::{Catalog, Checked, Codex, Found, Search, SystemClock};
+use mms_domain::adapter::AdapterError;
+use mms_providers::{
+    Catalog, Change, Checked, Claude, Codex, Found, NoLimits, Refused, Search, Setup, StatusLine,
+    SystemClock,
+};
 use mms_storage::{Store, Unavailable};
 use serde::Deserialize;
 use std::{
@@ -8,6 +12,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use tauri::{App, Builder, Manager, RunEvent, Runtime, State};
+use uuid::Uuid;
 
 /// Every ledger operation goes through this state. While it holds an error
 /// there is no store to claim from, so nothing can be sent.
@@ -51,17 +56,54 @@ async fn provider_clis(
 
 /// Reads the sign-in, plan and limits when the user asks. Sends no prompt.
 #[tauri::command]
-async fn codex_account(codex: State<'_, Arc<Codex>>) -> Result<Checked, ()> {
+async fn codex_account(codex: State<'_, Arc<Codex>>) -> Result<Checked<AdapterError>, ()> {
     let codex = codex.inner().clone();
     let done = tauri::async_runtime::spawn_blocking(move || codex.check()).await;
     done.map_err(|_| ())
 }
 
-fn manage_providers<R: Runtime>(app: &App<R>, search: Search) -> Arc<Catalog> {
+/// Reads the sign-in, and limits that a status line passed on. Sends no prompt.
+#[tauri::command]
+async fn claude_account(claude: State<'_, Arc<Claude>>) -> Result<Checked<NoLimits>, ()> {
+    let claude = claude.inner().clone();
+    let done = tauri::async_runtime::spawn_blocking(move || claude.check()).await;
+    done.map_err(|_| ())
+}
+
+/// The preview: what the settings hold, and what each change would leave.
+#[tauri::command]
+async fn claude_status_line(claude: State<'_, Arc<Claude>>) -> Result<Setup, ()> {
+    let claude = claude.inner().clone();
+    let look = move || claude.status_line().look();
+    let done = tauri::async_runtime::spawn_blocking(look).await;
+    done.map_err(|_| ())
+}
+
+/// Changes only the status line in Claude Code's user settings, and only when
+/// they are still the ones with the ID `shown`.
+#[tauri::command]
+async fn change_claude_status_line(
+    change: Change,
+    shown: Uuid,
+    claude: State<'_, Arc<Claude>>,
+) -> Result<Setup, Refused> {
+    let claude = claude.inner().clone();
+    let work = move || claude.status_line().change(change, shown);
+    let done = tauri::async_runtime::spawn_blocking(work).await;
+    done.unwrap_or(Err(Refused::Failed))
+}
+
+fn manage_providers<R: Runtime>(
+    app: &App<R>,
+    search: Search,
+    status_line: StatusLine,
+) -> Arc<Catalog> {
     let catalog = Arc::new(Catalog::new(search));
     app.manage(catalog.clone());
     let codex = Codex::new(catalog.clone(), Arc::new(SystemClock));
     app.manage(Arc::new(codex));
+    let claude = Claude::new(catalog.clone(), Arc::new(SystemClock), status_line);
+    app.manage(Arc::new(claude));
     catalog
 }
 
@@ -83,7 +125,10 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         app_version,
         storage_status,
         provider_clis,
-        codex_account
+        codex_account,
+        claude_account,
+        claude_status_line,
+        change_claude_status_line
     ])
 }
 
@@ -96,7 +141,9 @@ fn main() {
     configure(Builder::default())
         .setup(|app| {
             open_ledger(app, app.path().app_data_dir());
-            manage_providers(app, Search::system());
+            // Without a folder the status line cannot be set up.
+            let data_dir = app.path().app_data_dir().unwrap_or_default();
+            manage_providers(app, Search::system(), StatusLine::system(&data_dir));
             Ok(())
         })
         .build(context())
@@ -121,10 +168,18 @@ mod tests {
         test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
     };
 
+    /// Never `StatusLine::system`: that is this computer's own Claude Code.
+    fn status_line(home: &Path) -> StatusLine {
+        let helper = home.join("milkmysub-status-line");
+        let (settings, managed) = (home.join(".claude"), home.join("managed"));
+        StatusLine::new(&settings, &managed, Some(&helper), &home.join("data"))
+    }
+
     fn launch(data_dir: tauri::Result<PathBuf>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         let app = configure(mock_builder()).build(context()).unwrap();
         open_ledger(&app, data_dir);
-        manage_providers(&app, Search::in_home(Path::new("")));
+        let nowhere = Path::new("");
+        manage_providers(&app, Search::in_home(nowhere), status_line(nowhere));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -246,6 +301,44 @@ mod tests {
     }
 
     #[test]
+    fn claude_settings_change_only_as_previewed() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path();
+        fs::write(home.join("milkmysub-status-line"), "").unwrap();
+        let app = configure(mock_builder()).build(context()).unwrap();
+        manage_providers(&app, Search::in_home(home), status_line(home));
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let empty = serde_json::json!({});
+        let checked = invoke(&window, "claude_account", empty.clone()).unwrap();
+        assert_eq!(checked["answer"]["no_cli"], "missing");
+        let setup = invoke(&window, "claude_status_line", empty).unwrap();
+        assert_eq!(setup["installed"], "no");
+        // Looking and checking leave no trace.
+        assert!(!home.join(".claude").exists() && !home.join("data").exists());
+
+        let change = |body| invoke(&window, "change_claude_status_line", body);
+        let other = "00000000-0000-4000-8000-000000000000";
+        let outdated = change(serde_json::json!({ "change": "add", "shown": other }));
+        assert_eq!(outdated.unwrap_err(), "outdated");
+        for body in [
+            serde_json::json!({ "change": "add" }),
+            serde_json::json!({ "change": "add", "shown": "x" }),
+            serde_json::json!({ "change": "run", "shown": setup["shown"] }),
+        ] {
+            assert!(change(body).is_err());
+        }
+        assert!(!home.join(".claude").exists());
+        // On Windows a folder with special characters needs a manual setup.
+        if setup["can_add"] == true {
+            let body = serde_json::json!({ "change": "add", "shown": setup["shown"] });
+            assert_eq!(change(body).unwrap()["installed"], "yes");
+            assert!(home.join(".claude/settings.json").is_file());
+        }
+    }
+
+    #[test]
     fn a_hung_cli_does_not_block_the_window_and_dies_on_exit() {
         // Built by `cargo test --workspace` with the providers crate.
         let suffix = std::env::consts::EXE_SUFFIX;
@@ -264,7 +357,8 @@ mod tests {
         fs::write(bin.join("codex.mode"), "hang").unwrap();
 
         let app = configure(mock_builder()).build(context()).unwrap();
-        let catalog = manage_providers(&app, Search::in_home(home.path()));
+        let catalog =
+            manage_providers(&app, Search::in_home(home.path()), status_line(home.path()));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();

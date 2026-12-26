@@ -20,10 +20,10 @@ Claude Code users can see their subscription status. They can tell when the CLI 
 
 ## Acceptance tests
 
-- [ ] Test logged-out, subscription, API-key, gateway, and unknown JSON variants. No account should require a copied token.
-- [ ] Feed a fixture with both limits, one with only weekly data, and one with no rate_limits field. Expired data must become stale.
-- [ ] Verify that a pre-existing status line still produces its original text. Test removal after the user edits their settings.
-- [ ] Verify no transcript path, workspace path, or unrelated input values reach storage or diagnostics. A sample from account A must never appear for B.
+- [x] Test logged-out, subscription, API-key, gateway, and unknown JSON variants. No account should require a copied token.
+- [x] Feed a fixture with both limits, one with only weekly data, and one with no rate_limits field. Expired data must become stale.
+- [x] Verify that a pre-existing status line still produces its original text. Test removal after the user edits their settings.
+- [x] Verify no transcript path, workspace path, or unrelated input values reach storage or diagnostics. A sample from account A must never appear for B.
 
 ## References
 

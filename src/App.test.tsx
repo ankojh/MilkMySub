@@ -33,9 +33,10 @@ it("opens offline and reaches each empty page by keyboard", async () => {
     await screen.findByRole("heading", { name, level: 1 });
     expect(screen.getAllByRole("heading", { level: 2 })[0].textContent).toMatch(/^No /);
   }
-  // Codex runs only when asked.
+  // A CLI runs only when asked.
   screen.getByRole("button", { name: "Check Codex" });
-  expect(invoke).not.toHaveBeenCalledWith("codex_account");
+  screen.getByRole("button", { name: "Check Claude Code" });
+  expect(new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd))).toEqual(new Set(["app_version", "storage_status"]));
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {

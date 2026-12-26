@@ -1,5 +1,6 @@
 //! Reads the audited response shapes into the shared contracts. The Codex
-//! adapter gives the same results (`codex.rs`), and MMS-007 and 008 must too.
+//! and Claude Code adapters give the same results (`codex.rs`, `claude.rs`),
+//! and MMS-008 must too.
 use mms_domain::{Auth, Billing, Percentage, ProviderId, UtcInstant};
 use mms_providers::{Evidence, compatibility};
 use serde_json::{Value, from_str, json, to_value};

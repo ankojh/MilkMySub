@@ -2,15 +2,18 @@
 name = "milkmysub"
 version.workspace = true
 edition.workspace = true
+default-run = "milkmysub"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mms-domain = { path = "../crates/domain" }
 mms-providers = { path = "../crates/providers" }
 mms-storage = { path = "../crates/storage" }
 tauri = { version = "2", default-features = false, features = ["wry"] }
 serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["serde"] }
 
 [dev-dependencies]
 tauri = { version = "2", default-features = false, features = ["test"] }
