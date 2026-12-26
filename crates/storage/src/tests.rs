@@ -350,3 +350,88 @@ fn missing_identity_and_disabled_history_create_no_samples() {
     db.record(&fixture()).unwrap();
     assert!(db.recent(pool, 10).unwrap().is_empty());
 }
+
+#[test]
+fn revised_claim_respects_both_local_date_and_utc_overlap() {
+    for (state, reason) in [
+        (State::Accepted, Reason::ProviderAccepted),
+        (State::Uncertain, Reason::UnknownDelivery),
+        (State::Skipped, Reason::Paused),
+    ] {
+        let dir = tempdir().unwrap();
+        let (mut db, slot) = setup(dir.path());
+        let id = db.claim(slot, at(7)).unwrap().unwrap();
+        if state != State::Skipped {
+            db.transition(id, State::Dispatching, at(7), Reason::Approved)
+                .unwrap();
+        }
+        db.transition(id, state, at(7), reason).unwrap();
+        let revised = Slot {
+            revision: 2,
+            start: at(8),
+            ..slot
+        };
+        assert_eq!(
+            db.claim(revised, at(8)).unwrap().is_some(),
+            state == State::Skipped
+        );
+        // Both disjoint windows on one day and overlapping windows spanning
+        // different intended work dates are protected.
+        assert!(
+            db.claim(
+                Slot {
+                    start: at(13),
+                    until: at(18),
+                    ..revised
+                },
+                at(13)
+            )
+            .unwrap()
+            .is_none()
+        );
+        let other_day = Slot {
+            work_date: date!(2026 - 01 - 02),
+            start: at(9),
+            ..revised
+        };
+        assert!(db.claim(other_day, at(9)).unwrap().is_none());
+        assert!(
+            db.claim(
+                Slot {
+                    start: at(12),
+                    until: at(17),
+                    ..other_day
+                },
+                at(12)
+            )
+            .unwrap()
+            .is_some()
+        );
+    }
+}
+
+#[test]
+fn two_connections_cannot_claim_distinct_slots_on_one_workday() {
+    let dir = tempdir().unwrap();
+    let (mut first, slot) = setup(dir.path());
+    let mut second = Store::open(dir.path()).unwrap();
+    let revised = Slot {
+        revision: 2,
+        start: at(13),
+        until: at(18),
+        ..slot
+    };
+    let gate = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let a = scope.spawn(|| {
+            gate.wait();
+            first.claim(slot, at(7)).unwrap()
+        });
+        let b = scope.spawn(|| {
+            gate.wait();
+            second.claim(revised, at(7)).unwrap()
+        });
+        assert_ne!(a.join().unwrap().is_some(), b.join().unwrap().is_some());
+    });
+    assert_eq!(first.attempts(slot.pool, slot.work_date).unwrap().len(), 1);
+}

@@ -74,11 +74,37 @@ fn append(
     Ok(())
 }
 
+// Claims check every revision and the intended workday under the write lock.
+// The narrower read-only query is for explaining overlaps after schedule edits.
+fn conflicts(db: &Connection, slot: Slot, prior_only: bool) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM attempts a WHERE pool=?1 AND kind=?2
+            AND (NOT ?3 OR revision<>?4)
+            AND ((NOT ?3 AND work_date=?5) OR (slot<?6 AND until_at>?7))
+            AND (SELECT state FROM transitions WHERE attempt=a.id ORDER BY id DESC LIMIT 1)
+                IN ('claimed','dispatching','accepted','uncertain'))",
+        params![
+            key(slot.pool),
+            encode(&slot.kind)?,
+            prior_only,
+            slot.revision,
+            slot.work_date.to_string(),
+            timestamp(slot.until.value()),
+            timestamp(slot.start.value())
+        ],
+        |r| r.get(0),
+    )?)
+}
+
 impl Store {
     /// Only Ok(Some(id)) represents a new, committed reservation. A duplicate
     /// or error must stop the caller before any provider operation.
     pub fn claim(&mut self, slot: Slot, now: UtcInstant) -> Result<Option<AttemptId>> {
         let tx = self.write()?;
+        if conflicts(&tx, slot, false)? {
+            return Ok(None);
+        }
         let inserted = tx.execute(
             "INSERT INTO attempts(pool,kind,slot,until_at,work_date,revision)
             VALUES(?,?,?,?,?,?) ON CONFLICT(pool,kind,slot) DO NOTHING",
@@ -104,21 +130,7 @@ impl Store {
     /// definitely unsent attempts do not cover a different slot.
     pub fn overlaps_prior_revision(&self, slot: Slot) -> Result<bool> {
         check_version(&self.0)?;
-        Ok(self.0.query_row(
-            "SELECT EXISTS(
-          SELECT 1 FROM attempts a WHERE pool=? AND kind=? AND revision<>?
-          AND slot<? AND until_at>? AND
-          (SELECT state FROM transitions WHERE attempt=a.id ORDER BY id DESC LIMIT 1)
-          IN ('claimed','dispatching','accepted','uncertain'))",
-            params![
-                key(slot.pool),
-                encode(&slot.kind)?,
-                slot.revision,
-                timestamp(slot.until.value()),
-                timestamp(slot.start.value())
-            ],
-            |r| r.get(0),
-        )?)
+        conflicts(&self.0, slot, true)
     }
 
     /// Recover attempts for the intended local workday, including after a restart.
