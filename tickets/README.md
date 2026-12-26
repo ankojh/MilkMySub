@@ -19,7 +19,7 @@ MilkMySub is a standalone desktop app for macOS, Linux, and Windows. It reads su
 | --- | --- | --- |
 | 1 | Build the app and establish the CLI and data contracts. | 001–005 |
 | 2 | Show real CLI subscription data without sending prompts. | 006–012 |
-| 3 | Preview the schedule and enable one approved request where supported. | 013–019 |
+| 3 | Preview the schedule and enable one approved request where supported. | 013–019, 027 |
 | 4 | Verify the workflow and build desktop installers. | 020–021 |
 | Later | Add local estimates, provider suggestions, optional jobs, and other providers. | 022–026 |
 
@@ -93,7 +93,8 @@ The first request can change the waiting time. It cannot increase the subscripti
 | [MMS-014](04-scheduling/MMS-014-eligibility.md) | Check consent, plan limits, and billing before a request | MMS-009, MMS-013 |
 | [MMS-015](04-scheduling/MMS-015-codex-start.md) | Send one isolated Codex subscription request | MMS-006, MMS-014 |
 | [MMS-016](04-scheduling/MMS-016-claude-start.md) | Send one isolated Claude Code subscription request | MMS-007, MMS-014 |
-| [MMS-017](04-scheduling/MMS-017-dispatcher.md) | Run scheduled requests once and recover after sleep or failure | MMS-012, MMS-014 |
+| [MMS-027](04-scheduling/MMS-027-opencode-start.md) | Send one isolated OpenCode Go subscription request | MMS-008, MMS-014 |
+| [MMS-017](04-scheduling/MMS-017-dispatcher.md) | Run scheduled requests once and recover after sleep or failure | MMS-012, MMS-014, MMS-027 |
 | [MMS-018](04-scheduling/MMS-018-schedule-ui.md) | Edit schedules and preview the next workday | MMS-010, MMS-011, MMS-014 |
 | [MMS-019](04-scheduling/MMS-019-activity.md) | Explain scheduled actions and send useful notifications | MMS-017, MMS-018 |
 
@@ -101,7 +102,7 @@ The first request can change the waiting time. It cannot increase the subscripti
 
 | Ticket | Outcome | Requires |
 | --- | --- | --- |
-| [MMS-020](05-release/MMS-020-integration.md) | Verify the complete workflow on macOS, Linux, and Windows | MMS-008, MMS-015, MMS-016, MMS-019 |
+| [MMS-020](05-release/MMS-020-integration.md) | Verify the complete workflow on macOS, Linux, and Windows | MMS-008, MMS-015, MMS-016, MMS-019, MMS-027 |
 | [MMS-021](05-release/MMS-021-distribution.md) | Package and document the standalone desktop app | MMS-020 |
 
 ### Optional features

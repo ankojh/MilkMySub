@@ -8,20 +8,28 @@ use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
     compatibility::compatibility,
-    process::{Call, Operation, run},
+    launch::Executable,
+    process::{Call, Operation, Output, run},
+    start,
     values::{local_id, plain},
 };
 use mms_domain::{
     AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Installation, InstallationId, Meter,
-    MeterId, Missing, Percentage, Period, ProviderId, Reading, Rule, Scope, Snapshot, Source,
-    Usage, UtcInstant, Version, Window,
+    MeterId, Missing, Percentage, Period, Permission, PoolId, ProviderId, Reading, Rule, Scope,
+    Snapshot, Source, StartEvidence, Usage, UtcInstant, Version, Window,
     adapter::{
         Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
     },
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::{num::NonZeroU32, sync::Arc, time::Duration};
+use std::{
+    env, fs,
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 const OPEN_CODE: ProviderId = ProviderId::OpenCode;
 
@@ -36,14 +44,82 @@ pub struct Listed {
     pub others: Vec<String>,
 }
 
+const RUN: &[&str] = &[
+    "run",
+    "--format",
+    "json",
+    "--model",
+    "opencode-go/kimi-k3",
+    "--pure",
+    "--title",
+    "MilkMySub",
+];
+
+pub(crate) const START_ENV: &[(&str, &str)] = &[
+    (
+        "OPENCODE_CONFIG_CONTENT",
+        r#"{"agent":{"build":{"steps":1}},"permission":{"*":"deny"},"share":"disabled","autoupdate":false}"#,
+    ),
+    ("OPENCODE_DB", ":memory:"),
+    ("OPENCODE_DISABLE_AUTOUPDATE", "1"),
+    ("OPENCODE_DISABLE_MODELS_FETCH", "1"),
+    ("OPENCODE_DISABLE_DEFAULT_PLUGINS", "1"),
+    ("OPENCODE_DISABLE_CLAUDE_CODE", "1"),
+    ("OPENCODE_DISABLE_PROJECT_CONFIG", "1"),
+    ("OPENCODE_DISABLE_EXTERNAL_SKILLS", "1"),
+    ("OPENCODE_DISABLE_AUTOCOMPACT", "1"),
+];
+
+// No CLI operation supplies this proof today. In addition to O1–O3, a
+// single request and isolation from managed and remote policy are required.
+struct Eligibility {
+    pool: PoolId,
+    billing: Billing,
+    observed: UtcInstant,
+    home: PathBuf,
+}
+
 pub struct OpenCode {
+    #[cfg(debug_assertions)]
+    fixture: Option<(Permission, Option<Eligibility>)>,
     catalog: Arc<Catalog>,
     clock: Arc<dyn WallClock>,
 }
 
 impl OpenCode {
     pub fn new(catalog: Arc<Catalog>, clock: Arc<dyn WallClock>) -> Self {
-        Self { catalog, clock }
+        Self {
+            catalog,
+            clock,
+            #[cfg(debug_assertions)]
+            fixture: None,
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn with_fake_start(
+        mut self,
+        permission: Permission,
+        proof: Option<(PoolId, Billing, PathBuf)>,
+    ) -> Self {
+        self.fixture = Some((
+            permission,
+            proof.map(|(pool, billing, home)| Eligibility {
+                pool,
+                billing,
+                home,
+                observed: self.clock.now(),
+            }),
+        ));
+        self
+    }
+
+    fn start_checks(&self) -> (Permission, Option<&Eligibility>) {
+        #[cfg(debug_assertions)]
+        if let Some((permission, proof)) = &self.fixture {
+            return (*permission, proof.as_ref());
+        }
+        (Permission::of(OPEN_CODE), None)
     }
 
     /// Read the CLI in use now, for the window.
@@ -74,21 +150,30 @@ impl OpenCode {
         if id.is_some_and(|id| id != installation.id) {
             return Err(AdapterError::IncompatibleCli);
         }
-        let call = Call {
-            operation: Operation::ReadAccount,
-            args: &["auth".into(), "list".into()],
-            input: b"",
-            timeout: Duration::from_secs(10),
-            max_output: 256 * 1024,
-        };
-        let (result, _) = run(&executable, &call, &|| self.catalog.closing());
-        let output = result.map_err(|error| unanswered(error.outcome))?;
-        let listed = Some(output)
-            .filter(|output| output.code == Some(0))
-            .and_then(|output| listed(std::str::from_utf8(&output.stdout).ok()?))
-            .ok_or(AdapterError::IncompatibleCli)?;
+        let listed = providers(&executable, false, &|| self.catalog.closing())?;
         Ok((snapshot(installation, &listed, self.clock.now()), listed))
     }
+}
+
+fn providers(
+    executable: &Executable,
+    for_start: bool,
+    cancelled: &dyn Fn() -> bool,
+) -> Outcome<Listed> {
+    let call = Call {
+        operation: Operation::ReadAccount,
+        args: &["auth".into(), "list".into()],
+        input: b"",
+        timeout: Duration::from_secs(10),
+        max_output: 256 * 1024,
+    };
+    let (result, _) = run(executable, &call, cancelled);
+    let output = result.map_err(|error| unanswered(error.outcome))?;
+    let listed = Some(output)
+        .filter(|output| output.code == Some(0))
+        .and_then(|output| listed(std::str::from_utf8(&output.stdout).ok()?, for_start))
+        .ok_or(AdapterError::IncompatibleCli)?;
+    Ok(listed)
 }
 
 impl Adapter for OpenCode {
@@ -117,8 +202,61 @@ impl Adapter for OpenCode {
         Err(AdapterError::Unsupported)
     }
 
-    fn execute(&self, _: Request<'_>) -> Outcome<Receipt> {
-        Err(AdapterError::Unsupported)
+    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+        let (permission, proof) = self.start_checks();
+        if !permission.allows(OPEN_CODE) {
+            return Err(AdapterError::Unsupported);
+        }
+        if env::vars_os().any(|(name, _)| {
+            let key = name.to_string_lossy().to_ascii_uppercase();
+            ["OPENCODE_", "ANTHROPIC_", "OPENAI_", "AZURE_OPENAI_"]
+                .iter()
+                .any(|prefix| key.starts_with(prefix))
+                || key.ends_with("_API_KEY")
+                || matches!(
+                    key.as_str(),
+                    "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "NODE_EXTRA_CA_CERTS"
+                )
+        }) {
+            return Err(AdapterError::NotASubscription);
+        }
+        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
+        let cancelled = || self.catalog.closing() || (request.cancelled)();
+        let (cli, installation) = self.catalog.installation(OPEN_CODE)?;
+        let evidence = start::evidence(OPEN_CODE, cli.version(), proof.is_some());
+        if installation.id != request.installation || evidence == StartEvidence::UntestedVersion {
+            return Err(AdapterError::IncompatibleCli);
+        }
+        if evidence != StartEvidence::Verified {
+            return Err(AdapterError::UnavailableField);
+        }
+        let proof = proof.ok_or(AdapterError::UnavailableField)?;
+        if proof.billing != Billing::Subscription
+            || !ordinary_settings(&proof.home.join(".config/opencode"))
+            || !ordinary_settings(&proof.home.join(".opencode"))
+        {
+            return Err(AdapterError::NotASubscription);
+        }
+        if proof.pool != request.pool {
+            return Err(AdapterError::AccountChanged);
+        }
+        let route = providers(&cli, true, &cancelled)?;
+        if !route.go || route.zen || !route.others.is_empty() {
+            return Err(AdapterError::NotASubscription);
+        }
+        let age = self.clock.now().value() - proof.observed.value();
+        if !(time::Duration::ZERO..=time::Duration::seconds(60)).contains(&age) {
+            return Err(AdapterError::UnavailableField);
+        }
+        let args: Vec<_> = RUN.iter().map(Into::into).collect();
+        start::send(
+            &cli.with_permission(permission),
+            &args,
+            &request,
+            &*self.clock,
+            &cancelled,
+            accepted,
+        )
     }
 }
 
@@ -126,7 +264,7 @@ impl Adapter for OpenCode {
 /// so a changed layout is an unknown answer and not a shorter list. The key's
 /// location or kind has to follow the name in another style. It is left out,
 /// and without that style nobody can tell where the name ends.
-fn listed(output: &str) -> Option<Listed> {
+fn listed(output: &str, for_start: bool) -> Option<Listed> {
     let mut listed = Listed::default();
     let (mut names, mut stored) = (0, false);
     for line in output.lines() {
@@ -141,7 +279,10 @@ fn listed(output: &str) -> Option<Listed> {
             '●' | '•' => {
                 let name = Some(chars.as_str().trim()).filter(|name| !name.is_empty());
                 let name = plain(name.or_else(|| parts.next())?)?;
-                parts.next()?;
+                let kind = parts.next()?;
+                if for_start && (kind != "api" || parts.next().is_some()) {
+                    return None;
+                }
                 names += 1;
                 match name.as_str() {
                     "OpenCode Go" => listed.go = true,
@@ -152,6 +293,11 @@ fn listed(output: &str) -> Option<Listed> {
             }
             '└' | '—' => {
                 let (count, kind) = chars.as_str().trim().split_once(' ')?;
+                if for_start
+                    && (stored || names != 1 || !matches!(kind, "credential" | "credentials"))
+                {
+                    return None;
+                }
                 stored |= kind.starts_with("credential");
                 if count.parse() != Ok(names) {
                     return None;
@@ -254,4 +400,78 @@ pub fn go_meters(answer: &Value, allowance: AllowanceId, now: UtcInstant) -> Vec
         })
     })
     .collect()
+}
+
+// Even though the run gets a private config folder, don't silently replace
+// an intended gateway, credential source, permission policy or provider.
+fn ordinary_settings(folder: &Path) -> bool {
+    ["config.json", "opencode.json", "opencode.jsonc"]
+        .iter()
+        .all(|name| {
+            let file = folder.join(name);
+            match fs::symlink_metadata(&file) {
+                Err(e) => return e.kind() == std::io::ErrorKind::NotFound,
+                Ok(info) if info.is_file() && info.len() <= 256 * 1024 => (),
+                _ => return false,
+            }
+            let Ok(bytes) = fs::read(file) else {
+                return false;
+            };
+            let Ok(Value::Object(settings)) = serde_json::from_slice(&bytes) else {
+                return false;
+            };
+            settings.iter().all(|(key, value)| match key.as_str() {
+                "$schema" => value == "https://opencode.ai/config.json",
+                "model" | "username" | "logLevel" => {
+                    value.as_str().is_some_and(|s| !s.contains('{'))
+                }
+                "autoupdate" => value.is_boolean(),
+                "share" => matches!(value.as_str(), Some("manual" | "disabled")),
+                _ => false,
+            })
+        })
+}
+
+// Only the single, complete JSON event sequence observed on 1.19.6.
+// A successful exit alone can include an error or a refused tool call.
+fn accepted(output: &Output) -> bool {
+    if output.code != Some(0) || !output.stderr.is_empty() {
+        return false;
+    }
+    let Ok(text) = std::str::from_utf8(&output.stdout) else {
+        return false;
+    };
+    let mut lines = text.lines();
+    let mut session = None;
+    let mut message = None;
+    for (event, part) in [
+        ("step_start", "step-start"),
+        ("text", "text"),
+        ("step_finish", "step-finish"),
+    ] {
+        let Some(line) = lines.next() else {
+            return false;
+        };
+        let Ok(value) = serde_json::from_str::<Value>(line) else {
+            return false;
+        };
+        let data = &value["part"];
+        let (Some(s), Some(m)) = (value["sessionID"].as_str(), data["messageID"].as_str()) else {
+            return false;
+        };
+        if s.is_empty()
+            || m.is_empty()
+            || data["sessionID"] != s
+            || session.get_or_insert_with(|| s.to_owned()) != s
+            || message.get_or_insert_with(|| m.to_owned()) != m
+            || value["type"] != event
+            || data["type"] != part
+            || value.get("error").is_some()
+            || (part == "text" && data["text"].as_str().is_none_or(str::is_empty))
+            || (part == "step-finish" && data["reason"] != "stop")
+        {
+            return false;
+        }
+    }
+    lines.next().is_none()
 }

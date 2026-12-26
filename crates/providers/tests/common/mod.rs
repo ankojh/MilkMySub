@@ -74,9 +74,21 @@ pub fn discover(catalog: &Catalog, cancelled: &(dyn Fn() -> bool + Sync)) -> Vec
 fn route_names() -> impl Iterator<Item = std::ffi::OsString> {
     std::env::vars_os().map(|(name, _)| name).filter(|name| {
         let upper = name.to_string_lossy().to_ascii_uppercase();
-        ["CLAUDE_", "ANTHROPIC_", "CODEX_", "OPENAI_"]
-            .iter()
-            .any(|prefix| upper.starts_with(prefix))
+        [
+            "CLAUDE_",
+            "ANTHROPIC_",
+            "CODEX_",
+            "OPENAI_",
+            "OPENCODE_",
+            "AZURE_OPENAI_",
+        ]
+        .iter()
+        .any(|prefix| upper.starts_with(prefix))
+            || upper.ends_with("_API_KEY")
+            || matches!(
+                upper.as_str(),
+                "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "NODE_EXTRA_CA_CERTS"
+            )
     })
 }
 

@@ -8,7 +8,7 @@ use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
     clock::utc,
-    compatibility::{codex_rule, compatibility, start_evidence},
+    compatibility::{codex_rule, compatibility},
     launch::Executable,
     process::{Operation, Outcome as Ended, Output, Session},
     start::send,
@@ -152,10 +152,9 @@ impl Codex {
     /// no caller can leave it out here.
     fn may_start(&self, version: Option<&str>) -> bool {
         let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
-        let evidence = start_evidence(ProviderId::Codex, version);
         permission.allows(ProviderId::Codex)
-            && (evidence == StartEvidence::Verified
-                || (self.fake.is_some() && evidence == StartEvidence::Incomplete))
+            && crate::start::evidence(ProviderId::Codex, version, self.fake.is_some())
+                == StartEvidence::Verified
     }
 
     /// Limit for one reading, retries included.

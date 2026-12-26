@@ -23,6 +23,7 @@ struct Fake {
     home: Home,
     cli: PathBuf,
     open_code: OpenCode,
+    clock: Arc<FakeClock>,
 }
 
 fn at(hours: i64) -> UtcInstant {
@@ -57,11 +58,12 @@ impl Fake {
         let cli = home.install(".opencode/bin/opencode");
         fs::write(cli.with_extension("mode"), format!("{version}\n")).unwrap();
         let clock = Arc::new(FakeClock::new(at(0)));
-        let open_code = OpenCode::new(Arc::new(home.catalog()), clock);
+        let open_code = OpenCode::new(Arc::new(home.catalog()), clock.clone());
         Self {
             home,
             cli,
             open_code,
+            clock,
         }
     }
 
@@ -360,4 +362,259 @@ fn the_window_gets_the_recorded_payloads() {
     }
     let recorded: Value = from_str(&fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(Value::Object(all), recorded);
+}
+
+mod start {
+    use super::*;
+    use mms_domain::{Permission, ProviderId, adapter::Receipt};
+
+    const OK: &str = r#"{"type":"step_start","sessionID":"s","part":{"type":"step-start","sessionID":"s","messageID":"m"}}
+{"type":"text","sessionID":"s","part":{"type":"text","sessionID":"s","messageID":"m","text":"discard me"}}
+{"type":"step_finish","sessionID":"s","part":{"type":"step-finish","sessionID":"s","messageID":"m","reason":"stop"}}"#;
+
+    fn setup(version: &str, billing: Option<Billing>) -> (Fake, Request<'static>) {
+        let mut fake = Fake::new(version);
+        fs::create_dir_all(fake.home.path.join(".config/opencode")).unwrap();
+        fake.answer(0, &list(&[GO], &[]));
+        let installation = fake.open_code.discover().unwrap()[0].id;
+        let pool = mms_domain::PoolId {
+            account: serde_json::from_value(json!({
+                "billing_account": "00000000-0000-4000-8000-000000000001",
+                "workspace": "00000000-0000-4000-8000-000000000002"
+            }))
+            .unwrap(),
+            allowance: allowance(),
+        };
+        fake.open_code = fake.open_code.with_fake_start(
+            Permission::fake(ProviderId::OpenCode),
+            billing.map(|b| (pool, b, fake.home.path.clone())),
+        );
+        (
+            fake,
+            Request {
+                installation,
+                pool,
+                message: "a short message",
+                until: at(1),
+                timeout_ms: 3000.try_into().unwrap(),
+                max_output_bytes: 4096.try_into().unwrap(),
+                cancelled: &|| false,
+            },
+        )
+    }
+
+    #[test]
+    fn go_only_with_permission_still_needs_evidence() {
+        if common::ran_in_child() {
+            return;
+        }
+        for (version, billing, error) in [
+            (TESTED, None, AdapterError::UnavailableField),
+            (
+                "1.20.0",
+                Some(Billing::Subscription),
+                AdapterError::IncompatibleCli,
+            ),
+            (
+                TESTED,
+                Some(Billing::Unknown),
+                AdapterError::NotASubscription,
+            ),
+        ] {
+            let (fake, request) = setup(version, billing);
+            assert_eq!(fake.open_code.execute(Request { ..request }), Err(error));
+            assert!(!fake.cli.with_extension("sent").exists());
+        }
+    }
+
+    #[test]
+    fn only_a_single_saved_go_route_is_eligible() {
+        if common::ran_in_child() {
+            return;
+        }
+        let (fake, mut request) = setup(TESTED, Some(Billing::Subscription));
+        for text in [
+            list(&[], &[]),
+            list(&[ZEN], &[]),
+            list(&[OPENAI], &[]),
+            list(&[GO, ZEN], &[]),
+            list(&[("OpenCode Go", "unknown")], &[]),
+            list(&[], &[GO]),
+            list(&[GO], &[GO]),
+            "unknown".into(),
+        ] {
+            fake.answer(0, &text);
+            assert!(fake.open_code.execute(Request { ..request }).is_err());
+        }
+        fake.answer(0, &list(&[GO], &[]));
+        assert_eq!(
+            fake.open_code.execute(Request {
+                cancelled: &|| true,
+                ..request
+            }),
+            Err(AdapterError::Cancelled)
+        );
+        fake.clock.set_wall(at(-1));
+        assert_eq!(
+            fake.open_code.execute(Request { ..request }),
+            Err(AdapterError::UnavailableField)
+        );
+        fake.clock.set_wall(at(1));
+        assert_eq!(
+            fake.open_code.execute(Request {
+                until: at(2),
+                ..request
+            }),
+            Err(AdapterError::UnavailableField)
+        );
+        fake.clock.set_wall(at(0));
+        request.until = at(0);
+        assert_eq!(
+            fake.open_code.execute(Request { ..request }),
+            Err(AdapterError::Timeout)
+        );
+        request.until = at(1);
+        request.pool.allowance = from_str("\"00000000-0000-4000-8000-000000000010\"").unwrap();
+        assert_eq!(
+            fake.open_code.execute(Request { ..request }),
+            Err(AdapterError::AccountChanged)
+        );
+        assert!(!fake.cli.with_extension("sent").exists());
+    }
+
+    #[test]
+    fn settings_cannot_redirect_or_enable_a_start() {
+        if common::ran_in_child() {
+            return;
+        }
+        let (fake, request) = setup(TESTED, Some(Billing::Subscription));
+        for config in [
+            r#"{"provider":{"opencode-go":{"options":{"baseURL":"https://example.invalid"}}}}"#,
+            r#"{"apiKey":"dummy"}"#,
+            r#"{"share":"auto"}"#,
+            r#"{"unknown":true}"#,
+            "{",
+        ] {
+            fs::write(
+                fake.home.path.join(".config/opencode/opencode.json"),
+                config,
+            )
+            .unwrap();
+            assert_eq!(
+                fake.open_code.execute(Request { ..request }),
+                Err(AdapterError::NotASubscription)
+            );
+        }
+        assert!(!fake.cli.with_extension("sent").exists());
+    }
+
+    #[test]
+    fn environment_routes_refuse_before_auth() {
+        if std::env::var_os("MMS_GO_ROUTE_TEST").is_some() {
+            let (fake, request) = setup(TESTED, Some(Billing::Subscription));
+            let before = starts(&fake.cli);
+            assert_eq!(
+                fake.open_code.execute(Request { ..request }),
+                Err(AdapterError::NotASubscription)
+            );
+            assert_eq!(starts(&fake.cli), before);
+            return;
+        }
+        for name in [
+            "OPENCODE_API_KEY",
+            "OPENCODE_CONFIG_CONTENT",
+            "ANTHROPIC_BASE_URL",
+            "OPENAI_API_KEY",
+            "HTTPS_PROXY",
+        ] {
+            let result = common::clean_start_test()
+                .env("MMS_GO_ROUTE_TEST", "1")
+                .env(name, "dummy")
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success()
+                    && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn one_message_on_stdin_never_confirms_a_reset() {
+        if common::ran_in_child() {
+            return;
+        }
+        let (fake, request) = setup(TESTED, Some(Billing::Subscription));
+        fs::write(
+            fake.home.path.join(".config/opencode/opencode.json"),
+            r#"{"model":"openai/other","username":"Tester","logLevel":"ERROR"}"#,
+        )
+        .unwrap();
+        fs::write(fake.cli.with_extension("answer"), format!("0\n{OK}\n")).unwrap();
+        assert_eq!(
+            fake.open_code.execute(Request { ..request }),
+            Ok(Receipt::Accepted { reset_at: None })
+        );
+        let log = fs::read_to_string(fake.cli.with_extension("sent")).unwrap();
+        let sent: Value = from_str(&log).unwrap();
+        assert_eq!(sent["input"], request.message);
+        assert_eq!(sent["files"], 0);
+        assert!(!std::path::Path::new(sent["folder"].as_str().unwrap()).exists());
+        assert_eq!(sent["controls"]["OPENCODE_DB"], ":memory:");
+        let config: Value = from_str(
+            sent["controls"]["OPENCODE_CONFIG_CONTENT"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(config["permission"]["*"], "deny");
+        assert_eq!(config["share"], "disabled");
+        let args = sent["args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            include_str!("../../../docs/providers/opencode-live-start.md")
+                .contains(&format!("`opencode {args}`"))
+        );
+    }
+
+    #[test]
+    fn never_retry_an_unclear_turn() {
+        if common::ran_in_child() {
+            return;
+        }
+        let (fake, mut request) = setup(TESTED, Some(Billing::Subscription));
+        for (i, answer) in [
+            format!("0\n{OK}\n{{\"type\":\"error\"}}"),
+            "0\n{\"type\":\"error\",\"status\":429}".into(),
+            "1\nunknown model".into(),
+            "0\n{".into(),
+            format!("0\n{}", OK.replace("stop", "tool-calls")),
+            "hang\n".into(),
+        ]
+        .iter()
+        .enumerate()
+        {
+            if answer.starts_with("hang") {
+                request.timeout_ms = 500.try_into().unwrap();
+            }
+            fs::write(fake.cli.with_extension("answer"), answer).unwrap();
+            assert_eq!(
+                fake.open_code.execute(Request { ..request }),
+                Ok(Receipt::Uncertain)
+            );
+            assert_eq!(
+                fs::read_to_string(fake.cli.with_extension("sent"))
+                    .unwrap()
+                    .lines()
+                    .count(),
+                i + 1
+            );
+        }
+    }
 }

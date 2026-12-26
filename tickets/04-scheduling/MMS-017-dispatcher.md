@@ -2,7 +2,7 @@
 
 **Milestone** First release
 
-**Requires** [MMS-012](../03-desktop/MMS-012-tray.md), [MMS-014](../04-scheduling/MMS-014-eligibility.md)
+**Requires** [MMS-012](../03-desktop/MMS-012-tray.md), [MMS-014](../04-scheduling/MMS-014-eligibility.md), [MMS-027](MMS-027-opencode-start.md)
 
 [Ticket index and shared requirements](../README.md)
 

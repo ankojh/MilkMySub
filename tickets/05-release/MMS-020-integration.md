@@ -2,7 +2,7 @@
 
 **Milestone** First release
 
-**Requires** [MMS-008](../02-providers/MMS-008-opencode-go.md), [MMS-015](../04-scheduling/MMS-015-codex-start.md), [MMS-016](../04-scheduling/MMS-016-claude-start.md), [MMS-019](../04-scheduling/MMS-019-activity.md)
+**Requires** [MMS-008](../02-providers/MMS-008-opencode-go.md), [MMS-015](../04-scheduling/MMS-015-codex-start.md), [MMS-016](../04-scheduling/MMS-016-claude-start.md), [MMS-019](../04-scheduling/MMS-019-activity.md), [MMS-027](../04-scheduling/MMS-027-opencode-start.md)
 
 [Ticket index and shared requirements](../README.md)
 

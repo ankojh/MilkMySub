@@ -38,3 +38,16 @@ pub(crate) fn send(
         Err(error) => Err(unanswered(error.outcome)),
     }
 }
+
+/// Fixtures can stand in for missing provider evidence only on a tested CLI.
+pub(crate) fn evidence(
+    provider: mms_domain::ProviderId,
+    version: Option<&str>,
+    fixture: bool,
+) -> mms_domain::StartEvidence {
+    use mms_domain::StartEvidence::*;
+    match crate::compatibility::start_evidence(provider, version) {
+        Incomplete if cfg!(debug_assertions) && fixture => Verified,
+        result => result,
+    }
+}

@@ -8,7 +8,7 @@ use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
     clock::utc,
-    compatibility::{claude_rule, compatibility, start_evidence},
+    compatibility::{claude_rule, compatibility},
     launch::Executable,
     process::{Call, Operation, Output, run},
     samples::{FIVE_HOURS, Limits, Link, Sample, WEEK},
@@ -135,15 +135,6 @@ impl Claude {
             }),
         ));
         self
-    }
-
-    fn evidence(&self, version: Option<&str>) -> StartEvidence {
-        let evidence = start_evidence(CLAUDE, version);
-        #[cfg(debug_assertions)]
-        if matches!(self.fixture, Some((_, Some(_)))) && evidence == StartEvidence::Incomplete {
-            return StartEvidence::Verified;
-        }
-        evidence
     }
 
     fn start_checks(&self) -> (Permission, Option<Eligibility>) {
@@ -330,7 +321,7 @@ impl Adapter for Claude {
         let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
         let cancelled = || self.catalog.closing() || (request.cancelled)();
         let (cli, installation) = self.catalog.installation(CLAUDE)?;
-        let evidence = self.evidence(cli.version());
+        let evidence = crate::start::evidence(CLAUDE, cli.version(), eligibility.is_some());
         if installation.id != request.installation || evidence == StartEvidence::UntestedVersion {
             return Err(AdapterError::IncompatibleCli);
         }

@@ -115,12 +115,15 @@ fn main() {
             out.flush().unwrap();
             exit(code.parse().unwrap());
         }
-        Some("exec" | "-p") => {
+        Some("exec" | "-p" | "run") => {
             let mut input = String::new();
             io::stdin().read_to_string(&mut input).unwrap();
             let names = env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned());
             let controls: HashMap<_, _> = env::vars_os()
-                .filter(|(key, _)| key.to_string_lossy().starts_with("CLAUDE_CODE_"))
+                .filter(|(key, _)| {
+                    key.to_string_lossy().starts_with("CLAUDE_CODE_")
+                        || key.to_string_lossy().starts_with("OPENCODE_")
+                })
                 .map(|(k, v)| (k.into_string().unwrap(), v.into_string().unwrap()))
                 .collect();
             let sent = json!({

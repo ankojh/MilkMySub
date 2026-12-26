@@ -177,6 +177,25 @@ impl Tree {
         if operation == Operation::Start && executable.provider == ProviderId::ClaudeCode {
             command.envs(crate::claude::START_ENV.iter().copied());
         }
+        if operation == Operation::Start && executable.provider == ProviderId::OpenCode {
+            // XDG_CONFIG_HOME alone still loads ~/.opencode (including MCP).
+            // Keep the CLI's existing data directory for its saved login.
+            let data = env::var_os("XDG_DATA_HOME")
+                .map(std::path::PathBuf::from)
+                .or_else(|| env::home_dir().map(|home| home.join(".local/share")))?;
+            if !data.is_absolute() {
+                return None;
+            }
+            let root = folder.path();
+            command
+                .envs(crate::opencode::START_ENV.iter().copied())
+                .env("HOME", root.join("home"))
+                .env("USERPROFILE", root.join("home"))
+                .env("XDG_CONFIG_HOME", root.join("config"))
+                .env("XDG_CACHE_HOME", root.join("cache"))
+                .env("XDG_STATE_HOME", root.join("state"))
+                .env("XDG_DATA_HOME", data);
+        }
         let mut command = CommandWrap::from(command);
         #[cfg(unix)]
         command.wrap(process_wrap::std::ProcessGroup::leader());
