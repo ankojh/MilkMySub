@@ -1,1 +1,13 @@
-//! MilkMySub providers component.
+//! Finds installed provider CLIs and runs them without a shell.
+//!
+//! [`Catalog`] is the only source of an [`Executable`], and the process
+//! functions accept nothing else. A path from the UI is never run directly.
+mod catalog;
+mod launch;
+mod process;
+mod search;
+
+pub use catalog::*;
+pub use launch::{Executable, Kind, Problem};
+pub use process::*;
+pub use search::Search;

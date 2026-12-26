@@ -1,0 +1,61 @@
+#![allow(dead_code)]
+use mms_providers::{Catalog, Search};
+use std::{
+    env::consts::EXE_SUFFIX,
+    fs,
+    path::{Path, PathBuf},
+};
+use tempfile::TempDir;
+
+/// A home directory whose path has spaces and non-ASCII characters.
+pub struct Home {
+    _root: TempDir,
+    pub path: PathBuf,
+}
+
+impl Home {
+    pub fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let path = real(root.path()).join("Zoë & 王 (home)");
+        fs::create_dir(&path).unwrap();
+        Self { _root: root, path }
+    }
+
+    pub fn search(&self) -> Search {
+        Search::in_home(&self.path)
+    }
+
+    pub fn catalog(&self) -> Catalog {
+        Catalog::new(self.search())
+    }
+
+    /// Install a fake CLI under the home directory.
+    pub fn install(&self, file: &str) -> PathBuf {
+        let path = self.path.join(format!("{file}{EXE_SUFFIX}"));
+        install(&path);
+        path
+    }
+}
+
+pub fn real(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap()
+}
+
+pub fn install(path: &Path) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let fake = env!("CARGO_BIN_EXE_mms-fake-cli");
+    // Copy in another process. A test that starts a CLI at this moment would
+    // otherwise inherit the open file, and Linux refuses to run it as busy.
+    #[cfg(unix)]
+    {
+        let mut copy = std::process::Command::new("cp");
+        assert!(copy.arg(fake).arg(path).status().unwrap().success());
+    }
+    #[cfg(windows)]
+    fs::copy(fake, path).unwrap();
+}
+
+/// How many times the fake CLI at this path was started.
+pub fn starts(cli: &Path) -> usize {
+    fs::read(cli.with_extension("ran")).map_or(0, |ran| ran.len())
+}

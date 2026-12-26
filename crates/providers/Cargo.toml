@@ -2,3 +2,16 @@
 name = "mms-providers"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+dunce = "1"
+mms-domain = { path = "../domain" }
+process-wrap = { version = "11", default-features = false, features = ["std", "creation-flags", "job-object", "kill-on-drop", "process-group"] }
+serde = { version = "1", features = ["derive"] }
+tempfile = "3"
+
+# Stands in for every provider CLI in tests. Never shipped.
+[[bin]]
+name = "mms-fake-cli"
+path = "fixtures/fake_cli.rs"
+test = false

@@ -34,9 +34,9 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The host exposes only `app_version` and `storage_status`. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The host exposes only `app_version`, `storage_status` and `provider_clis`. The last accepts one operation, `discover`, and no path or argument. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
-Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. No provider CLIs were tested.
+Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. No provider CLI was run. Tests use a [fake one](crates/providers/fixtures/fake_cli.rs).
 
 ## Subscription contracts (v1)
 
@@ -55,3 +55,15 @@ The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 3
 A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Never delete a ledger to resolve a lock.
 
 If the app reports that automatic requests are blocked, follow the step it shows: close other instances, free disk space, or check application data permissions, then reopen the app. A database from a newer release requires updating the app. Migrations roll back on failure. With an unavailable ledger the app still opens, blocks every automatic request, and shows the reason and recovery step above each page. It never replaces or deletes the database. A failed launch cleanup is retried at the next launch.
+
+## Provider CLIs
+
+The [providers crate](crates/providers/src/lib.rs) finds `codex`, `claude` and `opencode` in PATH and in known install folders, so a desktop session with a short PATH still finds them. It never reads shell startup files. Known folders are listed in [search.rs](crates/providers/src/search.rs).
+
+- A CLI in the current folder, a project folder or a place anyone can write to never runs, even when chosen explicitly. Any other CLI outside the known folders runs only after the user confirms its resolved path.
+- No shell is involved. Links are resolved. On Windows, npm and pnpm `.cmd` wrappers are read as text and replaced by the program and script they name. A wrapper that differs from the known forms is refused.
+- Only `--version` runs during discovery, with a deadline. The version is remembered until the file changes. If a chosen CLI disappears, the app reports it and does not switch to another one.
+- Each run gets an empty working folder, a short list of environment variables without API keys, an output limit and a deadline. Timeout, cancellation and exit end the whole process tree through a process group on Unix and a job object on Windows. On Unix, a descendant that starts its own session can escape.
+- Diagnostics hold only provider, operation, outcome, elapsed time and version. Raw output stays in memory.
+
+Windows has no check for folders that anyone can write to. The known folders and confirmation still apply there.

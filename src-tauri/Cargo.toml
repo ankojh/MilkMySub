@@ -7,8 +7,10 @@ edition.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+mms-providers = { path = "../crates/providers" }
 mms-storage = { path = "../crates/storage" }
 tauri = { version = "2", default-features = false, features = ["wry"] }
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 tauri = { version = "2", default-features = false, features = ["test"] }

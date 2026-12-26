@@ -1,8 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use mms_providers::{Catalog, Found, Search};
 use mms_storage::{Store, Unavailable};
-use std::{path::PathBuf, sync::Mutex};
-use tauri::{App, Builder, Manager, Runtime, State};
+use serde::Deserialize;
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{App, Builder, Manager, RunEvent, Runtime, State};
 
 /// Every ledger operation goes through this state. While it holds an error
 /// there is no store to claim from, so nothing can be sent.
@@ -22,6 +27,28 @@ fn storage_status(ledger: State<'_, Ledger>) -> Option<Unavailable> {
     }
 }
 
+/// Everything the UI may ask of the provider CLIs. Any other name is rejected
+/// before Rust code runs, and none carries a path, argument or command.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CliOperation {
+    Discover,
+}
+
+/// Runs off the main thread, so a slow CLI never freezes the window.
+#[tauri::command]
+async fn provider_clis(
+    operation: CliOperation,
+    catalog: State<'_, Arc<Catalog>>,
+) -> Result<Vec<Found>, ()> {
+    let catalog = catalog.inner().clone();
+    let work = move || match operation {
+        CliOperation::Discover => catalog.discover(&|| false),
+    };
+    let done = tauri::async_runtime::spawn_blocking(work).await;
+    done.map_err(|_| ())
+}
+
 /// Never fails: the window must open to explain an unavailable store.
 fn open_ledger<R: Runtime>(app: &App<R>, data_dir: tauri::Result<PathBuf>) {
     let opened = data_dir
@@ -36,7 +63,11 @@ fn open_ledger<R: Runtime>(app: &App<R>, data_dir: tauri::Result<PathBuf>) {
 }
 
 fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
-    builder.invoke_handler(tauri::generate_handler![app_version, storage_status])
+    builder.invoke_handler(tauri::generate_handler![
+        app_version,
+        storage_status,
+        provider_clis
+    ])
 }
 
 // Expand once so macOS test builds embed a single Info.plist.
@@ -48,16 +79,26 @@ fn main() {
     configure(Builder::default())
         .setup(|app| {
             open_ledger(app, app.path().app_data_dir());
+            app.manage(Arc::new(Catalog::new(Search::system())));
             Ok(())
         })
-        .run(context())
-        .expect("could not start MilkMySub");
+        .build(context())
+        .expect("could not start MilkMySub")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<Arc<Catalog>>().shut_down();
+            }
+        });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs;
+    use std::{
+        fs,
+        path::Path,
+        time::{Duration, Instant},
+    };
     use tauri::{
         WebviewWindow,
         test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder},
@@ -66,6 +107,7 @@ mod tests {
     fn launch(data_dir: tauri::Result<PathBuf>) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
         let app = configure(mock_builder()).build(context()).unwrap();
         open_ledger(&app, data_dir);
+        app.manage(Arc::new(Catalog::new(Search::in_home(Path::new("")))));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -162,5 +204,71 @@ mod tests {
         let (_app, window) = launch(Ok(dir.path().into()));
         let status = invoke(&window, "storage_status", serde_json::json!({}));
         assert!(status.unwrap().is_null());
+    }
+
+    #[test]
+    fn only_known_cli_operations_are_accepted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_app, window) = launch(Ok(dir.path().into()));
+        let ask = |body| invoke(&window, "provider_clis", body);
+        let found = ask(serde_json::json!({"operation":"discover"}));
+        assert_eq!(found.unwrap(), serde_json::json!([]));
+        for operation in ["version", "run", "Discover", "discover --help", ""] {
+            assert!(ask(serde_json::json!({ "operation": operation })).is_err());
+        }
+        assert!(ask(serde_json::json!({})).is_err());
+    }
+
+    #[test]
+    fn a_hung_cli_does_not_block_the_window_and_dies_on_exit() {
+        // Built by `cargo test --workspace` with the providers crate.
+        let suffix = std::env::consts::EXE_SUFFIX;
+        let fake = std::env::current_exe()
+            .unwrap()
+            .ancestors()
+            .map(|folder| folder.join(format!("mms-fake-cli{suffix}")))
+            .find(|file| file.is_file())
+            .expect("run this test with cargo test --workspace");
+
+        let home = tempfile::tempdir().unwrap();
+        let bin = home.path().join(".local/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let cli = bin.join(format!("codex{suffix}"));
+        fs::copy(fake, &cli).unwrap();
+        fs::write(bin.join("codex.mode"), "hang").unwrap();
+
+        let app = configure(mock_builder()).build(context()).unwrap();
+        let catalog = Arc::new(Catalog::new(Search::in_home(home.path())));
+        app.manage(catalog.clone());
+        let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+        let asking = {
+            let window = window.clone();
+            std::thread::spawn(move || {
+                let body = serde_json::json!({"operation":"discover"});
+                invoke(&window, "provider_clis", body)
+            })
+        };
+        let ran = bin.join("codex.ran");
+        let began = Instant::now();
+        while !ran.exists() {
+            assert!(began.elapsed() < Duration::from_secs(8), "CLI never ran");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let asked = Instant::now();
+        let version = invoke(&window, "app_version", serde_json::json!({}));
+        assert_eq!(version.unwrap(), app_version());
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        assert!(!asking.is_finished());
+
+        let closing = Instant::now();
+        catalog.shut_down();
+        assert!(closing.elapsed() < Duration::from_secs(3));
+        let found = asking.join().unwrap().unwrap();
+        assert_eq!(found[0]["status"], "ready");
+        assert!(found[0]["version"].is_null());
+        // Windows refuses to delete a running program.
+        fs::remove_file(cli).unwrap();
     }
 }
