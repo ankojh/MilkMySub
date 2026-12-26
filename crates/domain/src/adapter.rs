@@ -48,6 +48,9 @@ pub trait Adapter: Send + Sync {
     fn inspect(&self, installation: InstallationId) -> Outcome<Snapshot>;
     fn refresh(&self, installation: InstallationId, account: AccountRef) -> Outcome<Snapshot>;
     /// One request. Enforce time and output bounds and honor cancellation.
+    /// An error guarantees that the request was never sent. If transmission
+    /// may have occurred and the outcome is unknown (including timeout or
+    /// cancellation), return Ok(Receipt::Uncertain) to prevent a second send.
     fn execute(&self, request: Request<'_>) -> Outcome<Receipt>;
 }
 

@@ -140,6 +140,12 @@ fn fake_operations_are_independent_and_never_send_on_read() {
     fake.snapshot = snapshot("multi_pool");
     assert_eq!(fake.execute(request()), Ok(Receipt::Accepted));
     assert_eq!(fake.requests.load(Ordering::Relaxed), 1);
+    fake.receipt = Err(AdapterError::Timeout);
+    assert_eq!(fake.execute(request()), Err(AdapterError::Timeout));
+    assert_eq!(fake.requests.load(Ordering::Relaxed), 1);
+    fake.receipt = Ok(Receipt::Uncertain);
+    assert_eq!(fake.execute(request()), Ok(Receipt::Uncertain));
+    assert_eq!(fake.requests.load(Ordering::Relaxed), 2);
 }
 
 #[test]

@@ -109,7 +109,8 @@ impl Adapter for FakeProvider {
         if !(0..pools.len()).any(|i| self.snapshot.confirmed_pool(i) == Some(request.pool)) {
             return Err(AdapterError::AccountChanged);
         }
+        let receipt = self.receipt?;
         self.requests.fetch_add(1, Ordering::Relaxed);
-        self.receipt
+        Ok(receipt)
     }
 }
