@@ -10,6 +10,9 @@ process-wrap = { version = "11", default-features = false, features = ["std", "c
 serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 
+[target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
+
 # Stands in for every provider CLI in tests. Never shipped.
 [[bin]]
 name = "mms-fake-cli"

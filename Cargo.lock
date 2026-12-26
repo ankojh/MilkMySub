@@ -1619,6 +1619,7 @@ dependencies = [
  "process-wrap",
  "serde",
  "tempfile",
+ "winapi-util",
 ]
 
 [[package]]

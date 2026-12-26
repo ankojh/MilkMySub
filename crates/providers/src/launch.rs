@@ -35,8 +35,15 @@ pub(crate) fn fingerprint(path: &Path) -> Option<Fingerprint> {
     };
     #[cfg(windows)]
     let extra = {
-        use std::os::windows::fs::MetadataExt;
-        [meta.creation_time() as i64, 0, 0]
+        // Windows gives a file recreated under the same name its old creation
+        // time, and copying keeps the modified time. The index does change.
+        let file = File::open(path).ok()?;
+        let info = winapi_util::file::information(&file).ok()?;
+        [
+            info.creation_time()? as i64,
+            info.file_index() as i64,
+            info.volume_serial_number() as i64,
+        ]
     };
     Some(Fingerprint(meta.len(), meta.modified().ok(), extra))
 }
