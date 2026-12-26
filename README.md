@@ -13,7 +13,7 @@ Tab and Shift+Tab move between controls. Enter activates the focused button. Eac
 
 ## Overview
 
-Each bar shows the percentage used. Open **Details** for the remaining amount and local time zone. Check every limit in a billing pool. An exhausted weekly limit can still block use after a short reset. The countdown asks for a refresh at expiry. Until new limits arrive, the old reading is marked pending. **Refresh** and **Retry** respect provider pauses. Claude Code needs a new status line observation. OpenCode does not report Go usage.
+Each bar shows the percentage used. Open **Details** for the remaining amount and local time zone. Check every limit in a billing pool. An exhausted weekly limit can still block included use after a short reset. Further use may draw on paid credits. The countdown asks for a refresh at expiry. Until new limits arrive, the old reading is marked pending. **Refresh** and **Retry** respect provider pauses. Claude Code needs a new status line observation. OpenCode does not report Go usage.
 
 **Manage account** opens Settings. **Hide** collapses a provider while checks continue. **Show** restores it. The webview stores only a visibility flag per hidden provider in local storage, separate from SQLite. These flags survive an app restart and a database reset.
 

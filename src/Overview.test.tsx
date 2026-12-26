@@ -50,7 +50,7 @@ it("labels each pool and explains the weekly block even with the whole short all
   });
   await open();
   screen.getByText("Billing pool 2");
-  screen.getByText(/Weekly limit exhausted/);
+  screen.getByText(/Weekly limit exhausted for this account.*isn’t included.*paid credits/);
   const bars = screen.getAllByRole("meter");
   expect(bars.map(bar => bar.getAttribute("aria-valuetext"))).toEqual(["0% used", "100% used", "99% used"]);
   screen.getByRole("meter", { name: /Model group · alpha/ });
@@ -108,8 +108,9 @@ it("distinguishes missing limits, a passive reset and a failed check", async () 
   await act(() => vi.advanceTimersByTimeAsync(3000));
   screen.getByText(/supply a new status line/);
   expect(refreshSubscription).toHaveBeenLastCalledWith("claude_code");
-  const goRow = within(screen.getByRole("region", { name: "OpenCode Go" }));
+  const goRow = within(screen.getByRole("region", { name: "OpenCode" }));
   goRow.getByText("Limits not reported.");
+  goRow.getByText(/can’t confirm a Go subscription/);
   expect(goRow.queryByRole("meter")).toBeNull();
 });
 
@@ -137,4 +138,20 @@ it("ages passive readings without another event or a provider check", async () =
   await act(() => vi.advanceTimersByTimeAsync(2000));
   expect(screen.getAllByText(/Stale/)).toHaveLength(2);
   expect(refreshSubscription).not.toHaveBeenCalled();
+});
+
+it("scopes exhaustion to the model group and warns about paid credits", async () => {
+  const meter = metersOf(state.subscriptions[0].snapshot!)[0];
+  meter.reading = { known: { usage: { percentage: { used: 100, native: { missing: "unsupported" } } }, window: "exhausted" } };
+  await open();
+  screen.getByText(/5-hour limit exhausted for model group alpha.*isn’t included.*paid credits/);
+});
+
+it("omits seconds for a day or more and keeps them below a day", () => {
+  const day = 86_400_000;
+  const long = 2 * day + 18 * 3_600_000 + 40 * 60_000;
+  expect(countdown(long + 59000)).toBe("2d 18h 40m");
+  expect(countdown(long)).toBe("2d 18h 40m");
+  expect(countdown(day)).toBe("1d 0h 0m");
+  expect(countdown(day - 1000)).toBe("23h 59m 59s");
 });

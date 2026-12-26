@@ -4,7 +4,7 @@ import type { ProviderIdV1 } from "./contracts";
 import { localTime, source, Usage } from "./Usage";
 import { signedIn, useSubscriptions, type Subscription } from "./useSubscriptions";
 
-const names = { codex: "Codex", claude_code: "Claude Code", open_code: "OpenCode Go" };
+const names = { codex: "Codex", claude_code: "Claude Code", open_code: "OpenCode" };
 
 function problemText(problem: Subscription["problem"]) {
   if (!problem) return null;
@@ -75,7 +75,7 @@ function Card({ value, now, refresh, resets }: {
           </div>;
         })}
         {provider === "claude_code" && <p>Limits update when Claude Code supplies a new reading through the optional status line helper. Set it up in Settings.</p>}
-        {provider === "open_code" && <p>OpenCode lists configured providers only. Check Go usage in your provider account.</p>}
+        {provider === "open_code" && <p>OpenCode lists configured providers only. It can’t confirm a Go subscription or report usage.</p>}
       </>}
       <div className="actions">
         <button aria-disabled={running > 0} onClick={() => !running && request()}>{issue ? "Retry" : "Refresh"}</button>

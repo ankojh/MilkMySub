@@ -9,9 +9,11 @@ export function localTime(at: string, timeZone?: string, locale?: string) {
 }
 
 export function countdown(ms: number) {
+  const days = Math.floor(ms / 86_400_000);
+  if (days) return `${days}d ${Math.floor(ms / 3_600_000) % 24}h ${Math.floor(ms / 60_000) % 60}m`;
   const seconds = Math.ceil(ms / 1000);
   const hours = Math.floor(seconds / 3600);
-  return [hours >= 24 && Math.floor(hours / 24) + "d", hours > 0 && hours % 24 + "h",
+  return [hours > 0 && hours + "h",
     Math.floor(seconds / 60) % 60 + "m", seconds % 60 + "s"].filter(Boolean).join(" ");
 }
 
@@ -73,6 +75,9 @@ export function Usage({ meter, now, refresh, passive, resets }: {
   const kind = known(meter.period);
   const name = kind === "weekly" ? "Weekly limit" : kind === "monthly" ? "Monthly limit" : period(meter);
   const label = name + " · " + scopeOf(meter);
+  const scope = known(meter.scope);
+  const appliesTo = typeof scope === "object" ? " for model group " + scope.model_group
+    : scope === "account" || scope === "workspace" ? " for this " + scope : "";
   return <div className={blocked ? "usage exhausted" : "usage"}>
     <div className="line">
       <h4>{label}</h4>
@@ -84,7 +89,7 @@ export function Usage({ meter, now, refresh, passive, resets }: {
       aria-valuetext={`${expired || stale ? "Last seen at " : ""}${used}% used`} />}
     <div role="status">
       {expired ? <strong>◷ Reset pending. {passive ? "Claude Code must supply a new status line reading." : "Waiting for new limits."}</strong>
-        : blocked ? <strong className="blocked">⚠ {name} exhausted. Usage is blocked until it resets.</strong>
+        : blocked ? <strong className="blocked">⚠ {name} exhausted{appliesTo}. Until it resets, further use isn’t included and may draw on paid credits.</strong>
         : stale && <strong>⚠ {stale}</strong>}
     </div>
     <div className="line">
