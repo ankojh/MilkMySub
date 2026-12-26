@@ -86,6 +86,18 @@ fn main() {
     if args.first().is_some_and(|arg| arg.ends_with(".js")) {
         args.remove(0); // Playing the part of `node script.js ...`.
     }
+    if args
+        == [
+            "--safe-mode",
+            "--setting-sources",
+            "",
+            "auth",
+            "status",
+            "--json",
+        ]
+    {
+        args.drain(..3);
+    }
     let me = env::current_exe().unwrap();
     append(me.with_extension("ran"));
     let mut out = io::stdout();
@@ -103,13 +115,18 @@ fn main() {
             out.flush().unwrap();
             exit(code.parse().unwrap());
         }
-        Some("exec") => {
+        Some("exec" | "-p") => {
             let mut input = String::new();
             io::stdin().read_to_string(&mut input).unwrap();
             let names = env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned());
+            let controls: HashMap<_, _> = env::vars_os()
+                .filter(|(key, _)| key.to_string_lossy().starts_with("CLAUDE_CODE_"))
+                .map(|(k, v)| (k.into_string().unwrap(), v.into_string().unwrap()))
+                .collect();
             let sent = json!({
                 "args": args,
                 "input": input,
+                "controls": controls,
                 "environment": names.collect::<Vec<_>>(),
                 "folder": env::current_dir().unwrap(),
                 "files": fs::read_dir(".").unwrap().count(),

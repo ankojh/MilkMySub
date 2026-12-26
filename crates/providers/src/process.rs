@@ -154,10 +154,10 @@ impl Tree {
         if operation == Operation::Start && !executable.permission.allows(executable.provider) {
             return Err(Outcome::NotCleared);
         }
-        Self::launch(executable, args).ok_or(Outcome::Unavailable)
+        Self::launch(executable, operation, args).ok_or(Outcome::Unavailable)
     }
 
-    fn launch(executable: &Executable, args: &[OsString]) -> Option<Self> {
+    fn launch(executable: &Executable, operation: Operation, args: &[OsString]) -> Option<Self> {
         let folder = empty_folder().ok()?;
         let mut command = Command::new(&executable.program);
         command
@@ -174,6 +174,9 @@ impl Tree {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if operation == Operation::Start && executable.provider == ProviderId::ClaudeCode {
+            command.envs(crate::claude::START_ENV.iter().copied());
+        }
         let mut command = CommandWrap::from(command);
         #[cfg(unix)]
         command.wrap(process_wrap::std::ProcessGroup::leader());

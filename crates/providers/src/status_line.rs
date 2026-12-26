@@ -146,6 +146,36 @@ impl StatusLine {
         }
     }
 
+    /// Safe mode still honors administrator policy. Reject the whole policy
+    /// directory, including links and unreadable paths. Only allow user
+    /// customizations that the isolated command explicitly switches off.
+    pub(crate) fn isolated_start(&self) -> bool {
+        let absent = |path: &Path| matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound);
+        if !self.folder.is_absolute()
+            || !absent(&self.managed)
+            || !absent(&self.folder.join("settings.local.json"))
+        {
+            return false;
+        }
+        let file = self.folder.join("settings.json");
+        if absent(&file) {
+            return true;
+        }
+        if !fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+            return false;
+        }
+        fs::read_to_string(file).is_ok_and(|text| {
+            members(&text).is_some_and(|all| {
+                all.iter().all(|item| {
+                    matches!(
+                        item.name.as_str(),
+                        "statusLine" | "hooks" | "enabledPlugins" | "$schema"
+                    )
+                })
+            })
+        })
+    }
+
     pub(crate) fn samples(&self) -> Samples {
         Samples::new(&self.data)
     }

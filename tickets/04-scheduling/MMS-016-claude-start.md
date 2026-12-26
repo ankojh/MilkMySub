@@ -21,11 +21,15 @@ A supported Claude Code account can receive a short one-turn request without usi
 
 ## Acceptance tests
 
-- [ ] A fixture with subscription sign-in, verified isolation, and fresh eligibility receives exactly one turn. A fixture with an API key, unknown billing mode, or a gateway receives none.
-- [ ] Test a signed-out response, an inaccessible usage source, a rate limit, an unsupported flag, and an interrupted turn. None can cause a second generation.
-- [ ] Prove that a configured fixture hook and a test MCP server never run. Verify no existing session or settings file changes.
-- [ ] Document an opt-in real-account check and the expected difference between request acceptance and a confirmed reset.
+- [x] A fixture with subscription sign-in, verified isolation, and fresh eligibility receives exactly one turn. A fixture with an API key, unknown billing mode, or a gateway receives none.
+- [x] Test a signed-out response, an inaccessible usage source, a rate limit, an unsupported flag, and an interrupted turn. None can cause a second generation.
+- [x] Prove that a configured fixture hook and a test MCP server never run. Verify no existing session or settings file changes.
+- [x] Document an opt-in real-account check and the expected difference between request acceptance and a confirmed reset.
 
 ## References
 
 [Claude CLI options](https://code.claude.com/docs/en/cli-reference) · [Claude subscription and API billing](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)
+
+## Verification
+
+Ubuntu 24.04 x64, fake accounts and clock, plus Claude Code 2.1.358 against a local mock with dummy credentials. See [isolation and retry observations](../../docs/providers/claude-code.md#local-isolation-check) and the [unrun live procedure](../../docs/providers/claude-live-start.md). The CLI adds first-run metadata to its internal state file. Subscription billing, managed policy and a real reset remain unverified. Automatic sending stays locked.

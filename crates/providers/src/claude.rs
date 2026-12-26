@@ -8,24 +8,26 @@ use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
     clock::utc,
-    compatibility::{claude_rule, compatibility},
+    compatibility::{claude_rule, compatibility, start_evidence},
     launch::Executable,
-    process::{Call, Operation, run},
+    process::{Call, Operation, Output, run},
     samples::{FIVE_HOURS, Limits, Link, Sample, WEEK},
+    start::send,
     status_line::StatusLine,
     values::{local_id, text},
 };
 use mms_domain::{
     AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
-    InstallationId, Meter, MeterId, Missing, Percentage, Period, Pool, ProviderId, Reading, Scope,
-    Snapshot, Source, Usage, UtcInstant, Version, Window,
+    InstallationId, Meter, MeterId, Missing, Percentage, Period, Permission, Pool, PoolId,
+    ProviderId, Reading, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant, Version,
+    Window,
     adapter::{
         Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
     },
 };
 use serde::Serialize;
 use serde_json::{Value, from_slice};
-use std::{num::NonZeroU32, sync::Arc, time::Duration};
+use std::{env, num::NonZeroU32, sync::Arc, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
@@ -49,10 +51,50 @@ pub enum NoLimits {
     StorageFailed,
 }
 
+// Checked with 2.1.358 against a loopback server. See docs/providers/claude-code.md.
+const PRINT: &[&str] = &[
+    "-p",
+    "--max-turns",
+    "1",
+    "--output-format",
+    "json",
+    "--tools",
+    "",
+    "--no-session-persistence",
+    "--safe-mode",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+    "--permission-mode",
+    "dontAsk",
+    "--setting-sources",
+    "",
+];
+
+pub(crate) const START_ENV: &[(&str, &str)] = &[
+    ("CLAUDE_CODE_MAX_RETRIES", "0"),
+    ("CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK", "1"),
+    ("CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK", "1"),
+    ("CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK", "1"),
+    ("CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE", "1"),
+    ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
+];
+
+/// What a supported usage source would have to confirm in addition to auth
+/// status. A passive sample cannot establish any of these facts (C2, C3).
+#[derive(Clone, Copy)]
+struct Eligibility {
+    link: Link,
+    pool: PoolId,
+    billing: Billing,
+    observed: UtcInstant,
+}
+
 pub struct Claude {
     catalog: Arc<Catalog>,
     clock: Arc<dyn WallClock>,
     status_line: StatusLine,
+    #[cfg(debug_assertions)]
+    fixture: Option<(Permission, Option<Eligibility>)>,
 }
 
 struct Account {
@@ -69,7 +111,47 @@ impl Claude {
             catalog,
             clock,
             status_line,
+            #[cfg(debug_assertions)]
+            fixture: None,
         }
+    }
+
+    /// Tests only. Bind a synthetic confirmation of inactivity and billing
+    /// to the sign-in at scheduling time, never the one seen at execution.
+    #[cfg(debug_assertions)]
+    pub fn with_fake_start(
+        mut self,
+        permission: Permission,
+        pool: PoolId,
+        billing: Billing,
+    ) -> Self {
+        self.fixture = Some((
+            permission,
+            self.status_line.samples().link().map(|link| Eligibility {
+                link,
+                pool,
+                billing,
+                observed: self.clock.now(),
+            }),
+        ));
+        self
+    }
+
+    fn evidence(&self, version: Option<&str>) -> StartEvidence {
+        let evidence = start_evidence(CLAUDE, version);
+        #[cfg(debug_assertions)]
+        if matches!(self.fixture, Some((_, Some(_)))) && evidence == StartEvidence::Incomplete {
+            return StartEvidence::Verified;
+        }
+        evidence
+    }
+
+    fn start_checks(&self) -> (Permission, Option<Eligibility>) {
+        #[cfg(debug_assertions)]
+        if let Some(fixture) = self.fixture {
+            return fixture;
+        }
+        (Permission::of(CLAUDE), None)
     }
 
     pub fn status_line(&self) -> &StatusLine {
@@ -110,7 +192,7 @@ impl Claude {
         let samples = self.status_line.samples();
         let link = samples.link();
         let limits = link.and_then(|link| samples.limits(link));
-        let account = self.account(&executable)?;
+        let account = self.account(&executable, false, &|| self.catalog.closing())?;
         let now = self.clock.now();
         let limits = match self.keep(&account, link, now) {
             Ok(link) => limits.map(|limits| (link, limits)).ok_or(NoLimits::Waiting),
@@ -160,17 +242,44 @@ impl Claude {
         }
     }
 
-    fn account(&self, executable: &Executable) -> Outcome<Account> {
+    fn account(
+        &self,
+        executable: &Executable,
+        isolated: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Outcome<Account> {
         let call = Call {
             operation: Operation::ReadAccount,
-            args: &["auth".into(), "status".into(), "--json".into()],
+            args: if isolated {
+                &[
+                    "--safe-mode".into(),
+                    "--setting-sources".into(),
+                    "".into(),
+                    "auth".into(),
+                    "status".into(),
+                    "--json".into(),
+                ]
+            } else {
+                &["auth".into(), "status".into(), "--json".into()]
+            },
             input: b"",
             timeout: Duration::from_secs(10),
             max_output: 256 * 1024,
         };
-        let (result, _) = run(executable, &call, &|| self.catalog.closing());
+        let (result, _) = run(executable, &call, cancelled);
         let output = result.map_err(|error| unanswered(error.outcome))?;
         let answer: Option<Value> = from_slice(&output.stdout).ok();
+        if isolated && let Some(value) = &answer {
+            if !value["apiKeySource"].is_null() {
+                return Err(AdapterError::NotASubscription);
+            }
+            if let Some(expires) = value["loginExpiresAt"].as_str()
+                && OffsetDateTime::parse(expires, &Rfc3339)
+                    .is_ok_and(|end| end <= self.clock.now().value())
+            {
+                return Err(AdapterError::ExpiredLogin);
+            }
+        }
         answer
             .and_then(|answer| account(&answer, output.code?))
             .ok_or(AdapterError::IncompatibleCli)
@@ -205,8 +314,64 @@ impl Adapter for Claude {
         Err(AdapterError::Unsupported)
     }
 
-    fn execute(&self, _: Request<'_>) -> Outcome<Receipt> {
-        Err(AdapterError::Unsupported)
+    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+        let (permission, eligibility) = self.start_checks();
+        if !permission.allows(CLAUDE) {
+            return Err(AdapterError::Unsupported);
+        }
+        // The runner strips these. Refuse instead of silently changing routes.
+        if env::vars_os().any(|(key, _)| {
+            let key = key.to_string_lossy().to_ascii_uppercase();
+            key.starts_with("ANTHROPIC_")
+                || (key.starts_with("CLAUDE_") && key != "CLAUDE_CONFIG_DIR")
+        }) {
+            return Err(AdapterError::NotASubscription);
+        }
+        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
+        let cancelled = || self.catalog.closing() || (request.cancelled)();
+        let (cli, installation) = self.catalog.installation(CLAUDE)?;
+        let evidence = self.evidence(cli.version());
+        if installation.id != request.installation || evidence == StartEvidence::UntestedVersion {
+            return Err(AdapterError::IncompatibleCli);
+        }
+        if evidence != StartEvidence::Verified {
+            return Err(AdapterError::UnavailableField);
+        }
+        let _busy = self.status_line.lock();
+        if !self.status_line.isolated_start() {
+            return Err(AdapterError::NotASubscription);
+        }
+        let proof = eligibility.ok_or(AdapterError::UnavailableField)?;
+        if proof.billing != Billing::Subscription {
+            return Err(AdapterError::NotASubscription);
+        }
+        let account = self.account(&cli, true, &cancelled)?;
+        match account.auth {
+            Auth::SignedOut => return Err(AdapterError::ExpiredLogin),
+            Auth::Subscription => {}
+            _ => return Err(AdapterError::NotASubscription),
+        }
+        if account.sign_in != Some(proof.link.sign_in)
+            || proof.pool != request.pool
+            || self.status_line.folder() != proof.link.folder
+            || self.status_line.samples().link() != Some(proof.link)
+        {
+            return Err(AdapterError::AccountChanged);
+        }
+        let age = self.clock.now().value() - proof.observed.value();
+        if !(time::Duration::ZERO..=time::Duration::seconds(60)).contains(&age) {
+            return Err(AdapterError::UnavailableField);
+        }
+        drop(_busy);
+        let args: Vec<_> = PRINT.iter().map(Into::into).collect();
+        send(
+            &cli.with_permission(permission),
+            &args,
+            &request,
+            &*self.clock,
+            &cancelled,
+            accepted,
+        )
     }
 }
 
@@ -347,4 +512,26 @@ fn meter(
             window: Window::Unknown,
         }),
     })
+}
+
+/// Ignore the response text and token counts. Neither proves a new window.
+fn accepted(output: &Output) -> bool {
+    #[derive(serde::Deserialize)]
+    struct ResultLine {
+        r#type: String,
+        subtype: String,
+        is_error: bool,
+        num_turns: u32,
+        stop_reason: String,
+        api_error_status: Option<u32>,
+    }
+    output.code == Some(0)
+        && from_slice::<ResultLine>(&output.stdout).is_ok_and(|line| {
+            line.r#type == "result"
+                && line.subtype == "success"
+                && !line.is_error
+                && line.num_turns == 1
+                && line.stop_reason == "end_turn"
+                && line.api_error_status.is_none()
+        })
 }

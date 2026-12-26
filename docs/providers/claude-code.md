@@ -105,6 +105,36 @@ A limit past its reset time is shown as expired, and one older than an hour as p
 - **Hooks, plugins and MCP servers** run in normal sessions. `--safe-mode` and `--strict-mcp-config` limit them. `--bare` also skips the subscription sign-in.
 - **Errors.** With `-p`, [check `is_error`](https://code.claude.com/docs/en/headless). `subtype` can still say `success`.
 
+## Locked print command
+
+The app refuses before running even a version check for a start. The shared runner checks permission again before launch. A change in permission alone would leave these independent reasons to send by hand:
+
+- **No fresh usage source (C2).** A status line observation cannot establish inactivity or prove which account paid. Check Usage in Claude. A reminder is safe even when the helper has no sample.
+- **Possible extra charges (C3).** The CLI cannot rule out usage credits. Check the provider's billing controls before sending anything yourself.
+- **Incompatible CLI or settings.** Only 2.1.358 was tested. Check the version and sign-in. Keep managed or unrecognized configurations in monitoring mode.
+
+The [manual procedure](claude-live-start.md) lists the exact print arguments and [environment controls](https://code.claude.com/docs/en/env-vars). The runner passes the approved message on stdin in a new empty directory and caps time and output. It never resumes a session. The isolated account check puts `--safe-mode --setting-sources ""` before `auth status --json`. It must show first-party Claude login and the scheduled sign-in's expiry hash. Safe mode preserves authentication according to CLI help. We have not confirmed subscription billing in print mode.
+
+A start refuses inherited `ANTHROPIC_*` and `CLAUDE_*` variables except the configuration directory. It refuses the local administrator directory, local settings overrides, unreadable or linked settings, and user settings other than the schema, status line, hooks and plugin enablement. This excludes key helpers and environment overrides. Non-file policy remains unverified (C5).
+
+Only a zero exit and a single successful JSON result with one turn, `end_turn`, no API error and `is_error: false` count as accepted. Token counts and cost estimates do not establish subscription use or a reset. The app discards response text. Anything else after launch counts as possibly sent, including a rate limit or interruption. Never resend. Print mode produced no status line observation. Only a later valid reading could confirm the reset.
+
+### Local isolation check
+
+Ubuntu 24.04 x64, Claude Code 2.1.358, disposable home and configuration, dummy key, local HTTP server on 127.0.0.1. Landlock restricted TCP connects to the mock port and a socket filter blocked datagram and non-IPv4 sockets. No account or live service was used. Outside CI, we compared ordinary JSON print mode with a one-turn limit against the full command.
+
+| Probe | Ordinary print | Isolated print |
+| --- | --- | --- |
+| SessionStart command and user MCP server | Both ran | Neither ran |
+| Instructions in config, parent and working folders, plus a user skill | All four markers sent | None sent |
+| Tools in request | 12 | 0 |
+| New session transcript | Yes | No |
+| Status line command | Did not run | Did not run |
+
+The existing transcript and `settings.json` stayed byte-for-byte unchanged in the isolated run. Claude still wrote internal state to `.claude.json`, including migration and built-in plugin metadata on first use. A second isolated invocation left the initialized JSON unchanged, including the MCP configuration. Safe mode disables installed custom plugins according to help. Built-in and managed plugins are outside that guarantee.
+
+With the isolated arguments but default retries, HTTP 500 caused eight requests before the 100-second cutoff. With the listed controls, success, HTTP 500, HTTP 429, an empty stream and a tool call each produced exactly one request. The requested shell command did not run. The tool case reported the turn limit, and the error responses could still say `success` with `is_error: true`. No supported response proved that all attempts were rejected.
+
 ## Gaps
 
 | ID | Gap | Needed |
@@ -113,3 +143,5 @@ A limit past its reset time is shown as expired, and one older than an hour as p
 | C2 | No read-only command for limits | A new CLI operation. Until then, the optional status line. Not tried in a signed-in session |
 | C3 | Whether usage credits are on | A supported way to read the setting |
 | C4 | Whether `loginExpiresAt` keeps exactly the same value during one sign-in. It is documented only as the latest expected end. If it moves, kept limits are dropped and shown as waiting, never attributed to another account | Repeated read-only checks with an authorized account |
+| C5 | Managed hooks can survive safe mode. Server policy, Windows registry and macOS profiles cannot be ruled out by inspecting the settings directory | A supported check for effective policy before launch |
+| C6 | Account or policy can change between status and print. Retry behavior and authentication were not verified on a subscription | A way to bind the request to the checked account and policy, and an authorized trial |

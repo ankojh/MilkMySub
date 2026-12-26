@@ -569,3 +569,244 @@ fn the_window_gets_the_recorded_payloads() {
     let recorded: Value = from_str(&fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(Value::Object(all), recorded);
 }
+
+mod start {
+    use super::*;
+    use mms_domain::{
+        AccountId, AccountRef, AllowanceId, Permission, PoolId, WorkspaceId,
+        adapter::{Receipt, Request},
+    };
+    use uuid::Uuid;
+
+    const OK: &str = r#"{"type":"result","subtype":"success","is_error":false,"num_turns":1,"stop_reason":"end_turn","result":"discard this"}"#;
+
+    fn pool() -> PoolId {
+        PoolId {
+            account: AccountRef {
+                billing_account: AccountId(Uuid::from_u128(1)),
+                workspace: WorkspaceId(Uuid::from_u128(2)),
+            },
+            allowance: AllowanceId(Uuid::from_u128(3)),
+        }
+    }
+
+    impl Fake {
+        fn cleared(mut self, billing: Billing) -> Self {
+            self.claude = self.claude.with_fake_start(
+                Permission::fake(ProviderId::ClaudeCode),
+                pool(),
+                billing,
+            );
+            self
+        }
+
+        fn request(&self) -> Request<'static> {
+            Request {
+                installation: self.claude.discover().unwrap()[0].id,
+                pool: pool(),
+                message: "Reply with OK.",
+                until: at(NOW + 120),
+                timeout_ms: 5000.try_into().unwrap(),
+                max_output_bytes: 4096.try_into().unwrap(),
+                cancelled: &|| false,
+            }
+        }
+
+        fn sent(&self) -> Vec<Value> {
+            fs::read_to_string(self.cli.with_extension("sent"))
+                .unwrap_or_default()
+                .lines()
+                .map(|line| from_str(line).unwrap())
+                .collect()
+        }
+    }
+
+    #[test]
+    fn permission_and_evidence_are_independent() {
+        let f = Fake::ready(TESTED);
+        let req = f.request();
+        let before = starts(&f.cli);
+        assert_eq!(f.claude.execute(req), Err(AdapterError::Unsupported));
+        assert_eq!(starts(&f.cli), before);
+        let f = Fake::new(TESTED).cleared(Billing::Subscription);
+        assert_eq!(
+            f.claude.execute(f.request()),
+            Err(AdapterError::UnavailableField)
+        );
+        assert!(f.sent().is_empty());
+    }
+
+    #[test]
+    fn one_isolated_turn_without_confirmation_matches_the_manual_check() {
+        let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+        let settings = f.home.path.join(".claude/settings.json");
+        let mut user: Value = from_str(&fs::read_to_string(&settings).unwrap()).unwrap();
+        user["hooks"] =
+            json!({"SessionStart":[{"hooks":[{"type":"command","command":"touch hook"}]}]});
+        f.settings(&user);
+        let session = f.home.path.join(".claude/existing.jsonl");
+        fs::write(&session, "existing").unwrap();
+        let before = fs::read(&settings).unwrap();
+        fs::write(f.cli.with_extension("answer"), format!("0\n{OK}")).unwrap();
+        let req = f.request();
+        let message = req.message;
+        assert_eq!(
+            f.claude.execute(req),
+            Ok(Receipt::Accepted { reset_at: None })
+        );
+        let sent = f.sent();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["files"], 0);
+        assert_eq!(sent[0]["input"], message);
+        assert_eq!(fs::read(&settings).unwrap(), before);
+        assert_eq!(fs::read_to_string(session).unwrap(), "existing");
+        assert!(!f.file("limits.json").exists());
+
+        let doc = include_str!("../../../docs/providers/claude-live-start.md");
+        let command = doc
+            .split_once("| env ")
+            .unwrap()
+            .1
+            .split_once("\n```")
+            .unwrap()
+            .0;
+        let (controls, args) = command.split_once("claude -p").unwrap();
+        let words = |s: &str| {
+            s.split_whitespace()
+                .filter(|w| *w != "\\")
+                .map(|w| w.trim_matches('"').to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(sent[0]["args"], json!(words(&format!("-p{args}"))));
+        let mut expected = json!({});
+        for pair in words(controls) {
+            let (k, v) = pair.split_once('=').unwrap();
+            expected[k] = json!(v);
+        }
+        assert_eq!(sent[0]["controls"], expected);
+    }
+
+    #[test]
+    fn uncertain_results_never_get_another_turn() {
+        for (code, answer) in [
+            ("0", OK.replace("false", "true")),
+            ("1", OK.into()),
+            ("1", r#"{"is_error":true,"api_error_status":429}"#.into()),
+            ("1", "unknown option".into()),
+            ("0", "{".into()),
+            ("0", OK.replace("end_turn", "tool_use")),
+            ("0", "x".repeat(8000)),
+            ("hang", String::new()),
+        ] {
+            let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+            fs::write(f.cli.with_extension("answer"), format!("{code}\n{answer}")).unwrap();
+            let mut req = f.request();
+            let interrupted = || f.cli.with_extension("sent").exists();
+            if code == "hang" {
+                req.cancelled = &interrupted;
+            }
+            assert_eq!(f.claude.execute(req), Ok(Receipt::Uncertain));
+            assert_eq!(f.sent().len(), 1);
+        }
+    }
+
+    #[test]
+    fn the_last_status_must_be_the_scheduled_subscription() {
+        use AdapterError::*;
+        for (code, fields, reason) in [
+            (
+                1,
+                json!({"loggedIn":false,"authMethod":"none"}),
+                ExpiredLogin,
+            ),
+            (0, json!({"authMethod":"api_key"}), NotASubscription),
+            (0, json!({"authMethod":"oauth_token"}), NotASubscription),
+            (0, json!({"authMethod":"api_key_helper"}), NotASubscription),
+            (0, json!({"apiProvider":"gateway"}), NotASubscription),
+            (
+                0,
+                json!({"apiKeySource":"ANTHROPIC_API_KEY"}),
+                NotASubscription,
+            ),
+            (0, json!({"loginExpiresAt":null}), AccountChanged),
+            (0, subscription("b"), AccountChanged),
+        ] {
+            let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+            let mut answer = subscription("a");
+            answer
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            f.answer(code, answer);
+            assert_eq!(f.claude.execute(f.request()), Err(reason));
+            assert!(f.sent().is_empty());
+        }
+    }
+
+    #[test]
+    fn unknown_routes_managed_settings_and_old_evidence_stop_before_print() {
+        use AdapterError::*;
+        for value in [
+            json!({"env":{"ANTHROPIC_BASE_URL":"gateway"}}),
+            json!({"apiKeyHelper":"test"}),
+            json!({"unknown":true}),
+        ] {
+            let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+            f.settings(&value);
+            assert_eq!(f.claude.execute(f.request()), Err(NotASubscription));
+            assert!(f.sent().is_empty());
+        }
+        let f = Fake::ready(TESTED).cleared(Billing::Unknown);
+        assert_eq!(f.claude.execute(f.request()), Err(NotASubscription));
+        assert!(f.sent().is_empty());
+        let f = Fake::ready("2.1.359").cleared(Billing::Subscription);
+        assert_eq!(f.claude.execute(f.request()), Err(IncompatibleCli));
+        assert!(f.sent().is_empty());
+        let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+        let mut req = f.request();
+        req.until = at(NOW);
+        assert_eq!(f.claude.execute(req), Err(Timeout));
+        f.clock.set_wall(at(NOW + 61));
+        assert_eq!(f.claude.execute(f.request()), Err(UnavailableField));
+        fs::create_dir(f.home.path.join("managed")).unwrap();
+        assert_eq!(f.claude.execute(f.request()), Err(NotASubscription));
+        assert!(f.sent().is_empty());
+    }
+
+    #[test]
+    fn route_variables_refuse_before_any_cli_runs() {
+        use std::{env, process::Command};
+        if env::var_os("MMS_CLAUDE_ROUTE_TEST").is_some() {
+            let f = Fake::ready(TESTED).cleared(Billing::Subscription);
+            let req = f.request();
+            let before = starts(&f.cli);
+            assert_eq!(f.claude.execute(req), Err(AdapterError::NotASubscription));
+            assert_eq!(starts(&f.cli), before);
+            return;
+        }
+        for name in [
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_AUTH_TOKEN",
+            "ANTHROPIC_BASE_URL",
+            "CLAUDE_CODE_USE_BEDROCK",
+            "CLAUDE_CODE_USE_VERTEX",
+            "CLAUDE_CODE_USE_FOUNDRY",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+        ] {
+            let child = Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "start::route_variables_refuse_before_any_cli_runs",
+                ])
+                .env("MMS_CLAUDE_ROUTE_TEST", "1")
+                .env(name, "dummy")
+                .output()
+                .unwrap();
+            assert!(
+                child.status.success()
+                    && String::from_utf8_lossy(&child.stdout).contains("1 passed"),
+                "{name}"
+            );
+        }
+    }
+}
