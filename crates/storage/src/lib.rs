@@ -1,1 +1,336 @@
-//! MilkMySub storage component.
+//! Local storage. Errors never grant permission to dispatch.
+mod ledger;
+pub use ledger::*;
+use mms_domain::{Field, Meter, PoolId, ProviderId, Snapshot, UtcInstant};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Serialize, de::DeserializeOwned};
+use std::{fs, path::Path, time::Duration};
+use time::{OffsetDateTime, macros::format_description};
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("cannot access the application data directory")]
+    Io(#[from] std::io::Error),
+    #[error("database operation failed")]
+    Database(#[from] rusqlite::Error),
+    #[error("unsupported database version, update MilkMySub")]
+    NewerSchema,
+    #[error("invalid normalized record")]
+    Invalid(#[from] serde_json::Error),
+    #[error("operation blocked by current ledger or schedule state")]
+    Blocked,
+}
+pub type Result<T> = std::result::Result<T, Error>;
+pub struct Store(Connection);
+
+const MIGRATIONS: &[&str] = &[include_str!("001.sql"), include_str!("002.sql")];
+
+fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let pending = migrations
+        .get(version as usize..)
+        .ok_or(Error::NewerSchema)?;
+    for (index, sql) in pending.iter().enumerate() {
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", version + index as u32 + 1)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+// Fixed-width UTC preserves chronological order, including fractional seconds.
+fn timestamp(t: OffsetDateTime) -> String {
+    t.format(format_description!(
+        "[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:9]Z"
+    ))
+    .expect("format UTC")
+}
+fn key(pool: PoolId) -> String {
+    format!(
+        "{}/{}/{}",
+        pool.account.billing_account.0, pool.account.workspace.0, pool.allowance.0
+    )
+}
+fn encode(value: &impl Serialize) -> Result<String> {
+    Ok(serde_json::to_string(value)?)
+}
+fn decode<T: DeserializeOwned>(text: String) -> Result<T> {
+    Ok(serde_json::from_str(&text)?)
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Preferences {
+    pub scheduling: bool,
+    /// Zero opts out of future samples.
+    pub retention_days: u16,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Schedule {
+    pub revision: u32,
+    pub zone: String,
+    /// Monday is bit zero.
+    pub weekdays: u8,
+    pub start_minute: u16,
+    pub end_minute: u16,
+}
+
+fn check_version(db: &Connection) -> Result<()> {
+    if db.pragma_query_value(None, "user_version", |r| r.get::<_, u32>(0))?
+        != MIGRATIONS.len() as u32
+    {
+        return Err(Error::NewerSchema);
+    }
+    Ok(())
+}
+
+impl Store {
+    // Another instance may have upgraded the schema since this one opened.
+    fn write(&mut self) -> Result<rusqlite::Transaction<'_>> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        check_version(&tx)?;
+        Ok(tx)
+    }
+
+    pub fn open(app_data: &Path) -> Result<Self> {
+        let dir = app_data.join("storage");
+        let file = dir.join("usage.sqlite3");
+        fs::create_dir_all(&dir)?;
+        if !dir.symlink_metadata()?.is_dir() {
+            return Err(Error::Blocked);
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+            // Closing a second file descriptor may release another SQLite
+            // connection's POSIX locks. Never open an existing file here.
+            match fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&file)
+            {
+                Ok(_) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if !file.symlink_metadata()?.is_file() {
+                        return Err(Error::Blocked);
+                    }
+                    fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let mut db = Connection::open(file)?;
+        db.busy_timeout(Duration::from_millis(500))?;
+        db.pragma_update(None, "foreign_keys", true)?;
+        db.pragma_update(None, "secure_delete", true)?;
+        migrate(&mut db, MIGRATIONS)?;
+        Ok(Self(db))
+    }
+    pub fn preferences(&self) -> Result<Preferences> {
+        Ok(self.0.query_row(
+            "SELECT scheduling,retention_days FROM preferences WHERE singleton=1",
+            [],
+            |r| {
+                Ok(Preferences {
+                    scheduling: r.get(0)?,
+                    retention_days: r.get(1)?,
+                })
+            },
+        )?)
+    }
+    pub fn set_preferences(&mut self, p: &Preferences) -> Result<()> {
+        let tx = self.write()?;
+        if tx.execute(
+            "UPDATE preferences SET scheduling=?,retention_days=? WHERE singleton=1",
+            params![p.scheduling, p.retention_days],
+        )? != 1
+        {
+            return Err(Error::Blocked);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Only typed fields cross the persistence boundary. Unassociated readings
+    /// cannot be attached to a billing pool or reused by a later login.
+    pub fn record(&mut self, snapshot: &Snapshot) -> Result<()> {
+        let tx = self.write()?;
+        let installation = &snapshot.installation;
+        let id = installation.id.0.to_string();
+        if tx.execute(
+            "INSERT INTO installations VALUES(?,?,?) ON CONFLICT(id) DO UPDATE
+             SET cli_version=excluded.cli_version WHERE provider=excluded.provider",
+            params![
+                id,
+                encode(&installation.provider)?,
+                encode(&installation.cli_version)?
+            ],
+        )? != 1
+        {
+            return Err(Error::Blocked);
+        }
+        if let Field::Known(account) = snapshot.account {
+            let owner = account.billing_account.0.to_string();
+            let workspace = account.workspace.0.to_string();
+            tx.execute(
+                "INSERT INTO accounts VALUES(?,?,?,?) ON CONFLICT(account,workspace)
+                 DO UPDATE SET label=excluded.label,plan=excluded.plan",
+                params![
+                    owner,
+                    workspace,
+                    encode(&snapshot.label)?,
+                    encode(&snapshot.plan)?
+                ],
+            )?;
+            let keep: bool =
+                tx.query_row("SELECT retention_days>0 FROM preferences", [], |r| r.get(0))?;
+            if let Field::Known(pools) = &snapshot.pools {
+                for (i, pool) in pools.iter().enumerate() {
+                    let Some(confirmed) = snapshot.confirmed_pool(i) else {
+                        continue;
+                    };
+                    let pool_key = key(confirmed);
+                    tx.execute(
+                        "INSERT INTO pools VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING",
+                        params![pool_key, owner, workspace, pool.allowance.0.to_string()],
+                    )?;
+                    if keep && let Field::Known(meters) = &pool.meters {
+                        for meter in meters {
+                            let Field::Known(at) = meter.observed_at else {
+                                continue;
+                            };
+                            tx.execute(
+                                "INSERT INTO observations(pool,installation,observed_at,meter)
+                                 VALUES(?,?,?,?)",
+                                params![pool_key, id, timestamp(at.value()), encode(meter)?],
+                            )?;
+                        }
+                    }
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn recent(&self, pool: PoolId, limit: u16) -> Result<Vec<Meter>> {
+        let mut query = self.0.prepare(
+            "SELECT meter FROM observations WHERE pool=? ORDER BY observed_at DESC,id DESC LIMIT ?",
+        )?;
+        query
+            .query_map(params![key(pool), limit], |r| r.get(0))?
+            .map(|v| decode(v?))
+            .collect()
+    }
+    pub fn cleanup_now(&mut self) -> Result<usize> {
+        self.cleanup_before(OffsetDateTime::now_utc())
+    }
+    pub fn cleanup(&mut self, now: UtcInstant) -> Result<usize> {
+        self.cleanup_before(now.value())
+    }
+    fn cleanup_before(&mut self, now: OffsetDateTime) -> Result<usize> {
+        let days = self.preferences()?.retention_days;
+        let cutoff = now.saturating_sub(time::Duration::days(days.into()));
+        let tx = self.write()?;
+        let removed = tx.execute(
+            "DELETE FROM observations WHERE id IN
+            (SELECT id FROM observations WHERE observed_at < ? ORDER BY observed_at LIMIT 500)",
+            [timestamp(cutoff)],
+        )?;
+        tx.commit()?;
+        Ok(removed)
+    }
+    pub fn clear_history(&mut self, provider: ProviderId) -> Result<usize> {
+        let tx = self.write()?;
+        let removed = tx.execute(
+            "DELETE FROM observations WHERE installation IN
+            (SELECT id FROM installations WHERE provider=?)",
+            [encode(&provider)?],
+        )?;
+        tx.commit()?;
+        Ok(removed)
+    }
+    pub fn save_schedule(
+        &mut self,
+        pool: PoolId,
+        s: &Schedule,
+        message: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.write()?;
+        let id = key(pool);
+        if tx.execute(
+            "INSERT INTO schedules VALUES(?,?,?,?,?,?) ON CONFLICT(pool) DO UPDATE SET
+            revision=excluded.revision,zone=excluded.zone,weekdays=excluded.weekdays,
+            start_minute=excluded.start_minute,end_minute=excluded.end_minute
+            WHERE excluded.revision>schedules.revision",
+            params![
+                id,
+                s.revision,
+                s.zone,
+                s.weekdays,
+                s.start_minute,
+                s.end_minute
+            ],
+        )? != 1
+        {
+            return Err(Error::Blocked);
+        }
+        tx.execute("DELETE FROM messages WHERE pool=?", [&id])?;
+        if let Some(body) = message {
+            tx.execute("INSERT INTO messages VALUES(?,?)", params![id, body])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn schedule(&self, pool: PoolId) -> Result<Option<Schedule>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT revision,zone,weekdays,start_minute,end_minute FROM schedules WHERE pool=?",
+                [key(pool)],
+                |r| {
+                    Ok(Schedule {
+                        revision: r.get(0)?,
+                        zone: r.get(1)?,
+                        weekdays: r.get(2)?,
+                        start_minute: r.get(3)?,
+                        end_minute: r.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+    pub fn message(&self, pool: PoolId) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row("SELECT body FROM messages WHERE pool=?", [key(pool)], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    /// Commit the pause first so a failed wipe cannot resume scheduled work.
+    pub fn reset(&mut self) -> Result<()> {
+        let pause = self.write()?;
+        pause.execute("UPDATE preferences SET scheduling=0", [])?;
+        pause.commit()?;
+        let tx = self.write()?;
+        if tx.query_row("SELECT scheduling FROM preferences", [], |r| {
+            r.get::<_, bool>(0)
+        })? {
+            return Err(Error::Blocked);
+        }
+        tx.execute_batch("DELETE FROM attempts; DELETE FROM observations; DELETE FROM messages;
+            DELETE FROM schedules; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
+            UPDATE preferences SET retention_days=30;")?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

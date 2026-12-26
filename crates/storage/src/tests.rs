@@ -1,0 +1,352 @@
+use super::*;
+use rusqlite::ErrorCode;
+use std::sync::Barrier;
+use tempfile::tempdir;
+use time::macros::date;
+
+fn at(hour: u8) -> UtcInstant {
+    format!("2026-01-01T{hour:02}:00:00Z").try_into().unwrap()
+}
+fn fixture() -> Snapshot {
+    let mut raw: serde_json::Value =
+        serde_json::from_str(include_str!("../../../fixtures/snapshots-v1.json")).unwrap();
+    let snapshot = &mut raw["multi_pool"];
+    snapshot["transcript"] = serde_json::json!("TRANSCRIPT_MARKER");
+    snapshot["installation"]["token"] = serde_json::json!("TOKEN_MARKER");
+    snapshot["pools"]["known"][0]["meters"]["known"][0]["raw"] =
+        serde_json::json!("CLI_OUTPUT_MARKER");
+    serde_json::from_value(snapshot.take()).unwrap()
+}
+fn setup(root: &Path) -> (Store, Slot) {
+    let mut db = Store::open(root).unwrap();
+    let snapshot = fixture();
+    db.record(&snapshot).unwrap();
+    let pool = snapshot.confirmed_pool(0).unwrap();
+    let slot = Slot {
+        pool,
+        kind: Action::Start,
+        start: at(7),
+        until: at(12),
+        work_date: date!(2026 - 01 - 01),
+        revision: 1,
+    };
+    db.save_schedule(
+        pool,
+        &Schedule {
+            revision: 1,
+            zone: "Asia/Kolkata".into(),
+            weekdays: 31,
+            start_minute: 540,
+            end_minute: 1080,
+        },
+        Some("USER_MESSAGE"),
+    )
+    .unwrap();
+    db.set_preferences(&Preferences {
+        scheduling: true,
+        retention_days: 30,
+    })
+    .unwrap();
+    (db, slot)
+}
+
+#[test]
+fn upgrade_reopens_identically_and_failed_ddl_rolls_back() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("storage");
+    fs::create_dir(&path).unwrap();
+    let file = path.join("usage.sqlite3");
+    let mut db = Connection::open(&file).unwrap();
+    migrate(&mut db, &MIGRATIONS[..1]).unwrap();
+    db.execute("UPDATE preferences SET retention_days=18", [])
+        .unwrap();
+    assert!(
+        migrate(
+            &mut db,
+            &[
+                MIGRATIONS[0],
+                MIGRATIONS[1],
+                "DELETE FROM preferences; INVALID SQL"
+            ]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        1
+    );
+    assert!(db.prepare("SELECT * FROM attempts").is_err());
+    drop(db);
+    let inspect = || {
+        let store = Store::open(dir.path()).unwrap();
+        assert_eq!(store.preferences().unwrap().retention_days, 18);
+        assert_eq!(
+            store
+                .0
+                .query_row("PRAGMA foreign_keys", [], |r| r.get::<_, i32>(0))
+                .unwrap(),
+            1
+        );
+        assert!(store.0.prepare("SELECT * FROM attempts").is_ok());
+        drop(store);
+        fs::read(&file).unwrap()
+    };
+    assert_eq!(inspect(), inspect());
+}
+
+#[test]
+fn two_connections_one_durable_claim() {
+    let dir = tempdir().unwrap();
+    let (first, slot) = setup(dir.path());
+    let second = Store::open(dir.path()).unwrap();
+    let gate = Barrier::new(2);
+    std::thread::scope(|scope| {
+        let race = |mut db: Store| {
+            gate.wait();
+            db.claim(slot, at(7)).unwrap()
+        };
+        let a = scope.spawn(move || race(first));
+        let b = scope.spawn(move || race(second));
+        assert_ne!(a.join().unwrap().is_some(), b.join().unwrap().is_some());
+    });
+    let mut db = Store::open(dir.path()).unwrap();
+    assert!(db.claim(slot, at(7)).unwrap().is_none());
+    let revised = Slot {
+        revision: 2,
+        start: at(8),
+        ..slot
+    };
+    assert!(db.overlaps_prior_revision(revised).unwrap());
+    assert!(
+        !db.overlaps_prior_revision(Slot {
+            start: at(12),
+            until: at(17),
+            ..revised
+        })
+        .unwrap()
+    );
+    assert_eq!(
+        db.schedule(slot.pool).unwrap().unwrap().zone,
+        "Asia/Kolkata"
+    );
+    assert_eq!(db.message(slot.pool).unwrap().unwrap(), "USER_MESSAGE");
+    assert!(db.preferences().unwrap().scheduling);
+    let ids = db.attempts(slot.pool, slot.work_date).unwrap();
+    assert_eq!(ids.len(), 1);
+    let id = ids[0];
+    assert!(
+        db.transition(id, State::Accepted, at(7), Reason::ProviderAccepted)
+            .is_err()
+    );
+    db.transition(id, State::Dispatching, at(7), Reason::Approved)
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    assert!(
+        db.transition(id, State::Dispatching, at(8), Reason::Approved)
+            .is_err()
+    );
+    db.transition(id, State::Uncertain, at(8), Reason::Interrupted)
+        .unwrap();
+    assert!(
+        db.transition(id, State::Failed, at(9), Reason::NotSent)
+            .is_err()
+    );
+    let events = db.history(id).unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(
+        events[2],
+        Transition {
+            state: State::Uncertain,
+            at: at(8),
+            reason: Reason::Interrupted
+        }
+    );
+}
+
+fn try_send(db: &mut Store, slot: Slot, sends: &mut usize) -> Result<()> {
+    let id = db.claim(slot, at(7))?.ok_or(Error::Blocked)?;
+    db.transition(id, State::Dispatching, at(7), Reason::Approved)?;
+    *sends += 1;
+    Ok(())
+}
+
+#[test]
+fn locked_full_and_future_ledgers_cannot_send() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let mut sends = 0;
+    let other = Store::open(dir.path()).unwrap();
+    other.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let Err(Error::Database(e)) = try_send(&mut db, slot, &mut sends) else {
+        panic!("expected busy")
+    };
+    assert_eq!(e.sqlite_error_code(), Some(ErrorCode::DatabaseBusy));
+    other.0.execute_batch("ROLLBACK").unwrap();
+    // Force a real SQLITE_FULL during the second transition, after reservation.
+    db.0.execute_batch(
+        "CREATE TABLE pressure(data BLOB);
+      CREATE TRIGGER fill AFTER INSERT ON transitions WHEN NEW.state='dispatching'
+      BEGIN INSERT INTO pressure VALUES(zeroblob(1048576)); END;
+      PRAGMA max_page_count=64;",
+    )
+    .unwrap();
+    let Err(Error::Database(e)) = try_send(&mut db, slot, &mut sends) else {
+        panic!("expected full")
+    };
+    assert_eq!(e.sqlite_error_code(), Some(ErrorCode::DiskFull));
+    let id = db.attempts(slot.pool, slot.work_date).unwrap()[0];
+    assert_eq!(db.history(id).unwrap().len(), 1);
+    other.0.execute_batch("PRAGMA user_version=999").unwrap();
+    assert!(matches!(
+        try_send(&mut db, slot, &mut sends),
+        Err(Error::NewerSchema)
+    ));
+    drop(other);
+    drop(db);
+    let file = dir.path().join("storage/usage.sqlite3");
+    let before = fs::read(&file).unwrap();
+    assert!(matches!(Store::open(dir.path()), Err(Error::NewerSchema)));
+    assert_eq!(before, fs::read(file).unwrap());
+    assert_eq!(sends, 0);
+}
+
+#[test]
+fn provider_clear_preserves_other_samples_and_claims() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    let mut other = fixture();
+    other.installation.provider = ProviderId::OpenCode;
+    other.installation.id = decode(r#""00000000-0000-4000-8000-000000000099""#.into()).unwrap();
+    db.record(&other).unwrap();
+    assert_eq!(db.recent(slot.pool, 20).unwrap().len(), 4);
+    assert_eq!(db.clear_history(ProviderId::Codex).unwrap(), 3);
+    assert_eq!(db.recent(slot.pool, 20).unwrap().len(), 2);
+    assert_eq!(db.history(id).unwrap()[0].state, State::Claimed);
+    assert!(db.claim(slot, at(7)).unwrap().is_none());
+    drop(db);
+    let file = dir.path().join("storage/usage.sqlite3");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(
+            file.parent()
+                .unwrap()
+                .metadata()
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+    }
+    let contents = fs::read(file).unwrap();
+    let text = String::from_utf8_lossy(&contents);
+    assert!(text.contains("USER_MESSAGE"));
+    assert!(!text.contains("_MARKER"));
+}
+
+#[test]
+fn bounded_retention_and_reset_pause_even_on_failure() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    assert_eq!(db.preferences().unwrap().retention_days, 30);
+    let id = db.claim(slot, at(7)).unwrap().unwrap();
+    db.0.execute_batch("INSERT INTO observations(pool,installation,observed_at,meter)
+        SELECT pool,installation,observed_at,meter FROM observations CROSS JOIN
+        (WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<170) SELECT * FROM n)").unwrap();
+    assert_eq!(
+        db.cleanup("2026-01-31T00:00:00Z".to_owned().try_into().unwrap())
+            .unwrap(),
+        0
+    );
+    let now = "2026-02-01T00:00:00Z".to_owned().try_into().unwrap();
+    assert_eq!(db.cleanup(now).unwrap(), 500);
+    assert_eq!(db.cleanup(now).unwrap(), 13);
+    db.0.execute_batch("CREATE TRIGGER break_reset BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT,'stop'); END").unwrap();
+    assert!(db.reset().is_err());
+    assert!(!db.preferences().unwrap().scheduling);
+    assert!(
+        db.transition(id, State::Dispatching, at(7), Reason::Approved)
+            .is_err()
+    );
+    db.0.execute_batch("DROP TRIGGER break_reset").unwrap();
+    db.reset().unwrap();
+    assert!(!db.preferences().unwrap().scheduling);
+    assert!(db.history(id).unwrap().is_empty());
+    assert!(db.message(slot.pool).unwrap().is_none());
+    assert!(db.schedule(slot.pool).unwrap().is_none());
+}
+
+#[test]
+fn revised_schedule_blocks_old_dispatch_and_terminal_states_stay_closed() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let old = db.claim(slot, at(7)).unwrap().unwrap();
+    let mut schedule = db.schedule(slot.pool).unwrap().unwrap();
+    schedule.revision += 1;
+    db.save_schedule(slot.pool, &schedule, None).unwrap();
+    assert!(
+        db.transition(old, State::Dispatching, at(7), Reason::Approved)
+            .is_err()
+    );
+    db.transition(old, State::Skipped, at(7), Reason::Ineligible)
+        .unwrap();
+    let revised = Slot {
+        revision: 2,
+        start: at(8),
+        ..slot
+    };
+    assert!(!db.overlaps_prior_revision(revised).unwrap());
+    for (hour, state, reason) in [
+        (8, State::Failed, Reason::NotSent),
+        (9, State::Accepted, Reason::ProviderAccepted),
+    ] {
+        let now = at(hour);
+        let id = db
+            .claim(
+                Slot {
+                    start: now,
+                    ..revised
+                },
+                now,
+            )
+            .unwrap()
+            .unwrap();
+        db.transition(id, State::Dispatching, now, Reason::Approved)
+            .unwrap();
+        db.transition(id, state, now, reason).unwrap();
+        assert!(
+            db.transition(id, State::Dispatching, now, Reason::Approved)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn missing_identity_and_disabled_history_create_no_samples() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    assert_eq!(
+        db.preferences().unwrap(),
+        Preferences {
+            scheduling: false,
+            retention_days: 30
+        }
+    );
+    let mut sample = fixture();
+    let pool = sample.confirmed_pool(0).unwrap();
+    sample.account = Field::Missing(mms_domain::Missing::Unverified);
+    db.record(&sample).unwrap();
+    assert!(db.recent(pool, 10).unwrap().is_empty());
+    db.set_preferences(&Preferences {
+        scheduling: false,
+        retention_days: 0,
+    })
+    .unwrap();
+    db.record(&fixture()).unwrap();
+    assert!(db.recent(pool, 10).unwrap().is_empty());
+}

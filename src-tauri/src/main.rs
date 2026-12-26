@@ -1,6 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use tauri::{Builder, Runtime};
+use tauri::{Builder, Manager, Runtime};
 
 #[tauri::command]
 fn app_version() -> &'static str {
@@ -18,6 +18,12 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 
 fn main() {
     configure(Builder::default())
+        .setup(|app| {
+            let mut store = mms_storage::Store::open(&app.path().app_data_dir()?)?;
+            store.cleanup_now()?;
+            app.manage(std::sync::Mutex::new(store));
+            Ok(())
+        })
         .run(context())
         .expect("could not start MilkMySub");
 }

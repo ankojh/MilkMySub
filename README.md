@@ -1,6 +1,6 @@
 # MilkMySub
 
-A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule, Activity and Settings currently show empty states. No account, provider CLI, Python or API key is needed. The shell makes no model requests and stores no subscription data.
+A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule, Activity and Settings currently show empty states. No account, provider CLI, Python or API key is needed. The shell creates a local SQLite database and makes no model requests.
 
 ## Develop
 
@@ -30,7 +30,7 @@ Run **`npm run verify`** for Rust formatting, TypeScript, Vite, UI tests, Clippy
 For headless work without desktop dependencies, run `cargo test --locked --workspace --exclude milkmysub`. Each library has its own Cargo test target.
 
 - `crates/domain` holds pure domain logic without OS or Tauri dependencies.
-- `crates/storage` is reserved for SQLite. No database is created yet.
+- `crates/storage` owns SQLite migrations, settings, history and the attempt ledger.
 - `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
@@ -44,4 +44,14 @@ The [Rust domain](crates/domain/src/lib.rs) and [TypeScript schema](src/contract
 
 Assign opaque local UUIDs. Reuse a billing account, workspace and allowance combination only for verified identifiers or an explicit link. Use a distinct local workspace for a personal account. Keep unresolved pools unconfirmed. Labels and installation IDs never establish a match. Keep model groups on separate meters.
 
-A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. No new desktop commands, permissions or persistence are enabled.
+A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. The contracts expose no new desktop commands or permissions.
+
+## Local storage
+
+At startup the host opens `storage/usage.sqlite3` inside the Tauri application data directory for `com.ankojh.milkmysub`. SQLite ships with the app. On Unix the storage directory is mode 0700 and the file is 0600. Windows inherits the user's application data permissions. Data is local and unencrypted. Keep secrets out of user-defined messages.
+
+The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup (including one on launch) removes at most 500 expired samples. Clearing history by provider keeps settings, other providers and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. These controls are backend operations. The webview has no database access.
+
+A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Never delete a ledger to resolve a lock.
+
+If startup fails, close other instances, check free space and application data permissions, then retry. A database from a newer release requires updating the app. Migrations roll back on failure. The app will not start with an unavailable ledger.

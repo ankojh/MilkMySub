@@ -21,7 +21,7 @@ Settings survive a restart. A user can delete local data. The scheduler can dete
 
 ## Acceptance tests
 
-- [ ] Migrate an earlier fixture twice and compare the result. A failed migration must roll back without losing settings.
-- [ ] Race two database connections for one slot. Only one claim can succeed. Reopen the database and repeat the claim.
-- [ ] Test a disk-full error, a locked file, and a database from a newer release. Block sends if the ledger is unavailable.
-- [ ] Clear samples for one provider. Verify that other providers and active claims remain intact. Search database fixtures for secret markers.
+- [x] Migrate an earlier fixture twice and compare the result. A failed migration must roll back without losing settings.
+- [x] Race two database connections for one slot. Only one claim can succeed. Reopen the database and repeat the claim.
+- [x] Test a disk-full error, a locked file, and a database from a newer release. Block sends if the ledger is unavailable.
+- [x] Clear samples for one provider. Verify that other providers and active claims remain intact. Search database fixtures for secret markers.
