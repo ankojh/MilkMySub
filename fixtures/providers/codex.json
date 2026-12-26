@@ -1,0 +1,247 @@
+{
+  "provenance": {
+    "cli_version": "0.180.0",
+    "date": "2026-12-26",
+    "schema": "codex app-server generate-json-schema: v2/GetAccountResponse.json, v2/GetAccountRateLimitsResponse.json",
+    "documentation": "https://developers.openai.com/codex/app-server",
+    "values": "synthetic"
+  },
+  "cases": {
+    "signed_out": {
+      "origin": "observed",
+      "account": {
+        "account": null,
+        "userId": null,
+        "requiresOpenaiAuth": true,
+        "workspaceRouting": null
+      },
+      "limits_error": {
+        "code": -32600,
+        "message": "codex account authentication required to read rate limits"
+      },
+      "expected": {
+        "auth": "signed_out",
+        "billing": "unknown",
+        "meters": [],
+        "error": "signed_out"
+      }
+    },
+    "short_and_weekly": {
+      "origin": "schema",
+      "account": {
+        "account": {
+          "type": "chatgpt",
+          "email": null,
+          "planType": "plus",
+          "workspaceName": null
+        },
+        "requiresOpenaiAuth": true
+      },
+      "limits": {
+        "accountId": null,
+        "ordinaryUsageAllowed": true,
+        "rateLimits": {
+          "limitId": "codex",
+          "limitName": null,
+          "planType": "plus",
+          "primary": {
+            "usedPercent": 25,
+            "windowDurationMins": 300,
+            "resetsAt": 1798286400
+          },
+          "secondary": {
+            "usedPercent": 80,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798588800
+          },
+          "credits": {
+            "hasCredits": false,
+            "unlimited": false,
+            "balance": null
+          },
+          "spendControlReached": null,
+          "rateLimitReachedType": null
+        },
+        "rateLimitsByLimitId": null
+      },
+      "expected": {
+        "auth": "chat_gpt",
+        "billing": "subscription",
+        "meters": [
+          {
+            "used": 25,
+            "duration_seconds": 18000,
+            "reset_at": "2026-12-26T12:00:00Z"
+          },
+          {
+            "used": 80,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-30T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "weekly_only": {
+      "origin": "schema",
+      "account": {
+        "account": {
+          "type": "chatgpt",
+          "email": null,
+          "planType": "pro",
+          "workspaceName": null
+        },
+        "requiresOpenaiAuth": true
+      },
+      "limits": {
+        "accountId": null,
+        "ordinaryUsageAllowed": true,
+        "rateLimits": {
+          "limitId": "codex",
+          "limitName": null,
+          "planType": "pro",
+          "primary": {
+            "usedPercent": 10,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798588800
+          },
+          "secondary": null,
+          "credits": {
+            "hasCredits": false,
+            "unlimited": false,
+            "balance": null
+          },
+          "spendControlReached": null,
+          "rateLimitReachedType": null
+        },
+        "rateLimitsByLimitId": null
+      },
+      "expected": {
+        "auth": "chat_gpt",
+        "billing": "subscription",
+        "meters": [
+          {
+            "used": 10,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-30T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "partial": {
+      "origin": "schema",
+      "account": {
+        "account": {
+          "type": "chatgpt",
+          "email": null,
+          "planType": "unknown",
+          "workspaceName": null
+        },
+        "requiresOpenaiAuth": true
+      },
+      "limits": {
+        "accountId": null,
+        "ordinaryUsageAllowed": null,
+        "rateLimits": {
+          "limitId": "codex",
+          "limitName": null,
+          "planType": null,
+          "primary": {
+            "usedPercent": 0,
+            "windowDurationMins": null,
+            "resetsAt": null
+          },
+          "secondary": null,
+          "credits": null,
+          "spendControlReached": null,
+          "rateLimitReachedType": null
+        },
+        "rateLimitsByLimitId": null
+      },
+      "expected": {
+        "auth": "chat_gpt",
+        "billing": "unknown",
+        "meters": [
+          {
+            "used": 0,
+            "duration_seconds": null,
+            "reset_at": null
+          }
+        ],
+        "error": null
+      }
+    },
+    "credits_available": {
+      "origin": "schema",
+      "account": {
+        "account": {
+          "type": "chatgpt",
+          "email": null,
+          "planType": "plus",
+          "workspaceName": null
+        },
+        "requiresOpenaiAuth": true
+      },
+      "limits": {
+        "accountId": null,
+        "ordinaryUsageAllowed": false,
+        "rateLimits": {
+          "limitId": "codex",
+          "limitName": null,
+          "planType": "plus",
+          "primary": {
+            "usedPercent": 100,
+            "windowDurationMins": 300,
+            "resetsAt": 1798286400
+          },
+          "secondary": {
+            "usedPercent": 40,
+            "windowDurationMins": 10080,
+            "resetsAt": 1798588800
+          },
+          "credits": {
+            "hasCredits": true,
+            "unlimited": false,
+            "balance": "10"
+          },
+          "spendControlReached": null,
+          "rateLimitReachedType": null
+        },
+        "rateLimitsByLimitId": null
+      },
+      "expected": {
+        "auth": "chat_gpt",
+        "billing": "mixed",
+        "meters": [
+          {
+            "used": 100,
+            "duration_seconds": 18000,
+            "reset_at": "2026-12-26T12:00:00Z"
+          },
+          {
+            "used": 40,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-30T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "metered": {
+      "origin": "schema",
+      "account": {
+        "account": {
+          "type": "apiKey"
+        },
+        "requiresOpenaiAuth": true
+      },
+      "expected": {
+        "auth": "api_key",
+        "billing": "metered",
+        "meters": [],
+        "error": null
+      }
+    }
+  }
+}

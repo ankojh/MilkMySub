@@ -21,7 +21,7 @@ Each adapter has a repeatable compatibility report. Agents know which fields and
 
 ## Acceptance tests
 
-- [ ] Each matrix row links to the provider documentation and a reproducible test or a named verification gap.
-- [ ] Reproduce signed-out, unsupported-version, partial-data, and metered-account cases with fixtures.
-- [ ] Show that discovery and inspection perform no model request. Record how a user can recover when a CLI lacks a required capability.
-- [ ] Give a clear go or no-go result for automated starts per tested version and plan. Track blockers separately for each provider.
+- [x] Each matrix row links to the provider documentation and a reproducible test or a named verification gap.
+- [x] Reproduce signed-out, unsupported-version, partial-data, and metered-account cases with fixtures.
+- [ ] Show that discovery and inspection perform no model request. Record how a user can recover when a CLI lacks a required capability. *Missing: shown for discovery and for signed-out inspection. Reading limits while signed in needs a trial with an authorized account. Recovery is recorded.*
+- [x] Give a clear go or no-go result for automated starts per tested version and plan. Track blockers separately for each provider.

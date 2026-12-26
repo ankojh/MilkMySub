@@ -36,7 +36,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 
 The host exposes only `app_version`, `storage_status` and `provider_clis`. The last accepts one operation, `discover`, and no path or argument. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
-Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. No provider CLI was run. Tests use a [fake one](crates/providers/fixtures/fake_cli.rs).
+Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. Tests use a [fake provider CLI](crates/providers/fixtures/fake_cli.rs).
 
 ## Subscription contracts (v1)
 
@@ -67,3 +67,5 @@ The [providers crate](crates/providers/src/lib.rs) finds `codex`, `claude` and `
 - Diagnostics hold only provider, operation, outcome, elapsed time and version. Raw output stays in memory.
 
 Windows has no check for folders that anyone can write to. The known folders and confirmation still apply there.
+
+Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts.

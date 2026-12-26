@@ -1,0 +1,140 @@
+{
+  "provenance": {
+    "cli_version": "1.19.6",
+    "date": "2026-12-26",
+    "schema": "`opencode auth list` prints text only. Styling was removed. The usage response needs a Go key, so the app cannot request it.",
+    "documentation": "https://opencode.ai/docs/console/go/",
+    "values": "synthetic"
+  },
+  "cases": {
+    "signed_out": {
+      "origin": "observed",
+      "exit_code": 0,
+      "auth_list": [
+        "0 credentials"
+      ],
+      "expected": {
+        "auth": "signed_out",
+        "billing": "unknown",
+        "meters": [],
+        "error": "signed_out"
+      }
+    },
+    "metered": {
+      "origin": "observed",
+      "exit_code": 0,
+      "auth_list": [
+        "0 credentials",
+        "Anthropic ANTHROPIC_API_KEY",
+        "1 environment variable"
+      ],
+      "expected": {
+        "auth": "other",
+        "billing": "unknown",
+        "meters": [],
+        "error": null
+      }
+    },
+    "go_listed_for_any_opencode_key": {
+      "origin": "observed",
+      "exit_code": 0,
+      "auth_list": [
+        "0 credentials",
+        "OpenCode Go OPENCODE_API_KEY",
+        "OpenCode OPENCODE_API_KEY",
+        "2 environment variables"
+      ],
+      "expected": {
+        "auth": "other",
+        "billing": "unknown",
+        "meters": [],
+        "error": null
+      }
+    },
+    "three_meters": {
+      "origin": "documentation",
+      "usage": {
+        "usage": {
+          "rolling": {
+            "status": "ok",
+            "percent": 30,
+            "resetsAt": "2026-12-26T12:00:00.000Z"
+          },
+          "weekly": {
+            "status": "rate-limited",
+            "percent": 100,
+            "resetsAt": "2026-12-28T00:00:00.000Z"
+          },
+          "monthly": {
+            "status": "ok",
+            "percent": 50,
+            "resetsAt": "2027-01-01T00:00:00.000Z"
+          }
+        }
+      },
+      "expected": {
+        "auth": null,
+        "billing": "unknown",
+        "meters": [
+          {
+            "used": 30,
+            "duration_seconds": 18000,
+            "reset_at": "2026-12-26T12:00:00Z"
+          },
+          {
+            "used": 100,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-28T00:00:00Z"
+          },
+          {
+            "used": 50,
+            "duration_seconds": null,
+            "reset_at": "2027-01-01T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "partial": {
+      "origin": "synthetic",
+      "usage": {
+        "usage": {
+          "weekly": {
+            "status": "ok",
+            "percent": 0,
+            "resetsAt": "2026-12-28T00:00:00.000Z"
+          }
+        }
+      },
+      "expected": {
+        "auth": null,
+        "billing": "unknown",
+        "meters": [
+          {
+            "used": 0,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-28T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "no_go_subscription": {
+      "origin": "documentation",
+      "http_status": 403,
+      "usage": {
+        "type": "error",
+        "error": {
+          "type": "EntitlementError",
+          "message": "OpenCode Go subscription required."
+        }
+      },
+      "expected": {
+        "auth": null,
+        "billing": "unknown",
+        "meters": [],
+        "error": "permission_denied"
+      }
+    }
+  }
+}

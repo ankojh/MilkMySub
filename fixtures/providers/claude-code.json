@@ -1,0 +1,141 @@
+{
+  "provenance": {
+    "cli_version": "2.1.358",
+    "date": "2026-12-26",
+    "schema": "No published schema for `claude auth status --json`. Shapes come from signed-out runs and runs with made-up keys. Local paths were removed.",
+    "documentation": "https://code.claude.com/docs/en/statusline",
+    "values": "synthetic"
+  },
+  "cases": {
+    "signed_out": {
+      "origin": "observed",
+      "exit_code": 1,
+      "account": {
+        "loggedIn": false,
+        "authMethod": "none",
+        "apiProvider": "firstParty",
+        "loginExpiresAt": null
+      },
+      "expected": {
+        "auth": "signed_out",
+        "billing": "unknown",
+        "meters": [],
+        "error": "signed_out"
+      }
+    },
+    "metered": {
+      "origin": "observed",
+      "exit_code": 0,
+      "account": {
+        "loggedIn": true,
+        "authMethod": "api_key",
+        "apiProvider": "firstParty",
+        "loginExpiresAt": null,
+        "apiKeySource": "ANTHROPIC_API_KEY"
+      },
+      "expected": {
+        "auth": "api_key",
+        "billing": "metered",
+        "meters": [],
+        "error": null
+      }
+    },
+    "cloud_provider": {
+      "origin": "observed",
+      "exit_code": 0,
+      "account": {
+        "loggedIn": true,
+        "authMethod": "third_party",
+        "apiProvider": "bedrock",
+        "loginExpiresAt": null
+      },
+      "expected": {
+        "auth": "bedrock",
+        "billing": "metered",
+        "meters": [],
+        "error": null
+      }
+    },
+    "token_without_plan": {
+      "origin": "observed",
+      "exit_code": 0,
+      "account": {
+        "loggedIn": true,
+        "authMethod": "oauth_token",
+        "apiProvider": "firstParty",
+        "loginExpiresAt": null
+      },
+      "expected": {
+        "auth": "other",
+        "billing": "unknown",
+        "meters": [],
+        "error": null
+      }
+    },
+    "short_and_weekly": {
+      "origin": "documentation",
+      "status_line": {
+        "rate_limits": {
+          "five_hour": {
+            "used_percentage": 23.5,
+            "resets_at": 1798286400
+          },
+          "seven_day": {
+            "used_percentage": 41.2,
+            "resets_at": 1798588800
+          }
+        }
+      },
+      "expected": {
+        "auth": null,
+        "billing": "unknown",
+        "meters": [
+          {
+            "used": 23.5,
+            "duration_seconds": 18000,
+            "reset_at": "2026-12-26T12:00:00Z"
+          },
+          {
+            "used": 41.2,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-30T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "partial": {
+      "origin": "documentation",
+      "status_line": {
+        "rate_limits": {
+          "seven_day": {
+            "used_percentage": 41.2,
+            "resets_at": 1798588800
+          }
+        }
+      },
+      "expected": {
+        "auth": null,
+        "billing": "unknown",
+        "meters": [
+          {
+            "used": 41.2,
+            "duration_seconds": 604800,
+            "reset_at": "2026-12-30T00:00:00Z"
+          }
+        ],
+        "error": null
+      }
+    },
+    "no_limits_yet": {
+      "origin": "documentation",
+      "status_line": {},
+      "expected": {
+        "auth": null,
+        "billing": "unknown",
+        "meters": [],
+        "error": null
+      }
+    }
+  }
+}

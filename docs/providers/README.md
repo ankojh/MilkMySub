@@ -1,0 +1,94 @@
+# Provider compatibility
+
+What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26. Nothing here was verified with a signed-in account.
+
+**No provider is cleared for automatic starts.** The app can still show usage where it is reported, plan a day, and remind the user to send the first message.
+
+| Provider and plan | Automatic start | Main reason |
+| --- | --- | --- |
+| Claude Code, Pro, Max, Ultra | **No-go** | [Anthropic does not permit](claude-code.md#automatic-starts) other apps to send requests through a subscription. |
+| Claude Code, verified Ultra account | **No-go** | The same, and it has no five-hour limit to start. |
+| Codex, Plus and Business Standard | **Unknown, so off** | [Two questions are open](codex.md#automatic-starts): permission, and proof that no period is running. |
+| Codex, Pro 100/200/500 and Business Premium | **No-go** | Weekly limit only. There is no five-hour period to start. |
+| Codex, other ChatGPT plans | **Unknown, so off** | Their period rules were not established. |
+| OpenCode Go, Go Plus, Go Teams | **No-go** | [The CLI does not report](opencode-go.md#automatic-starts) membership, limits or paid fallback. |
+| Any provider with an API key or cloud account | **No-go** | Metered. Each request costs money and there is no period to start. |
+
+The same decisions live in [compatibility.rs](../../crates/providers/src/compatibility.rs) with the text shown to users. A test fails if one changes to "go". A CLI version other than the tested one is unknown for everything beyond discovery.
+
+## Matrix
+
+| | Claude Code | Codex | OpenCode Go |
+| --- | --- | --- | --- |
+| Tested CLI version | 2.1.358 | 0.180.0 | 1.19.6 |
+| Tested OS | Ubuntu 24.04 x64 | Ubuntu 24.04 x64 | Ubuntu 24.04 x64 |
+| Login type | `claude auth status --json` ([details](claude-code.md#sign-in)) | App server `account/read` ([docs](https://developers.openai.com/codex/app-server)) | `opencode auth list`, text only ([docs](https://opencode.ai/docs/cli/)) |
+| Plan source | Gap C1 | `planType` in `account/read` ([docs](https://developers.openai.com/codex/app-server)) | None in the CLI. Gap O1 |
+| Limit source | [Status line](https://code.claude.com/docs/en/statusline) only, during a session. Gap C2 | App server `account/rateLimits/read` ([docs](https://developers.openai.com/codex/app-server)). Gap X1 | [Web endpoint](https://opencode.ai/docs/console/go/) that needs the Go key. Gap O2 |
+| Five-hour period starts | [With the first message](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work) | [With the first request after the last period ends](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex) | [With the first use of the allowance](https://opencode.ai/docs/console/go/) |
+| Unattended subscription request | [Not permitted for other apps](https://code.claude.com/docs/en/legal-and-compliance) | [Possible with the CLI](https://developers.openai.com/codex/noninteractive), permission unclear. Gap X2 | [Possible with the CLI](https://opencode.ai/docs/cli/), cannot be checked first |
+| Test | `claude` checks and [fixtures](../../fixtures/providers/claude-code.json) | `codex` checks and [fixtures](../../fixtures/providers/codex.json) | `opencode` checks and [fixtures](../../fixtures/providers/opencode-go.json) |
+
+macOS and Windows were not tested with real CLIs. Gaps are explained on each provider's page.
+
+## Evidence
+
+| Level | Meaning |
+| --- | --- |
+| Verified | Reproduced with the tested version. |
+| Documented | Stated by the provider or its schema. Not seen with a real account. |
+| Unknown | No sufficient evidence. Treated as unsupported. |
+| Unavailable | The CLI has no such operation. |
+| Not permitted | The provider's terms or documentation rule it out. |
+
+| Provider | Discover | Sign-in and plan | Limits | Automatic start |
+| --- | --- | --- | --- | --- |
+| Claude Code | Verified | Documented | Unavailable | Not permitted |
+| Codex | Verified | Documented | Documented | Unknown |
+| OpenCode Go | Verified | Unavailable | Unavailable | Unavailable |
+
+## Repeat the check
+
+Install the versions above anywhere, then pass their paths. Leave out any you do not have.
+
+```sh
+node scripts/check-provider-clis.mjs codex=/path/to/codex claude=/path/to/claude opencode=/path/to/opencode
+cargo test -p mms-providers --test compatibility
+```
+
+The script gives each CLI an empty home folder and none of your environment, so it never sees your sign-in. It compares the signed-out answers with the fixtures. On Linux with `strace` it also refuses and counts every connection.
+
+Result on 2026-12-26, signed out: all eight checks matched with every connection refused, so none of them needed a model request. Only the Codex app server tried to connect. It looks up `chatgpt.com` and `api.github.com` when it starts.
+
+The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know.
+
+**Not shown:** that reading limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
+
+## If a capability is missing
+
+| Case | What the user can do |
+| --- | --- |
+| CLI not found | Install it, or choose its path. |
+| Version not tested | Use the provider's own usage page. Monitoring returns once that version is audited. |
+| Signed out | Sign in with the CLI's own command. The app never asks for a key or token. |
+| No limits reported | Claude Code: set up the status line. Codex: Settings > Usage in ChatGPT. OpenCode Go: the Go page in its console. |
+| No automatic start | Set a reminder and send the first message yourself. |
+
+## Shared allowances
+
+- Claude, Claude Code and Claude Desktop [draw from one limit](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work).
+- ChatGPT and Codex [share an allowance](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-shared-usage-limits) on Plus with shared usage, Pro, and Business Standard and Premium. Instant text chats do not count.
+- Go models [share one allowance](https://opencode.ai/docs/console/go/). On Go Teams each member has their own.
+- OpenCode can hold keys and sign-ins for other providers. Whether such a sign-in uses an allowance another adapter tracks is not reported.
+
+| Provider | Field that can identify the allowance |
+| --- | --- |
+| Codex | `accountId` in `account/rateLimits/read`. It can be null. |
+| Claude Code | None confirmed. |
+| OpenCode Go | None in the CLI. |
+
+Email addresses, workspace names and plan names never merge two subscriptions. Without a stable field the pool stays unresolved until the user links it. One person can hold a personal and a workspace plan under the same address.
+
+## Tests with a real account
+
+None were run. A read-only trial needs an account whose owner agreed to it. Record only which fields were present, never their values. Any test that sends a message uses allowance and may cost money, so it stays opt-in, separate from this check and out of CI.
