@@ -27,7 +27,7 @@ Start the desktop app with **`npm run dev`**. It can run offline after installat
 
 Run **`npm run verify`** for Rust formatting, TypeScript, Vite, UI tests, Clippy, Rust tests and a debug desktop build with embedded assets. This produces an executable under `target/debug` without bundling an installer. [GitHub Actions](https://github.com/ankojh/MilkMySub/actions/workflows/verify.yml) runs the same command for pull requests and pushes to main on Linux, macOS and Windows.
 
-For headless work without desktop dependencies, run `cargo test --locked --workspace --exclude milkmysub`. Each library has its own Cargo test target. The four library boundaries are intentionally empty until their implementation tickets.
+For headless work without desktop dependencies, run `cargo test --locked --workspace --exclude milkmysub`. Each library has its own Cargo test target.
 
 - `crates/domain` holds pure domain logic without OS or Tauri dependencies.
 - `crates/storage` is reserved for SQLite. No database is created yet.
@@ -37,3 +37,11 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 The host exposes only `app_version`. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. No provider CLIs were tested.
+
+## Subscription contracts (v1)
+
+The [Rust domain](crates/domain/src/lib.rs) and [TypeScript schema](src/contracts.ts) share [synthetic snapshots](fixtures/snapshots-v1.json). Parse UI payloads with `snapshotV1.parse`. An unavailable field carries a reason. A known empty meter list means confirmed absence of limits. Plan names do not supply missing observations. Timestamps use RFC 3339 UTC with a trailing Z, durations use positive seconds and percentages range from 0 through 100.
+
+Assign opaque local UUIDs. Reuse a billing account, workspace and allowance combination only for verified identifiers or an explicit link. Use a distinct local workspace for a personal account. Keep unresolved pools unconfirmed. Labels and installation IDs never establish a match. Keep model groups on separate meters.
+
+A meter records its own source, observation time and freshness. Report an inactive window only with explicit evidence. Missing usage yields an unknown window, even with a reset. The inactivity check alone never authorizes a request. The adapter interface and fake clock are for testing without live CLIs. No new desktop commands, permissions or persistence are enabled.

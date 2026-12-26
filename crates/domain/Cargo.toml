@@ -2,3 +2,11 @@
 name = "mms-domain"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+time = { version = "0.3", features = ["parsing", "formatting"] }
+uuid = { version = "1", features = ["serde"] }
+
+[dev-dependencies]
+serde_json = "1"

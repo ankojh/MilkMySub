@@ -21,7 +21,7 @@ A provider can report partial data without a false balance, reset time, or accou
 
 ## Acceptance tests
 
-- [ ] Round-trip a multi-pool account, a weekly-only plan, an unknown plan, and an account with no reset time through Rust and TypeScript.
-- [ ] Reject negative values, nonfinite percentages, and invalid timestamps. Preserve valid zero and 100 percent.
-- [ ] Show that two CLIs can refer to one confirmed pool. Two accounts with the same label must stay separate.
-- [ ] A fixture with missing usage returns unknown. It cannot enable a scheduled request.
+- [x] Round-trip a multi-pool account, a weekly-only plan, an unknown plan, and an account with no reset time through Rust and TypeScript.
+- [x] Reject negative values, nonfinite percentages, and invalid timestamps. Preserve valid zero and 100 percent.
+- [x] Show that two CLIs can refer to one confirmed pool. Two accounts with the same label must stay separate.
+- [x] A fixture with missing usage returns unknown. It cannot enable a scheduled request.
