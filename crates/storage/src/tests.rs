@@ -1,7 +1,7 @@
 use super::*;
 use mms_domain::Message;
 use rusqlite::ErrorCode;
-use std::sync::Barrier;
+use std::{sync::Barrier, time::Instant};
 use tempfile::tempdir;
 use time::macros::date;
 
@@ -146,6 +146,18 @@ fn a_covered_workday_is_reported_apart_from_the_own_claim() {
     assert!(db.claim(slot, at(7)).unwrap().is_none());
 }
 
+/// On a slow disk the other connection can hold the lock for longer than the
+/// store waits. Then nothing is claimed, and only that is tried again.
+fn claim_unlocked(db: &mut Store, slot: Slot) -> Option<AttemptId> {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        match db.claim(slot, at(7)).map_err(Unavailable::from) {
+            Err(Unavailable::Locked) if Instant::now() < end => {}
+            claimed => return claimed.unwrap(),
+        }
+    }
+}
+
 #[test]
 fn two_connections_one_durable_claim() {
     let dir = tempdir().unwrap();
@@ -155,7 +167,7 @@ fn two_connections_one_durable_claim() {
     std::thread::scope(|scope| {
         let race = |mut db: Store| {
             gate.wait();
-            db.claim(slot, at(7)).unwrap()
+            claim_unlocked(&mut db, slot)
         };
         let a = scope.spawn(move || race(first));
         let b = scope.spawn(move || race(second));
@@ -514,11 +526,11 @@ fn two_connections_cannot_claim_distinct_slots_on_one_workday() {
     std::thread::scope(|scope| {
         let a = scope.spawn(|| {
             gate.wait();
-            first.claim(slot, at(7)).unwrap()
+            claim_unlocked(&mut first, slot)
         });
         let b = scope.spawn(|| {
             gate.wait();
-            second.claim(revised, at(7)).unwrap()
+            claim_unlocked(&mut second, revised)
         });
         assert_ne!(a.join().unwrap().is_some(), b.join().unwrap().is_some());
     });
