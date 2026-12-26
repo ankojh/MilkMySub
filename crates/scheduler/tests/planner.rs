@@ -664,3 +664,63 @@ fn the_list_of_zones_has_only_names_that_a_schedule_can_use() {
     assert_eq!(find_zone("europe/berlin").as_deref(), Some("Europe/Berlin"));
     assert_eq!((find_zone("Nowhere/City"), find_zone("")), (None, None));
 }
+
+#[test]
+fn a_chosen_time_needs_no_limits() {
+    let schedule = case(9 * HOUR, 18 * HOUR).zone("Europe/Berlin").schedule;
+    let at = |date, minute| chosen(&schedule, date, minute).map(text);
+    assert_eq!(at(DAY, 6 * HOUR).unwrap(), "2026-03-02T05:00:00Z");
+    // After the start of work means the evening before.
+    assert_eq!(at(DAY, 22 * HOUR).unwrap(), "2026-03-01T21:00:00Z");
+    // 02:30 does not exist on this day, and the next minute that does is 03:00.
+    let skipped = at(date!(2026 - 03 - 29), 2 * HOUR + 30);
+    assert_eq!(skipped.unwrap(), "2026-03-29T01:00:00Z");
+    // It exists twice on this one.
+    let twice = at(date!(2026 - 10 - 25), 2 * HOUR + 30);
+    assert_eq!(twice.unwrap(), "2026-10-25T00:30:00Z");
+    assert_eq!(at(DAY, 24 * HOUR), Err(Reason::InvalidTime));
+}
+
+#[test]
+fn quiet_hours_cross_midnight_and_both_clock_changes() {
+    let quiet = |hours, now| {
+        let until = quiet_until("Europe/Berlin", hours, utc(now)).unwrap();
+        until.map(text)
+    };
+    let until = |text: &str| Some(text.to_owned());
+    let night = (22 * HOUR, 7 * HOUR);
+    assert_eq!(quiet(night, "2026-03-02T20:59:59Z"), None);
+    let morning = until("2026-03-03T06:00:00Z");
+    for now in ["2026-03-02T21:00:00Z", "2026-03-03T05:59:59Z"] {
+        assert_eq!(quiet(night, now), morning, "{now}");
+    }
+    assert_eq!(quiet(night, "2026-03-03T06:00:00Z"), None);
+
+    // One hour less, then one hour more, and 07:00 on the wall both times.
+    let spring = until("2026-03-29T05:00:00Z");
+    assert_eq!(quiet(night, "2026-03-28T21:00:00Z"), spring);
+    assert_eq!(quiet(night, "2026-03-29T04:59:59Z"), spring);
+    assert_eq!(quiet(night, "2026-03-29T05:00:00Z"), None);
+    let autumn = until("2026-10-25T06:00:00Z");
+    assert_eq!(quiet(night, "2026-10-24T20:00:00Z"), autumn);
+    assert_eq!(quiet(night, "2026-10-25T05:59:59Z"), autumn);
+    assert_eq!(quiet(night, "2026-10-25T06:00:00Z"), None);
+
+    // An end that the clock skips, and one that it shows twice.
+    let short = (HOUR, 2 * HOUR + 30);
+    assert_eq!(
+        quiet(short, "2026-03-29T00:30:00Z"),
+        until("2026-03-29T01:00:00Z")
+    );
+    assert_eq!(
+        quiet(short, "2026-10-25T00:00:00Z"),
+        until("2026-10-25T00:30:00Z")
+    );
+    let noon = (12 * HOUR, 13 * HOUR);
+    assert_eq!(
+        quiet(noon, "2026-03-02T11:30:00Z"),
+        until("2026-03-02T12:00:00Z")
+    );
+    let refused = quiet_until("UTC", (60, 60), utc("2026-03-02T11:30:00Z"));
+    assert_eq!(refused, Err(Reason::InvalidTime));
+}

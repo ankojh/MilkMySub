@@ -1,4 +1,5 @@
 //! Fake CLIs and a fake clock. Nothing here waits for time to pass.
+mod remind;
 mod schedules;
 
 use mms_dispatch::{Change, Dispatcher, Event, Host, Schedules, Setup, Sources};
@@ -28,6 +29,19 @@ const ALL: [ProviderId; 3] = [CODEX, ProviderId::ClaudeCode, ProviderId::OpenCod
 const SHORT: &str = "/pools/known/0/meters/known/0";
 const WEEKLY: &str = "/pools/known/0/meters/known/1";
 const MESSAGE: &str = "synthetic private words";
+
+/// The window's tests read what is kept here, so that both sides agree on the
+/// shape. Set `MMS_WRITE_FIXTURE` to write it after a change.
+fn fixture(name: &str, value: &Value) {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+    let path = folder.join(name).with_extension("json");
+    if std::env::var_os("MMS_WRITE_FIXTURE").is_some() {
+        std::fs::write(&path, format!("{value}\n")).unwrap();
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    let kept: Value = serde_json::from_str(&kept).unwrap_or_default();
+    assert!(kept == *value, "run this test with MMS_WRITE_FIXTURE");
+}
 
 fn instant(text: &str) -> UtcInstant {
     text.to_owned().try_into().unwrap()
@@ -69,7 +83,7 @@ fn ready(provider: ProviderId, account: usize) -> Value {
 type Hook = Box<dyn Fn() + Send + Sync>;
 
 /// A fake CLI that counts, and that can do something while it "runs".
-struct Cli {
+pub struct Cli {
     answer: Mutex<Value>,
     clock: Arc<FakeClock>,
     error: Mutex<Option<AdapterError>>,
@@ -189,7 +203,7 @@ impl Adapter for Cli {
 type Ask<T> = Arc<Mutex<Box<dyn FnMut() -> T + Send>>>;
 
 /// One running app.
-struct App {
+pub struct App {
     clock: Arc<FakeClock>,
     ledger: Ledger,
     refresher: Arc<Refresher>,

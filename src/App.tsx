@@ -1,7 +1,10 @@
+import { Activity } from "./Activity";
 import { DesktopControls } from "./DesktopControls";
 import { useEffect, useRef, useState } from "react";
 import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
+import { Notices } from "./Notices";
 import { Overview } from "./Overview";
+import { History, Reminders, Report } from "./Reminders";
 import { Schedules } from "./Schedule";
 import { Providers, Setup } from "./Setup";
 import mark from "./mark.svg";
@@ -9,7 +12,7 @@ import mark from "./mark.svg";
 const pages = [
   ["Overview", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
   ["Schedule", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
-  ["Activity", "No activity yet", "There are no subscription checks or scheduled requests to show."],
+  ["Activity", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
   ["Settings", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
 ];
 
@@ -110,13 +113,14 @@ export function App() {
         aria-current={title === name ? "page" : undefined}>{name}</a>)}
     </nav>
     <StorageNotice />
+    <Notices />
     <main>
       <h1 ref={top} tabIndex={-1} aria-live="polite">{title}</h1>
       {unsaved && <p role="alert">This couldn’t be saved, so setup opens again next time.</p>}
-      {title === "Schedule" ? <Schedules empty={intro} /> : title !== "Overview" ? intro : finished === null ? null
+      {title === "Schedule" ? <Schedules empty={intro} /> : title === "Activity" ? <Activity empty={intro} /> : title !== "Overview" ? intro : finished === null ? null
         : finished ? <Overview resets={resets} empty={intro} /> : <Setup finish={finish} />}
       <DesktopControls page={title} />
-      {title === "Settings" && <Providers />}
+      {title === "Settings" && <><Providers /><Reminders /><History /><Report /></>}
     </main>
     <footer><Version /></footer>
   </>;

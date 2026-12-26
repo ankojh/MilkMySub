@@ -16,7 +16,7 @@ const keyOf = ({ pool }: Subscription) => JSON.stringify(pool);
 const list = (parts: string[]) => parts.length < 2 ? parts.join("")
   : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
 
-function useSchedules() {
+export function useSchedules() {
   const [view, setView] = useState<SchedulesV1 | null>();
   // An answer that was asked for before a later one or a change is old.
   const turn = useRef(0);
@@ -99,8 +99,16 @@ function status({ complete, enabled, outdated }: Saved) {
   return "Schedule saved, automatic sending is off";
 }
 
+/** When the app reminds the user to send the first message, or why it doesn’t. */
+export function ReminderText({ saved: { reminder }, chosen }: { saved: Saved; chosen: boolean }) {
+  if (!chosen) return "Off";
+  if (!reminder) return "None until the schedule is complete";
+  if (reminder.next) return <><At moment={reminder.next} /><small>Quiet hours and notifications are in <a href="#settings">Settings</a>.</small></>;
+  return <>None planned{reminder.why && <small><Why>{reminder.why}</Why></small>}</>;
+}
+
 /** Two allowances of one CLI need different names. */
-function nameOf({ uses, model_groups }: Subscription) {
+export function nameOf({ uses, model_groups }: Subscription) {
   return (list(uses.map(user => names[user.provider])) || "Unknown CLI")
     + (model_groups.length ? ` (${list(model_groups)})` : "");
 }
@@ -165,7 +173,7 @@ function Card({ subscription, name, view, change, read }: {
         <dt>{saved.enabled ? "Next request" : "Next possible request"}</dt>
         <dd>{next ? <At moment={next.request} /> : "None in the days shown below"}
           {next && !saved.enabled && <small>It isn’t sent while automatic sending is off.</small>}</dd>
-        <dt>Reminder</dt><dd>{form.reminder ? "Chosen. The app can’t show reminders yet." : "Off"}</dd>
+        <dt>Reminder</dt><dd><ReminderText saved={saved} chosen={form.reminder} /></dd>
       </dl>
       {saved.skipped && <p>The request for {dateText(saved.skipped)} is skipped.</p>}
     </>}

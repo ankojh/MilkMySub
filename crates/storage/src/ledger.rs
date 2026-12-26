@@ -221,8 +221,9 @@ impl Store {
             return Ok(None);
         }
         let inserted = tx.execute(
-            "INSERT INTO attempts(pool,kind,slot,until_at,work_date,revision)
-            VALUES(?,?,?,?,?,?) ON CONFLICT(pool,kind,slot) DO NOTHING",
+            "INSERT INTO attempts(pool,kind,slot,until_at,work_date,revision,provider,zone)
+            VALUES(?1,?2,?3,?4,?5,?6,(SELECT provider FROM plans WHERE pool=?1),
+            (SELECT zone FROM schedules WHERE pool=?1)) ON CONFLICT(pool,kind,slot) DO NOTHING",
             params![
                 key(slot.pool),
                 encode(&slot.kind)?,

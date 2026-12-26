@@ -658,6 +658,7 @@ fn an_upgrade_keeps_attempts_and_a_later_reading_confirms_only_their_own_period(
     let (mut db, slot) = setup(dir.path());
     let id = accepted(&mut db, slot);
     let before = db.history(id).unwrap();
+    before_activity(&db);
     db.0.execute_batch("DROP TABLE plans; DROP TABLE confirmations; PRAGMA user_version=5")
         .unwrap();
     drop(db);
@@ -750,6 +751,18 @@ fn a_restart_closes_open_attempts_once_and_never_frees_a_dispatched_one() {
     assert!(db.claim(later(other), at(8)).unwrap().is_some());
 }
 
+/// Takes back what the eighth migration added.
+fn before_activity(db: &Store) {
+    db.0.execute_batch(
+        "DROP TABLE blocks; DROP TABLE reminders;
+         ALTER TABLE attempts DROP COLUMN provider; ALTER TABLE attempts DROP COLUMN zone;
+         ALTER TABLE preferences DROP COLUMN quiet_start;
+         ALTER TABLE preferences DROP COLUMN quiet_end;
+         ALTER TABLE preferences DROP COLUMN reminder_details; PRAGMA user_version=7",
+    )
+    .unwrap();
+}
+
 fn chosen() -> Plan {
     Plan {
         provider: ProviderId::ClaudeCode,
@@ -774,6 +787,7 @@ fn saved(db: &Store, pool: PoolId) -> Saved {
 fn a_schedule_from_before_the_new_values_is_incomplete_and_can_be_completed() {
     let dir = tempdir().unwrap();
     let (db, slot) = setup(dir.path());
+    before_activity(&db);
     db.0.execute_batch("DROP TABLE plans; PRAGMA user_version=6")
         .unwrap();
     drop(db);
@@ -967,3 +981,5 @@ fn a_new_link_and_a_reset_remove_the_whole_schedule() {
     db.reset().unwrap();
     assert_eq!((db.plans().unwrap().len(), count(&db)), (0, 0));
 }
+
+mod activity;

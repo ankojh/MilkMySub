@@ -1,7 +1,8 @@
 //! Connects the scheduler loop to the desktop app.
 use super::*;
 use mms_dispatch::{
-    Dispatcher, Form, Host, Preview, Refused as NotSaved, Schedules, Setup as Plan, Sources, View,
+    Dispatcher, Form, Host, Preview, Refused as NotSaved, Reminders, Schedules, Setup as Plan,
+    Sources, View,
 };
 use mms_domain::{Permission, PoolId};
 
@@ -93,7 +94,15 @@ pub async fn save_schedule<R: Runtime>(
     form: Form,
     schedules: Shared<'_>,
 ) -> Result<View, NotSaved> {
-    change(app, schedules, move |s| s.save(pool, revision, &form)).await
+    let reminder = form.reminder;
+    let view = change(app.clone(), schedules, move |s| {
+        s.save(pool, revision, &form)
+    })
+    .await?;
+    if reminder && let Some(reminders) = app.try_state::<Arc<Reminders>>() {
+        reminders.ask();
+    }
+    Ok(view)
 }
 
 /// `first` is the time that the user has confirmed.
@@ -173,10 +182,16 @@ pub fn wake<R: Runtime>(app: &AppHandle<R>) {
     if let Some(dispatcher) = app.try_state::<Arc<Dispatcher>>() {
         dispatcher.wake();
     }
+    if let Some(reminders) = app.try_state::<Arc<Reminders>>() {
+        reminders.wake();
+    }
 }
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
     if let Some(dispatcher) = app.try_state::<Arc<Dispatcher>>() {
         dispatcher.stop();
+    }
+    if let Some(reminders) = app.try_state::<Arc<Reminders>>() {
+        reminders.stop();
     }
 }

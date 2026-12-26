@@ -292,7 +292,7 @@ it("explains a CLI without a schedule, and looks again after changes", async () 
   screen.getByText(/No account ID\. Use an alarm\./);
   shown = view("on");
   const events = vi.mocked(listen).mock.calls;
-  expect(events.map(([name]) => name)).toEqual(["subscriptions", "desktop-status", "scheduler"]);
+  expect(events.map(([name]) => name)).toEqual(["subscriptions", "desktop-status", "scheduler", "reminders"]);
   act(() => (events[0][1] as () => void)());
   await screen.findByText("Automatic sending is on");
 });

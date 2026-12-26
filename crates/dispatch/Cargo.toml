@@ -9,10 +9,10 @@ mms-refresh = { path = "../refresh" }
 mms-scheduler = { path = "../scheduler" }
 mms-storage = { path = "../storage" }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 time = { version = "0.3", features = ["macros", "parsing"] }
 
 [dev-dependencies]
 mms-domain = { path = "../domain", features = ["fake-permission"] }
 rusqlite = "0.44"
-serde_json = "1"
 tempfile = "3"

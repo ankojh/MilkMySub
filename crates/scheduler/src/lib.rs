@@ -259,6 +259,37 @@ pub fn workday(schedule: &Schedule, breaks: &[Break], date: Date) -> Result<Work
 
 pub use day::works_on;
 
+/// When the chosen `minute` comes for this workday. Unlike [`plan`] it needs no
+/// limits, so it says nothing about whether a request helps then.
+pub fn chosen(schedule: &Schedule, date: Date, minute: u16) -> Result<UtcInstant, Reason> {
+    let zone = Zone::find(&schedule.zone).ok_or(Reason::UnknownZone)?;
+    zone::utc(day::request(schedule, &zone, date, minute)?.unix)
+}
+
+/// The end of the quiet hours that `now` lies in. They repeat each day by the
+/// clock in `zone`, and an end that is not after the start is on the next day.
+pub fn quiet_until(
+    zone: &str,
+    (start, end): (u16, u16),
+    now: UtcInstant,
+) -> Result<Option<UtcInstant>, Reason> {
+    if start >= DAY_MINUTES || end >= DAY_MINUTES || start == end {
+        return Err(Reason::InvalidTime);
+    }
+    let today = local(zone, now).ok_or(Reason::UnknownZone)?.date();
+    let zone = Zone::find(zone).ok_or(Reason::UnknownZone)?;
+    let length = (end + DAY_MINUTES - start) % DAY_MINUTES;
+    for date in [today.previous_day(), Some(today)].into_iter().flatten() {
+        let from = zone.at(date, start.into())?.unix;
+        let until = zone.at(date, i32::from(start) + i32::from(length))?.unix;
+        let at = now.value().unix_timestamp();
+        if from <= at && at < until {
+            return zone::utc(until).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 /// Plans the shift that starts on `work_date`, a local date.
 pub fn plan(input: &Input<'_>, work_date: Date) -> Result<Plan, Reason> {
     let zone = Zone::find(&input.schedule.zone).ok_or(Reason::UnknownZone)?;

@@ -2,9 +2,9 @@ import type { ExplanationV1, MomentV1, PreviewV1 } from "./contracts";
 import { Time } from "./checked";
 
 /** Only writes the date. The host has already put it in the schedule’s zone. */
-export function dateText(date: string) {
+export function dateText(date: string, year?: "numeric") {
   return new Date(date + "T12:00:00Z").toLocaleDateString(undefined,
-    { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+    { weekday: "short", day: "numeric", month: "short", year, timeZone: "UTC" });
 }
 export function duration(minutes: number) {
   const [hours, rest] = [Math.floor(minutes / 60), minutes % 60];

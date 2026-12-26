@@ -196,7 +196,7 @@ export function ScheduleForm({ subscription, zone, save, cancel, reload }: {
       <legend>Reminder</legend>
       <label><input type="checkbox" checked={form.reminder} {...tied("reminder", true)}
         onChange={e => change({ reminder: e.target.checked })} /> Remind me to send the first message myself</label>
-      {hint("reminder", "The app can’t show reminders yet. It saves your choice for the version that can.")}
+      {hint("reminder", "Works while automatic sending is off or paused, as long as MilkMySub is running. It also tells you before a limit resets during work, when your sign-in has expired and when a planned request didn’t start: at most one of each kind per workday. It never sends anything.")}
     </fieldset>
 
     <p>{subscription.saved?.enabled

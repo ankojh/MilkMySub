@@ -3,10 +3,11 @@ import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
 import {
-  claudeV1, codexV1, decisionV1, installationsV1, notReadV1, openCodeV1, previewV1, refusedV1, scheduleRefusedV1,
+  activityV1, claudeV1, codexV1, decisionV1, installationsV1, noticesV1, notReadV1, openCodeV1, previewV1, refusedV1,
+  reminderChoicesV1, scheduleRefusedV1,
   schedulesV1, setupStateV1, setupV1, subscriptionsV1, unusableV1,
-  type ClaudeV1, type CodexV1, type InstallationsV1, type OpenCodeV1, type PoolIdV1, type PreviewV1,
-  type ProviderIdV1, type ScheduleFormV1, type ScheduleRefusedV1, type SchedulesV1, type SetupStateV1, type SetupV1,
+  type ActivityV1, type ClaudeV1, type CodexV1, type InstallationsV1, type NoticesV1, type OpenCodeV1, type OutcomeV1,
+  type PoolIdV1, type PreviewV1, type ProviderIdV1, type ReminderChoicesV1, type ScheduleFormV1, type ScheduleRefusedV1, type SchedulesV1, type SetupStateV1, type SetupV1,
   type SubscriptionsV1, type UnusableV1,
 } from "./contracts";
 
@@ -182,8 +183,55 @@ export const disableSchedule = (pool: PoolIdV1 | null) => changed("disable_sched
 export const skipRequest = (pool: PoolIdV1, revision: number, workDate: string | null) =>
   changed("skip_request", { pool, revision, workDate });
 
-/** Calls after everything that can change what the schedule page shows. */
+/** Calls after everything that can change what the schedule page and Activity show. */
 export async function onScheduleChange(look: () => void) {
-  const stops = await Promise.all(["subscriptions", "desktop-status", "scheduler"].map(name => listen(name, look)));
+  const names = ["subscriptions", "desktop-status", "scheduler", "reminders"];
+  const stops = await Promise.all(names.map(name => listen(name, look)));
   return () => stops.forEach(stop => stop());
+}
+
+/** Dates are workdays, both included. */
+export interface ActivityFilter {
+  provider: ProviderIdV1 | null; outcome: OutcomeV1 | null; from: string | null; until: string | null;
+}
+/** Reads the ledger. It runs nothing. */
+export async function readActivity(filter: ActivityFilter, limit: number): Promise<ActivityV1> {
+  return activityV1.parse(await invoke("activity", { filter, limit }));
+}
+
+export async function readNotices(): Promise<NoticesV1> {
+  return noticesV1.parse(await invoke("notices"));
+}
+/** Returns those that are left. */
+export async function dismissNotice(number: number): Promise<NoticesV1> {
+  return noticesV1.parse(await invoke("dismiss_notice", { number }));
+}
+export const onNotices = (look: () => void) => listen("reminders", look);
+
+export async function readReminderChoices(): Promise<ReminderChoicesV1> {
+  return reminderChoicesV1.parse(await invoke("reminder_choices"));
+}
+/** Rejects when nothing was saved. */
+export async function chooseReminders(chosen: Pick<ReminderChoicesV1, "quiet" | "details">): Promise<ReminderChoicesV1> {
+  return reminderChoicesV1.parse(await invoke("choose_reminders", { chosen }));
+}
+/** Whether the system took it. Nobody can tell whether it was seen. */
+export async function tryNotification(): Promise<boolean> {
+  return z.boolean().parse(await invoke("try_notification"));
+}
+
+/** These two return whether it was done. */
+export async function keepHistory(days: number): Promise<boolean> {
+  return z.boolean().parse(await invoke("keep_history", { days }));
+}
+export async function clearHistory(): Promise<boolean> {
+  return z.boolean().parse(await invoke("clear_history"));
+}
+
+export async function readReport(): Promise<string> {
+  return z.string().parse(await invoke("report"));
+}
+/** Saves the report that was read last to a file the user picks. False when they cancel. */
+export async function saveReport(): Promise<boolean> {
+  return z.boolean().parse(await invoke("save_report"));
 }

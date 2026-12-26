@@ -15,6 +15,9 @@ function host(version: () => Promise<unknown>, storage: () => Promise<unknown> =
     if (cmd === "app_version") return version();
     if (cmd === "subscriptions") return { version: "v1", revision: 0, subscriptions: [] };
     if (cmd === "schedules") return { readable: true, unsaved: false, zone: "UTC", grace_minutes: 10, subscriptions: [], unplanned: [] };
+    if (cmd === "activity") return { rows: [], more: false };
+    if (cmd === "notices") return [];
+    if (cmd === "reminder_choices") return { quiet: null, details: false, retention_days: 30, access: "unknown" };
     // Every provider was disconnected here, so nothing is read.
     if (cmd === "setup_state") return { finished: true, connections: ["codex", "claude_code", "open_code"]
       .map(provider => ({ provider, connected: false })) };
@@ -46,7 +49,8 @@ it("opens offline and reaches each empty page by keyboard", async () => {
   screen.getByRole("button", { name: "Connect Claude Code" });
   screen.getByRole("button", { name: "Connect OpenCode" });
   expect(new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd))).toEqual(
-    new Set(["desktop_status", "app_version", "storage_status", "setup_state", "subscriptions", "schedules", "claude_status_line"]));
+    new Set(["desktop_status", "app_version", "storage_status", "setup_state", "subscriptions", "schedules", "claude_status_line",
+      "activity", "notices", "reminder_choices"]));
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {

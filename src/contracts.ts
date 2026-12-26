@@ -184,15 +184,17 @@ export const previewV1 = z.strictObject({
   }).nullable(),
 });
 
+const uses = z.array(z.strictObject({
+  provider: providerId, label: field(z.string()), plan: field(z.string()),
+  seen: z.boolean(), locked: explanation.nullable(),
+}));
+
 export const schedulesV1 = z.strictObject({
   readable: z.boolean(), unsaved: z.boolean(), zone: z.string().nullable(),
   grace_minutes: z.int().nonnegative(),
   subscriptions: z.array(z.strictObject({
     pool: poolId,
-    uses: z.array(z.strictObject({
-      provider: providerId, label: field(z.string()), plan: field(z.string()),
-      seen: z.boolean(), locked: explanation.nullable(),
-    })),
+    uses,
     model_groups: z.array(z.string()),
     form: scheduleFormV1,
     saved: z.strictObject({
@@ -200,6 +202,7 @@ export const schedulesV1 = z.strictObject({
       skipped: z.iso.date().nullable(),
       next: z.strictObject({ work_date: z.iso.date(), request: moment }).nullable(),
       obstacles: z.array(explanation), preview: previewV1.nullable(),
+      reminder: z.strictObject({ on: z.boolean(), next: moment.nullable(), why: explanation.nullable() }).nullable(),
     }).nullable(),
   })),
   unplanned: z.array(z.strictObject({ provider: providerId, why: explanation })),
@@ -212,6 +215,33 @@ export const scheduleRefusedV1 = z.union([
   z.strictObject({ not_possible: z.array(explanation) }),
 ]);
 
+const outcome = z.enum(["open", "accepted", "confirmed", "uncertain", "skipped", "failed", "blocked"]);
+/** Requests that ran or did not, the newest first. The clock is that of the schedule’s zone at that time. */
+export const activityV1 = z.strictObject({
+  rows: z.array(z.strictObject({
+    provider: providerId.nullable(), uses, work_date: z.iso.date(), zone: z.string(),
+    planned: moment, sent: moment.nullable(), reset: moment.nullable(),
+    outcome, why: explanation,
+  })),
+  more: z.boolean(),
+});
+
+/** Reminders that still help. The host drops the others. */
+export const noticesV1 = z.array(z.strictObject({
+  number: z.int().positive(), event: z.enum(["start", "reset", "sign_in", "blocked"]),
+  provider: providerId, label: field(z.string()), zone: z.string(), at: moment,
+  text: z.string(), instead: z.string(), handed: z.boolean(),
+}));
+export const reminderChoicesV1 = z.strictObject({
+  quiet: z.tuple([z.string(), z.string()]).nullable(), details: z.boolean(),
+  retention_days: z.int().nonnegative(),
+  access: z.enum(["granted", "denied", "unknown", "no_service"]),
+});
+
+export type ActivityV1 = z.infer<typeof activityV1>;
+export type OutcomeV1 = z.infer<typeof outcome>;
+export type NoticesV1 = z.infer<typeof noticesV1>;
+export type ReminderChoicesV1 = z.infer<typeof reminderChoicesV1>;
 export type SchedulesV1 = z.infer<typeof schedulesV1>;
 export type ScheduleFormV1 = z.infer<typeof scheduleFormV1>;
 export type PreviewV1 = z.infer<typeof previewV1>;

@@ -1,8 +1,10 @@
 //! Local storage. Errors never grant permission to dispatch.
+mod activity;
 mod ledger;
 mod links;
 mod plans;
 mod setup;
+pub use activity::*;
 pub use ledger::*;
 pub use links::PoolUse;
 pub use mms_domain::Schedule;
@@ -75,6 +77,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("005.sql"),
     include_str!("006.sql"),
     include_str!("007.sql"),
+    include_str!("008.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -317,9 +320,12 @@ impl Store {
             (SELECT id FROM observations WHERE observed_at < ? ORDER BY observed_at LIMIT 500)",
             [timestamp(cutoff)],
         )?;
+        let blocks = tx.execute("DELETE FROM blocks WHERE at < ?", [timestamp(cutoff)])?;
         tx.commit()?;
-        Ok(removed)
+        Ok(removed + blocks)
     }
+    /// Clears readings and reasons for blocked starts. Requests and reminders
+    /// stay: they are what prevents a second one for the same workday.
     pub fn clear_history(&mut self, provider: ProviderId) -> Result<usize> {
         let tx = self.write()?;
         let removed = tx.execute(
@@ -327,8 +333,9 @@ impl Store {
             (SELECT id FROM installations WHERE provider=?)",
             [encode(&provider)?],
         )?;
+        let blocks = tx.execute("DELETE FROM blocks WHERE provider=?", [encode(&provider)?])?;
         tx.commit()?;
-        Ok(removed)
+        Ok(removed + blocks)
     }
     /// Only hours and message. Such a schedule is incomplete and starts
     /// nothing by itself. The window saves with [`Store::save_plan`].
@@ -403,9 +410,10 @@ impl Store {
         })? {
             return Err(Error::Blocked);
         }
-        tx.execute_batch("DELETE FROM attempts; DELETE FROM observations; DELETE FROM messages;
+        tx.execute_batch("DELETE FROM attempts; DELETE FROM blocks; DELETE FROM reminders; DELETE FROM observations; DELETE FROM messages;
             DELETE FROM plans; DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
-            DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0,close_to_tray=0;")?;
+            DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0,close_to_tray=0,
+            quiet_start=NULL,quiet_end=NULL,reminder_details=0;")?;
         tx.commit()?;
         Ok(())
     }

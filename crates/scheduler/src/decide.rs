@@ -9,7 +9,7 @@ use mms_domain::{
     PoolId, ProviderId, Rule, Scope, Snapshot, StartEvidence, Usage, UtcInstant, Window,
     adapter::AdapterError,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// A reading of this age is too old. A starting default.
@@ -112,7 +112,7 @@ pub struct Blocked {
     pub reasons: Vec<Reason>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
     NotCleared,

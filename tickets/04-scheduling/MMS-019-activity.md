@@ -20,7 +20,7 @@ A user can answer why a request ran, why it did not run, and what to do next.
 
 ## Acceptance tests
 
-- [ ] Run a fixture day with successful, skipped, and interrupted requests. Match every entry to the ledger and verify local timestamps.
-- [ ] Deny notification permission, cross midnight in quiet hours, and restart the app. No duplicate notification can appear.
-- [ ] Test the exported report and notification text with seeded email, path, prompt, and secret markers. None may appear.
-- [ ] Disable notifications and verify that schedules continue and Activity remains available.
+- [x] Run a fixture day with successful, skipped, and interrupted requests. Match every entry to the ledger and verify local timestamps.
+- [x] Deny notification permission, cross midnight in quiet hours, and restart the app. No duplicate notification can appear.
+- [x] Test the exported report and notification text with seeded email, path, prompt, and secret markers. None may appear.
+- [x] Disable notifications and verify that schedules continue and Activity remains available.

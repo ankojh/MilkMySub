@@ -1,5 +1,5 @@
 //! One start, from the first check to its saved result.
-use crate::{Change, Claim, Dispatcher, Job, Phase, locked, with_store};
+use crate::{Change, Claim, Dispatcher, Job, Phase, activity, locked, with_store};
 use mms_domain::{
     Field, Meter, Permission, PoolId, ProviderId, Snapshot, StartEvidence, UtcInstant,
     adapter::{Adapter, AdapterError, Outcome, Receipt, Request},
@@ -10,7 +10,7 @@ use mms_scheduler::{
     decide::{self, Allowed, Blocked, Decision, Input, MAX_AGE, Pause, decide},
     plan,
 };
-use mms_storage::{AttemptId, Error, Reason, State};
+use mms_storage::{AttemptId, Block, Error, Reason, State};
 use std::{
     num::NonZeroU32,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -109,7 +109,7 @@ impl Dispatcher {
             }
             (Decision::Skip(blocked), _) => {
                 let reason = why(&blocked);
-                self.publish(pool, Some(id), Change::Blocked(blocked));
+                self.blocked(job, Some(id), blocked);
                 over(reason)
             }
             // `decide` allows nothing without a reading.
@@ -139,7 +139,7 @@ impl Dispatcher {
                 }
                 _ => blocked,
             };
-            self.publish(pool, None, Change::Blocked(blocked));
+            self.blocked(job, None, blocked);
             return None;
         }
         let now = self.now();
@@ -166,6 +166,27 @@ impl Dispatcher {
                 None
             }
         }
+    }
+
+    /// Keeps the reason for Activity and for a reminder. No decision reads it.
+    fn blocked(&self, job: &Job, id: Option<AttemptId>, blocked: Blocked) {
+        // An earlier start of this workday says more.
+        if !blocked.reasons.contains(&decide::Reason::AlreadyTried)
+            && let Some(reason) = activity::code(&blocked)
+        {
+            let block = Block {
+                pool: job.setup.pool,
+                work_date: job.work_date,
+                provider: job.setup.provider,
+                zone: job.setup.schedule.zone.clone(),
+                planned: job.start,
+                at: self.now(),
+                reason,
+            };
+            // Without it, only the explanation is missing.
+            let _ = self.store(|store| store.block(&block));
+        }
+        self.publish(job.setup.pool, id, Change::Blocked(blocked));
     }
 
     /// The only place that sends. Whatever happens, never twice.

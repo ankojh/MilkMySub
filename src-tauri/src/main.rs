@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod activity;
 mod controls;
 mod instance;
 mod login;
@@ -316,7 +317,17 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         schedule::save_schedule,
         schedule::enable_schedule,
         schedule::disable_schedule,
-        schedule::skip_request
+        schedule::skip_request,
+        activity::activity,
+        activity::notices,
+        activity::dismiss_notice,
+        activity::reminder_choices,
+        activity::choose_reminders,
+        activity::try_notification,
+        activity::keep_history,
+        activity::clear_history,
+        activity::report,
+        activity::save_report
     ])
 }
 
@@ -348,8 +359,9 @@ fn main() {
                 api.prevent_close();
             }
         })
-        // For the host only. The window has no permission to use it.
+        // For the host only. The window has no permission to use them.
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             open_ledger(app, app.path().app_data_dir());
             // Without a folder the status line cannot be set up.
@@ -359,6 +371,9 @@ fn main() {
             manage_providers(app, Search::system(), status_line, outside);
             controls::install(app);
             schedule::manage(app, schedule::zone);
+            let desktop = Arc::new(activity::Desktop(app.handle().clone()));
+            activity::manage(app, desktop, activity::save_as(app.handle().clone()));
+            activity::start(app);
             schedule::start(app, schedule::zone, schedule::plans(app));
             keep_fresh(app.handle().clone(), instance);
             Ok(())
@@ -408,6 +423,19 @@ mod tests {
         }
     }
 
+    /// No test shows a notification on this computer.
+    struct NoService;
+
+    impl mms_dispatch::Notifier for NoService {
+        fn access(&self) -> mms_dispatch::Access {
+            mms_dispatch::Access::NoService
+        }
+        fn ask(&self) {}
+        fn show(&self, _: &str, _: &str) -> bool {
+            false
+        }
+    }
+
     /// The app with everything it uses under `home`.
     fn launch_in(
         home: &Path,
@@ -418,6 +446,12 @@ mod tests {
         let search = Search::in_home(home);
         let catalog = manage_providers(&app, search, status_line(home), no_dialogs(picked));
         schedule::manage(&app, || Some("UTC".into()));
+        let file = home.join("report.txt");
+        activity::manage(
+            &app,
+            Arc::new(NoService),
+            Box::new(move || Some(file.clone())),
+        );
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -878,6 +912,163 @@ mod tests {
         let count = "SELECT count(*) FROM attempts";
         let attempts: i64 = db.unwrap().query_row(count, [], |row| row.get(0)).unwrap();
         assert_eq!(attempts, 0);
+    }
+
+    /// Everything as shipped, so nothing can be sent.
+    #[test]
+    fn a_reminder_reaches_the_window_and_runs_no_cli() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let (app, window, _) = launch_in(home.path(), None);
+        let ask = |cmd, args| invoke(&window, cmd, args);
+        let empty = serde_json::json!({});
+        ask("codex_account", empty.clone()).unwrap();
+        let trace = || {
+            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
+            (read("ran"), read("served"))
+        };
+        let before = trace();
+
+        let view = ask("schedules", empty.clone()).unwrap();
+        let subscription = &view["subscriptions"][0];
+        let mut form = subscription["form"].clone();
+        // The first message was due a minute ago.
+        let (zone, past) = zone_at(6);
+        let due = 6 * 60 + past - 1;
+        form["zone"] = zone.into();
+        form["start"] = "10:00".into();
+        form["weekdays"] = vec![true; 7].into();
+        form["request"] = format!("{:02}:{:02}", due / 60, due % 60).into();
+        form["reminder"] = true.into();
+        let args = serde_json::json!({ "pool": subscription["pool"], "revision": 0, "form": form });
+        ask("save_schedule", args).unwrap();
+
+        let (sink, events) = std::sync::mpsc::channel();
+        window.listen("reminders", move |event| {
+            let _ = sink.send(event.payload().to_owned());
+        });
+        activity::start(&app);
+        let event = events.recv_timeout(Duration::from_secs(10));
+        assert_eq!(event.expect("no event in time"), "null");
+        let notices = ask("notices", empty.clone()).unwrap();
+        assert_eq!(notices.as_array().unwrap().len(), 1);
+        assert_eq!(
+            (&notices[0]["event"], &notices[0]["handed"]),
+            (&"start".into(), &false.into())
+        );
+        let number = serde_json::json!({ "number": notices[0]["number"] });
+        let left = ask("dismiss_notice", number).unwrap();
+        assert_eq!(left, serde_json::json!([]));
+
+        let all = serde_json::json!({
+            "provider": null, "outcome": null, "from": null, "until": null,
+        });
+        let read = |filter| {
+            ask(
+                "activity",
+                serde_json::json!({ "filter": filter, "limit": 50 }),
+            )
+        };
+        let nothing = serde_json::json!({ "rows": [], "more": false });
+        assert_eq!(read(all.clone()).unwrap(), nothing);
+        for (name, wrong) in [
+            ("provider", "sh"),
+            ("outcome", "Accepted"),
+            ("from", "yesterday"),
+            ("sql", "1"),
+        ] {
+            let mut filter = all.clone();
+            filter[name] = wrong.into();
+            assert!(read(filter).is_err(), "{name}");
+        }
+        assert_eq!(trace(), before);
+        schedule::stop(app.handle());
+    }
+
+    #[test]
+    fn the_saved_report_is_the_one_that_was_shown() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let (_app, window, _) = launch_in(home.path(), None);
+        let ask = |cmd| invoke(&window, cmd, serde_json::json!({}));
+        ask("codex_account").unwrap();
+        let file = home.path().join("report.txt");
+        // Nobody has seen one yet.
+        assert!(ask("save_report").is_err());
+        assert!(!file.exists());
+
+        let shown = ask("report").unwrap();
+        // A later change is not in the file.
+        let codex = serde_json::json!({ "provider": "codex" });
+        invoke(&window, "disconnect_provider", codex).unwrap();
+        assert_eq!(ask("save_report").unwrap(), true);
+        let shown = shown.as_str().unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), shown);
+        assert_ne!(ask("report").unwrap(), shown);
+        assert!(shown.contains("Notifications: "));
+        let path = home.path().to_str().unwrap();
+        for private in ["private", "someone", "example", path] {
+            assert!(!shown.contains(private), "{private}");
+        }
+
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        assert!(ask("save_report").is_err());
+    }
+
+    #[test]
+    fn reminder_and_history_settings_are_checked_and_kept() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let (_app, window, _) = launch_in(home.path(), None);
+        let empty = serde_json::json!({});
+        let ask = |cmd, args| invoke(&window, cmd, args);
+        let choices = ask("reminder_choices", empty.clone()).unwrap();
+        assert_eq!(
+            choices,
+            serde_json::json!({
+                "quiet": null, "details": false, "retention_days": 30, "access": "no_service",
+            })
+        );
+        assert_eq!(ask("try_notification", empty.clone()).unwrap(), false);
+        for quiet in [["22:00", "22:00"], ["22:00", "25:00"], ["", "07:00"]] {
+            let chosen = serde_json::json!({ "quiet": quiet, "details": true });
+            let args = serde_json::json!({ "chosen": chosen });
+            assert!(ask("choose_reminders", args).is_err());
+        }
+        assert_eq!(ask("reminder_choices", empty.clone()).unwrap(), choices);
+        let chosen = serde_json::json!({ "quiet": ["22:00", "07:00"], "details": true });
+        ask("choose_reminders", serde_json::json!({ "chosen": chosen })).unwrap();
+        let days = |days: i64| ask("keep_history", serde_json::json!({ "days": days }));
+        assert!(days(-1).is_err());
+        assert_eq!(days(90).unwrap(), true);
+
+        ask("codex_account", empty.clone()).unwrap();
+        let file = home.path().join("app/storage/usage.sqlite3");
+        let db = rusqlite::Connection::open(file).unwrap();
+        let samples = || -> i64 {
+            let count = "SELECT count(*) FROM observations";
+            db.query_row(count, [], |row| row.get(0)).unwrap()
+        };
+        assert_eq!(samples(), 1);
+        assert_eq!(ask("clear_history", empty.clone()).unwrap(), true);
+        assert_eq!(samples(), 0);
+        // Clearing asks for nothing else to be set up again.
+        let state = ask("setup_state", empty.clone()).unwrap();
+        assert_eq!(state["connections"][0]["connected"], true);
+
+        let (_app, window, _) = launch_in(home.path(), None);
+        let kept = invoke(&window, "reminder_choices", empty).unwrap();
+        assert_eq!(
+            kept,
+            serde_json::json!({
+                "quiet": ["22:00", "07:00"], "details": true, "retention_days": 90,
+                "access": "no_service",
+            })
+        );
     }
 
     #[test]

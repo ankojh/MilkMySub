@@ -7,13 +7,18 @@
 //!
 //! Nothing here waits with the store locked, and no provider is called for a
 //! start whose permission is not given.
+mod activity;
 mod form;
 mod preview;
+mod remind;
+mod report;
 mod schedules;
 mod send;
 
+pub use activity::{Row, Rows};
 pub use form::{Form, Pause, Problem};
 pub use preview::{Check, Day, Estimate, Free, Moment, Preview, Stretch, Timeline};
+pub use remind::{Access, Choices, Chosen, Notice, Notifier, Reminder, Reminders};
 pub use schedules::{Current, Refused, Schedules, Sources, Subscription, Unplanned, Use, View};
 
 use mms_domain::{

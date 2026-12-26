@@ -45,7 +45,7 @@ impl Saved {
 const DATE: &[time::format_description::BorrowedFormatItem<'_>] =
     format_description!("[year]-[month]-[day]");
 
-fn date(text: &str) -> Result<Date> {
+pub(super) fn date(text: &str) -> Result<Date> {
     Date::parse(text, DATE).map_err(|_| Error::Damaged)
 }
 

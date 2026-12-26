@@ -5,6 +5,7 @@ use crate::{
     form::{Checked, DAY, Form, Problem},
     locked,
     preview::{Check, Moment, Preview, preview},
+    remind::Reminder,
     send::{Judge, meters},
     with_store,
 };
@@ -19,7 +20,7 @@ use mms_scheduler::{
     decide::{Decision, Explanation, Reason as Cause, Reserve},
     find_zone,
 };
-use mms_storage::{Error, Plan, PoolUse, Saved, Schedule, State, Store};
+use mms_storage::{Error, Plan, PoolUse, Saved, Schedule, Store};
 use serde::Serialize;
 use std::sync::{Arc, Mutex};
 use time::Date;
@@ -56,7 +57,7 @@ impl Off {
 }
 
 pub struct Schedules {
-    sources: Sources,
+    pub(crate) sources: Sources,
     off: Mutex<Off>,
 }
 
@@ -119,6 +120,8 @@ pub struct Current {
     pub next: Option<Next>,
     /// Why automatic sending can't be switched on. Empty if it can.
     pub obstacles: Vec<Explanation>,
+    /// None as long as the schedule is not complete.
+    pub reminder: Option<Reminder>,
     pub preview: Option<Preview>,
 }
 
@@ -178,7 +181,7 @@ const INCOMPLETE: Explanation = why(
     "Edit it, check every value and save it.",
 );
 
-fn setup(pool: PoolId, schedule: &Schedule, plan: &Plan) -> Option<Setup> {
+pub(crate) fn setup(pool: PoolId, schedule: &Schedule, plan: &Plan) -> Option<Setup> {
     let pause = |(start_minute, end_minute): &(u16, u16)| Break {
         start_minute: *start_minute,
         end_minute: *end_minute,
@@ -223,6 +226,16 @@ fn unplanned(source: &Source) -> Vec<Explanation> {
     vec![cause.explain()]
 }
 
+/// What is known about the limits of a schedule, or why nothing is.
+pub(crate) fn meters_of<'a>(
+    sources: &'a [Source],
+    setup: &Setup,
+) -> Result<&'a Field<Vec<Meter>>, Explanation> {
+    let source = sources.iter().find(|s| s.provider == setup.provider);
+    let snapshot = source.ok_or(NOT_CONNECTED)?.snapshot.as_ref();
+    meters(snapshot.ok_or(NOT_READ)?, setup.pool).ok_or(NOT_SHOWN)
+}
+
 fn shows(snapshot: &Snapshot, pool: PoolId) -> bool {
     meters(snapshot, pool).is_some()
 }
@@ -253,11 +266,16 @@ impl Schedules {
         }
     }
 
-    fn store<T>(
+    pub(crate) fn store<T>(
         &self,
         work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
     ) -> mms_storage::Result<T> {
         with_store(&self.sources.ledger, work)
+    }
+
+    /// Whether the user switched automatic sending on.
+    pub(crate) fn enabled(&self, saved: &Saved) -> bool {
+        saved.enabled() && !locked(&self.off).has(saved.pool)
     }
 
     /// For [`crate::Host::plans`]: complete, confirmed and not switched off.
@@ -355,7 +373,7 @@ impl Schedules {
         }
     }
 
-    fn uses(&self, sources: &[Source], pool: PoolId, stored: Vec<PoolUse>) -> Vec<Use> {
+    pub(crate) fn uses(&self, sources: &[Source], pool: PoolId, stored: Vec<PoolUse>) -> Vec<Use> {
         let mut uses: Vec<Use> = vec![];
         let shown = sources.iter().filter_map(|source| {
             let snapshot = source.snapshot.as_ref()?;
@@ -399,10 +417,14 @@ impl Schedules {
                 locked.into_iter().chain([INCOMPLETE]).collect()
             }
         };
+        let reminder = shown
+            .as_ref()
+            .map(|(_, setup)| self.reminder(sources, saved, setup));
         Current {
+            reminder,
             revision: saved.schedule.revision,
             complete: shown.is_some(),
-            enabled: saved.enabled() && !locked(&self.off).has(saved.pool),
+            enabled: self.enabled(saved),
             outdated: saved.confirmed.is_some() && !saved.enabled(),
             skipped: saved.skipped.map(|day| day.to_string()).filter(|day| {
                 // Once it is over it is only history.
@@ -423,15 +445,7 @@ impl Schedules {
                 .clone()
                 .filter(|_| day.helps && day.free.is_none())?;
             let date = Date::parse(&day.date, DAY);
-            let sent = self.store(|store| {
-                for id in store.attempts(pool, date.map_err(|_| Error::Damaged)?)? {
-                    let last = store.history(id)?.last().map(|change| change.state);
-                    if !matches!(last, Some(State::Claimed | State::Skipped | State::Failed)) {
-                        return Ok(true);
-                    }
-                }
-                Ok(false)
-            });
+            let sent = self.store(|store| store.sent(pool, date.map_err(|_| Error::Damaged)?));
             (!sent.ok()?).then(|| Next {
                 work_date: day.date.clone(),
                 request,
@@ -443,11 +457,7 @@ impl Schedules {
     fn look(&self, sources: &[Source], setup: &Setup, skipped: Option<Date>) -> Preview {
         let source = sources.iter().find(|s| s.provider == setup.provider);
         let snapshot = source.and_then(|source| source.snapshot.as_ref());
-        let known: Result<&Field<Vec<Meter>>, _> = match (source, snapshot) {
-            (None, _) => Err(NOT_CONNECTED),
-            (_, None) => Err(NOT_READ),
-            (_, Some(snapshot)) => meters(snapshot, setup.pool).ok_or(NOT_SHOWN),
-        };
+        let known = meters_of(sources, setup);
         let now = self.sources.clock.now();
         let mut shown = preview(setup, skipped, known, now);
         let first = shown

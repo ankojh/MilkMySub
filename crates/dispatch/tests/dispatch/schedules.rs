@@ -4,14 +4,14 @@ use mms_dispatch::{Current, Form, Free, Pause as Break, Refused, Subscription};
 
 const HI: &str = "synthetic hello";
 
-struct Desk {
-    dir: TempDir,
-    clock: Arc<FakeClock>,
-    codex: Arc<Cli>,
-    app: App,
+pub struct Desk {
+    pub dir: TempDir,
+    pub clock: Arc<FakeClock>,
+    pub codex: Arc<Cli>,
+    pub app: App,
 }
 
-fn desk_with(now: &str, permission: fn(ProviderId) -> Permission) -> Desk {
+pub fn desk_with(now: &str, permission: fn(ProviderId) -> Permission) -> Desk {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(FakeClock::new(clock_time(now)));
     let codex = Cli::new(CODEX, 0, &clock);
@@ -55,7 +55,7 @@ impl App {
         let first = shown.next.map_or(self.clock.now(), |next| next.request.at);
         self.schedules.enable(pool, shown.revision, first)
     }
-    fn skip(&self, pool: PoolId) -> Result<u32, Refused> {
+    pub fn skip(&self, pool: PoolId) -> Result<u32, Refused> {
         let shown = self.current(pool);
         let day = shown.next.unwrap().work_date;
         self.schedules.skip(pool, shown.revision, &day)
@@ -72,7 +72,7 @@ impl App {
 }
 
 impl Desk {
-    fn pool(&self) -> PoolId {
+    pub fn pool(&self) -> PoolId {
         self.codex.pool()
     }
     /// Monday to Friday, 09:00 to 18:00, with three hours to the limit.
@@ -84,7 +84,7 @@ impl Desk {
         form.message = HI.into();
         form
     }
-    fn save(&self, change: impl Fn(&mut Form)) -> u32 {
+    pub fn save(&self, change: impl Fn(&mut Form)) -> u32 {
         let mut form = self.form();
         change(&mut form);
         self.app.save(self.pool(), &form)
@@ -92,14 +92,17 @@ impl Desk {
     /// A confirmed schedule with its first start at 07:00.
     fn on(self) -> Self {
         self.save(|_| ());
+        self.confirmed()
+    }
+    pub fn confirmed(self) -> Self {
         self.app.enable(self.pool()).unwrap();
         self.app.tick();
         self
     }
-    fn current(&self) -> Current {
+    pub fn current(&self) -> Current {
         self.app.current(self.pool())
     }
-    fn sql(&self, sql: &str) {
+    pub fn sql(&self, sql: &str) {
         let db = rusqlite::Connection::open(self.dir.path().join(DATABASE)).unwrap();
         db.execute_batch(sql).unwrap();
     }
@@ -622,8 +625,6 @@ fn a_paused_app_can_be_set_up_but_sends_nothing() {
     assert_eq!(desk.codex.requests(), 0);
 }
 
-/// The window's tests use these views, so that both sides agree on the shape.
-/// Set `MMS_WRITE_FIXTURE` to write them after a change.
 #[test]
 fn the_window_tests_use_real_views() {
     let locked = desk_with("05:50", Permission::of);
@@ -660,14 +661,5 @@ fn the_window_tests_use_real_views() {
     weekly.save(|_| ());
     keep("weekly", &weekly);
 
-    let views = Value::Object(views);
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fixtures/schedules-v1.json"
-    );
-    if std::env::var_os("MMS_WRITE_FIXTURE").is_some() {
-        std::fs::write(path, format!("{views}\n")).unwrap();
-    }
-    let kept: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert!(kept == views, "run this test with MMS_WRITE_FIXTURE");
+    fixture("schedules-v1", &Value::Object(views));
 }
