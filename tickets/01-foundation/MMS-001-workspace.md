@@ -23,7 +23,9 @@ A developer can start the same app on macOS, Linux, and Windows. A user can open
 
 - [x] From a clean checkout, follow the README and start the app with no CLI, no provider login, and no network after dependency installation.
 - [x] Run the test suite without a display for the domain crates. Verify that the webview cannot execute an arbitrary command.
-- [ ] Attach build results for each OS. Record any platform that still needs a test. Linux passed locally. macOS and Windows await the [Verify workflow](https://github.com/ankojh/MilkMySub/actions/workflows/verify.yml).
+- [x] Attach build results for each OS. Record any platform that still needs a test.
+
+At `81654e8`, verification and desktop builds passed on [Linux](https://github.com/ankojh/MilkMySub/actions/runs/51921445904/job/160529382760), [macOS](https://github.com/ankojh/MilkMySub/actions/runs/51921445904/job/160529382787) and [Windows](https://github.com/ankojh/MilkMySub/actions/runs/51921445904/job/160529382481). Offline startup and keyboard focus were checked on Ubuntu 24.04 under Xvfb. Interactive launch on macOS and Windows remains untested.
 
 ## Reference
 
