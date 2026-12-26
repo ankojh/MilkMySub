@@ -1,0 +1,25 @@
+:root {
+  font: 16px/1.5 system-ui, sans-serif;
+  background: #f6f8f6;
+  color: #153a34;
+}
+body { margin: 0 auto; width: min(88%, 900px); }
+header { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 750; padding: 26px 0 16px; }
+nav { display: flex; gap: clamp(16px, 4vw, 40px); border-bottom: 1px solid #ccd9d4; }
+a { color: #086349; font-weight: 600; text-underline-offset: 4px; }
+nav a { text-decoration: none; color: #50625c; padding: 10px 0; border-bottom: 3px solid transparent; }
+nav a[aria-current] { color: #07583e; border-color: currentColor; }
+a:hover { text-decoration: underline; }
+a:focus-visible { outline: 3px solid #265bcc; outline-offset: 4px; }
+h1 { font-size: 28px; margin: 28px 0 16px; }
+section {
+  background: white;
+  border: 1px solid #dbe4df;
+  border-radius: 18px;
+  text-align: center;
+  padding: 44px 22px;
+}
+h2 { font-size: 21px; margin: 14px 0 8px; }
+p { color: #50625c; max-width: 46ch; margin: 0 auto; }
+section a { display: inline-block; margin-top: 22px; }
+footer { padding: 16px 0; font-size: 14px; color: #50625c; }

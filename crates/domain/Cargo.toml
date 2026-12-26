@@ -1,0 +1,4 @@
+[package]
+name = "mms-domain"
+version.workspace = true
+edition.workspace = true

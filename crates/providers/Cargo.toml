@@ -1,0 +1,4 @@
+[package]
+name = "mms-providers"
+version.workspace = true
+edition.workspace = true

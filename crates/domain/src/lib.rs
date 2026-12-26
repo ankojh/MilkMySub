@@ -1,0 +1,1 @@
+//! MilkMySub domain component.

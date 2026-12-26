@@ -1,0 +1,17 @@
+[package]
+name = "milkmysub"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", default-features = false, features = ["wry"] }
+
+[dev-dependencies]
+tauri = { version = "2", default-features = false, features = ["test"] }
+serde_json = "1"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

@@ -21,9 +21,9 @@ A developer can start the same app on macOS, Linux, and Windows. A user can open
 
 ## Acceptance tests
 
-- [ ] From a clean checkout, follow the README and start the app with no CLI, no provider login, and no network after dependency installation.
-- [ ] Run the test suite without a display for the domain crates. Verify that the webview cannot execute an arbitrary command.
-- [ ] Attach build results for each OS. Record any platform that still needs a test.
+- [x] From a clean checkout, follow the README and start the app with no CLI, no provider login, and no network after dependency installation.
+- [x] Run the test suite without a display for the domain crates. Verify that the webview cannot execute an arbitrary command.
+- [ ] Attach build results for each OS. Record any platform that still needs a test. Linux passed locally. macOS and Windows await the [Verify workflow](https://github.com/ankojh/MilkMySub/actions/workflows/verify.yml).
 
 ## Reference
 

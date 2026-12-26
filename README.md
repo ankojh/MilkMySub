@@ -1,0 +1,39 @@
+# MilkMySub
+
+A standalone desktop shell for exploring subscription usage and scheduling. Overview, Schedule, Activity and Settings currently show empty states. No account, provider CLI, Python or API key is needed. The shell makes no model requests and stores no subscription data.
+
+## Develop
+
+Install Node.js 24 with npm and stable Rust through rustup, including rustfmt and Clippy. The project targets these minimum OS versions. They are support targets, not a record of testing on every minimum version.
+
+| OS | Native prerequisites and recovery |
+| --- | --- |
+| Ubuntu 24.04 LTS | Run `sudo apt update && sudo apt install build-essential pkg-config libwebkit2gtk-4.1-dev`. If GTK or WebKit is missing, check `pkg-config --modversion gtk+-3.0 webkit2gtk-4.1`. Use a graphical session to open the window. |
+| macOS 13 | Run `xcode-select --install`. For SDK errors, check `xcode-select -p` and select an installed Xcode toolchain. |
+| Windows 10 22H2 | Use the Rust MSVC toolchain. Install Visual Studio 2022 Build Tools with Desktop development with C++ and the Windows SDK for linker errors. Install or repair Microsoft Edge WebView2 Evergreen for a missing webview. Restart the terminal after setup. |
+
+See the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for platform details.
+
+From the repository root, populate both dependency caches while online.
+
+```sh
+npm ci
+cargo fetch --locked
+```
+
+Start the desktop app with **`npm run dev`**. It can run offline after installation. Allow local loopback on 127.0.0.1 port 1420 and close any previous development server using that port. Use Tab and Enter to switch pages. If the footer cannot read the Rust version, refocus the window to retry or restart the app.
+
+## Verify
+
+Run **`npm run verify`** for Rust formatting, TypeScript, Vite, UI tests, Clippy, Rust tests and a debug desktop build with embedded assets. This produces an executable under `target/debug` without bundling an installer. [GitHub Actions](https://github.com/ankojh/MilkMySub/actions/workflows/verify.yml) runs the same command for pull requests and pushes to main on Linux, macOS and Windows.
+
+For headless work without desktop dependencies, run `cargo test --locked --workspace --exclude milkmysub`. Each library has its own Cargo test target. The four library boundaries are intentionally empty until their implementation tickets.
+
+- `crates/domain` holds pure domain logic without OS or Tauri dependencies.
+- `crates/storage` is reserved for SQLite. No database is created yet.
+- `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
+- `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
+
+The host exposes only `app_version`. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+
+Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. No provider CLIs were tested.
