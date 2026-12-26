@@ -21,7 +21,7 @@ A user can understand when a message will be sent, which account it will use, an
 
 ## Acceptance tests
 
-- [ ] Configure Monday to Friday from 09:00 to 18:00. With a three-hour usage estimate, show the 07:00 candidate and one hour of estimated savings.
-- [ ] Test invalid times, overlapping breaks, excluded days, overnight schedules, previous-day starts, and a daylight saving transition.
-- [ ] Cancel an edit and verify that the saved schedule is unchanged. Preview and saving a disabled schedule must make zero model calls.
-- [ ] Verify that a shared pool has one schedule, and that a plan without a five-hour limit cannot enable a five-hour start.
+- [x] Configure Monday to Friday from 09:00 to 18:00. With a three-hour usage estimate, show the 07:00 candidate and one hour of estimated savings.
+- [x] Test invalid times, overlapping breaks, excluded days, overnight schedules, previous-day starts, and a daylight saving transition.
+- [x] Cancel an edit and verify that the saved schedule is unchanged. Preview and saving a disabled schedule must make zero model calls.
+- [x] Verify that a shared pool has one schedule, and that a plan without a five-hour limit cannot enable a five-hour start.

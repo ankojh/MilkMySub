@@ -142,6 +142,82 @@ export const setupV1 = z.strictObject({
 });
 export const refusedV1 = z.enum(["outdated", "not_possible", "failed"]);
 
+const poolId = z.strictObject({ account, allowance: id });
+const utc = z.iso.datetime();
+/** `at` is exact. The rest is what a clock shows in the schedule’s zone. */
+const moment = z.strictObject({ at: utc, date: z.iso.date(), time: z.string() });
+const explanation = z.strictObject({ reason: z.string(), instead: z.string() });
+const timeline = z.strictObject({
+  stretches: z.array(z.strictObject({
+    activity: z.enum(["working", "waiting", "break"]), from: moment, until: moment, seconds: z.int().nonnegative(),
+  })),
+  wait_minutes: z.int().nonnegative(),
+});
+
+/** What the schedule form holds. The host checks all of it. */
+const scheduleFormV1 = z.strictObject({
+  provider: providerId, zone: z.string(),
+  weekdays: z.array(z.boolean()).length(7),
+  start: z.string(), end: z.string(),
+  breaks: z.array(z.strictObject({ start: z.string(), end: z.string() })),
+  days_off: z.array(z.string()),
+  request: z.string().nullable(),
+  active_minutes: z.string(), reserve: z.string(), message: z.string(), reminder: z.boolean(),
+});
+
+/** The next workdays, calculated by the host from what it has already read. */
+export const previewV1 = z.strictObject({
+  days: z.array(z.strictObject({
+    date: z.iso.date(),
+    free: z.enum(["day_off", "skipped"]).nullable(),
+    hours: z.tuple([moment, moment]).nullable(),
+    request: moment.nullable(), helps: z.boolean(), first_reset: moment.nullable(),
+    estimate: z.strictObject({ regular: timeline, scheduled: timeline, saved_minutes: z.int().nonnegative() }).nullable(),
+    note: explanation.nullable(), adjustments: z.array(z.string()),
+  })),
+  limits: explanation.nullable(),
+  read_at: utc.nullable(), reset: moment.nullable(), period_minutes: z.int().nonnegative().nullable(),
+  check: z.strictObject({
+    request: moment, permission: explanation.nullable(),
+    temporary: z.array(explanation), changeable: z.array(explanation),
+    limitation: z.array(explanation), over: z.array(explanation),
+  }).nullable(),
+});
+
+export const schedulesV1 = z.strictObject({
+  readable: z.boolean(), unsaved: z.boolean(), zone: z.string().nullable(),
+  grace_minutes: z.int().nonnegative(),
+  subscriptions: z.array(z.strictObject({
+    pool: poolId,
+    uses: z.array(z.strictObject({
+      provider: providerId, label: field(z.string()), plan: field(z.string()),
+      seen: z.boolean(), locked: explanation.nullable(),
+    })),
+    model_groups: z.array(z.string()),
+    form: scheduleFormV1,
+    saved: z.strictObject({
+      revision: z.int().positive(), complete: z.boolean(), enabled: z.boolean(), outdated: z.boolean(),
+      skipped: z.iso.date().nullable(),
+      next: z.strictObject({ work_date: z.iso.date(), request: moment }).nullable(),
+      obstacles: z.array(explanation), preview: previewV1.nullable(),
+    }).nullable(),
+  })),
+  unplanned: z.array(z.strictObject({ provider: providerId, why: explanation })),
+});
+
+/** Why a schedule was not changed. */
+export const scheduleRefusedV1 = z.union([
+  z.enum(["outdated", "not_saved", "moved"]),
+  z.strictObject({ problems: z.array(z.strictObject({ field: z.string(), text: z.string() })) }),
+  z.strictObject({ not_possible: z.array(explanation) }),
+]);
+
+export type SchedulesV1 = z.infer<typeof schedulesV1>;
+export type ScheduleFormV1 = z.infer<typeof scheduleFormV1>;
+export type PreviewV1 = z.infer<typeof previewV1>;
+export type ScheduleRefusedV1 = z.infer<typeof scheduleRefusedV1>;
+export type ExplanationV1 = z.infer<typeof explanation>;
+export type MomentV1 = z.infer<typeof moment>;
 export type ProviderIdV1 = z.infer<typeof providerId>;
 export type UnusableV1 = z.infer<typeof unusableV1>;
 export type SetupStateV1 = z.infer<typeof setupStateV1>;

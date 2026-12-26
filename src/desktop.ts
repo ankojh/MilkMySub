@@ -3,10 +3,11 @@ import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
 import {
-  claudeV1, codexV1, decisionV1, installationsV1, notReadV1, openCodeV1, refusedV1, setupStateV1, setupV1,
-  subscriptionsV1, unusableV1,
-  type ClaudeV1, type CodexV1, type InstallationsV1, type OpenCodeV1, type ProviderIdV1, type SetupStateV1,
-  type SetupV1, type SubscriptionsV1, type UnusableV1,
+  claudeV1, codexV1, decisionV1, installationsV1, notReadV1, openCodeV1, previewV1, refusedV1, scheduleRefusedV1,
+  schedulesV1, setupStateV1, setupV1, subscriptionsV1, unusableV1,
+  type ClaudeV1, type CodexV1, type InstallationsV1, type OpenCodeV1, type PoolIdV1, type PreviewV1,
+  type ProviderIdV1, type ScheduleFormV1, type ScheduleRefusedV1, type SchedulesV1, type SetupStateV1, type SetupV1,
+  type SubscriptionsV1, type UnusableV1,
 } from "./contracts";
 
 const storageProblem = z.enum(["newer_version", "locked", "disk_full", "damaged", "inaccessible"]);
@@ -149,3 +150,40 @@ export function onDesktopStatus(update: (status: DesktopStatus) => void) {
 }
 
 export const quit = () => invoke("quit");
+
+/** Rejects with a `ScheduleRefusedV1`. Nothing that a schedule needs runs a CLI. */
+async function schedule(command: string, args?: Record<string, unknown>) {
+  try {
+    return await invoke(command, args);
+  } catch (error) {
+    throw scheduleRefusedV1.catch("not_saved").parse(error) satisfies ScheduleRefusedV1;
+  }
+}
+const changed = async (command: string, args?: Record<string, unknown>): Promise<SchedulesV1> =>
+  schedulesV1.parse(await schedule(command, args));
+
+export const readSchedules = () => changed("schedules");
+export async function readTimeZones(): Promise<string[]> {
+  return z.array(z.string()).parse(await invoke("time_zones"));
+}
+/** Saves nothing. */
+export async function previewSchedule(pool: PoolIdV1, form: ScheduleFormV1): Promise<PreviewV1> {
+  return previewV1.parse(await schedule("preview_schedule", { pool, form }));
+}
+/** `revision` is the one that was edited. Zero for a new schedule. */
+export const saveSchedule = (pool: PoolIdV1, revision: number, form: ScheduleFormV1) =>
+  changed("save_schedule", { pool, revision, form });
+/** `first` is the time of the request that the user confirmed. */
+export const enableSchedule = (pool: PoolIdV1, revision: number, first: string) =>
+  changed("enable_schedule", { pool, revision, first });
+/** Without a pool, all of them. */
+export const disableSchedule = (pool: PoolIdV1 | null) => changed("disable_schedule", { pool });
+/** Without a day it takes the skip back. */
+export const skipRequest = (pool: PoolIdV1, revision: number, workDate: string | null) =>
+  changed("skip_request", { pool, revision, workDate });
+
+/** Calls after everything that can change what the schedule page shows. */
+export async function onScheduleChange(look: () => void) {
+  const stops = await Promise.all(["subscriptions", "desktop-status", "scheduler"].map(name => listen(name, look)));
+  return () => stops.forEach(stop => stop());
+}

@@ -8,6 +8,7 @@
 //! planned start may go out is for [`decide`], right before it.
 mod day;
 pub mod decide;
+mod explain;
 mod window;
 mod zone;
 
@@ -19,7 +20,7 @@ use std::{
 use time::Date;
 use zone::Zone;
 
-pub use zone::local;
+pub use zone::{find_zone, local, zones};
 
 /// Steps between the early starts that are compared.
 const STEP: i64 = 15 * 60;
@@ -233,6 +234,30 @@ const WITH_ESTIMATE: &[Assumption] = &[
     Assumption::SteadyUse,
     Assumption::WorkResumesAtReset,
 ];
+
+/// The hours of one shift, whatever the provider reports.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Workday {
+    pub start: UtcInstant,
+    pub end: UtcInstant,
+    pub adjustments: Vec<Adjustment>,
+}
+
+/// Also checks hours and breaks. The weekday is not looked at.
+pub fn workday(schedule: &Schedule, breaks: &[Break], date: Date) -> Result<Workday, Reason> {
+    let zone = Zone::find(&schedule.zone).ok_or(Reason::UnknownZone)?;
+    let shift = day::shift(schedule, breaks, &zone, date)?;
+    if shift.start == shift.end {
+        return Err(Reason::NoWorkTime);
+    }
+    Ok(Workday {
+        start: zone::utc(shift.start)?,
+        end: zone::utc(shift.end)?,
+        adjustments: shift.adjustments,
+    })
+}
+
+pub use day::works_on;
 
 /// Plans the shift that starts on `work_date`, a local date.
 pub fn plan(input: &Input<'_>, work_date: Date) -> Result<Plan, Reason> {

@@ -19,6 +19,9 @@ pub(super) fn decode_pool([account, workspace, allowance]: [String; 3]) -> Resul
     })
 }
 
+/// A CLI, and the label and plan of its account.
+pub type PoolUse = (ProviderId, Field<String>, Field<String>);
+
 impl Store {
     /// Every confirmed pool that an installation of this provider has shown.
     pub fn known_pools(&self, provider: ProviderId) -> Result<Vec<PoolId>> {
@@ -30,6 +33,25 @@ impl Store {
         query
             .query_map([encode(&provider)?], |row| pool(row, 0))?
             .map(|row| decode_pool(row?))
+            .collect()
+    }
+
+    /// Every CLI that has shown this pool, with the label and plan of its
+    /// account when it was last read.
+    pub fn uses(&self, pool: PoolId) -> Result<Vec<PoolUse>> {
+        check_version(&self.0)?;
+        let mut query = self.0.prepare(
+            "SELECT DISTINCT i.provider,a.label,a.plan FROM sightings s
+             JOIN installations i ON i.id=s.installation JOIN pools p ON p.id=s.pool
+             JOIN accounts a ON a.account=p.account AND a.workspace=p.workspace
+             WHERE p.id=? ORDER BY i.provider",
+        )?;
+        query
+            .query_map([key(pool)], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .map(|row| {
+                let (provider, label, plan) = row?;
+                Ok((decode(provider)?, decode(label)?, decode(plan)?))
+            })
             .collect()
     }
 

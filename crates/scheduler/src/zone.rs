@@ -81,3 +81,18 @@ pub fn local(zone: &str, at: UtcInstant) -> Option<OffsetDateTime> {
     let offset = UtcOffset::from_whole_seconds(zone.to_offset(timestamp).seconds()).ok()?;
     at.checked_to_offset(offset)
 }
+
+/// The usual spelling of an IANA name, if the bundled data has it.
+pub fn find_zone(name: &str) -> Option<String> {
+    let Zone(zone) = Zone::find(name)?;
+    zone.iana_name().map(str::to_owned)
+}
+
+/// Every name that a schedule can use, in order.
+pub fn zones() -> Vec<String> {
+    let known = TimeZoneDatabase::bundled();
+    let mut names: Vec<_> = known.available().map(|name| name.to_string()).collect();
+    names.retain(|name| find_zone(name).is_some());
+    names.sort_unstable();
+    names
+}

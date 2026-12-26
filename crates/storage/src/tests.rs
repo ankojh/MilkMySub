@@ -1,4 +1,5 @@
 use super::*;
+use mms_domain::Message;
 use rusqlite::ErrorCode;
 use std::sync::Barrier;
 use tempfile::tempdir;
@@ -645,7 +646,7 @@ fn an_upgrade_keeps_attempts_and_a_later_reading_confirms_only_their_own_period(
     let (mut db, slot) = setup(dir.path());
     let id = accepted(&mut db, slot);
     let before = db.history(id).unwrap();
-    db.0.execute_batch("DROP TABLE confirmations; PRAGMA user_version=5")
+    db.0.execute_batch("DROP TABLE plans; DROP TABLE confirmations; PRAGMA user_version=5")
         .unwrap();
     drop(db);
     let mut db = Store::open(dir.path()).unwrap();
@@ -735,4 +736,222 @@ fn a_restart_closes_open_attempts_once_and_never_frees_a_dispatched_one() {
     // The claim was never sent, so only its own slot is used up.
     assert!(db.claim(other, at(8)).unwrap().is_none());
     assert!(db.claim(later(other), at(8)).unwrap().is_some());
+}
+
+fn chosen() -> Plan {
+    Plan {
+        provider: ProviderId::ClaudeCode,
+        breaks: vec![(720, 750)],
+        days_off: vec![date!(2026 - 01 - 02)],
+        request_minute: None,
+        active_minutes: std::num::NonZeroU16::new(180),
+        reserve: 10,
+        reminder: false,
+    }
+}
+fn message(text: &str) -> Message {
+    text.to_owned().try_into().unwrap()
+}
+fn saved(db: &Store, pool: PoolId) -> Saved {
+    let mut all = db.plans().unwrap();
+    all.retain(|saved| saved.pool == pool);
+    all.pop().unwrap()
+}
+
+#[test]
+fn a_schedule_from_before_the_new_values_is_incomplete_and_can_be_completed() {
+    let dir = tempdir().unwrap();
+    let (db, slot) = setup(dir.path());
+    db.0.execute_batch("DROP TABLE plans; PRAGMA user_version=6")
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    let old = saved(&db, slot.pool);
+    assert_eq!(old.schedule, db.schedule(slot.pool).unwrap().unwrap());
+    assert_eq!(old.message, Some(message("USER_MESSAGE")));
+    assert_eq!((&old.plan, old.enabled()), (&None, false));
+    assert!(matches!(db.confirm_plan(slot.pool, 1), Err(Error::Blocked)));
+    assert!(db.skip_request(slot.pool, 1, Some(slot.work_date)).is_err());
+    assert_eq!(saved(&db, slot.pool), old);
+
+    let next = db.save_plan(slot.pool, 1, &old.schedule, &message("hi"), &chosen());
+    assert_eq!(next.unwrap(), 2);
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    let new = saved(&db, slot.pool);
+    assert_eq!(new.plan, Some(chosen()));
+    assert_eq!((new.schedule.revision, new.enabled()), (2, false));
+    // The old form knows nothing of the rest.
+    let mut schedule = new.schedule;
+    schedule.revision = 3;
+    db.save_schedule(slot.pool, &schedule, Some("hi")).unwrap();
+    assert_eq!(saved(&db, slot.pool).plan, None);
+}
+
+#[test]
+fn of_two_edits_from_one_revision_the_second_changes_nothing() {
+    let dir = tempdir().unwrap();
+    let (mut one, slot) = setup(dir.path());
+    let mut two = Store::open(dir.path()).unwrap();
+    let hours = one.schedule(slot.pool).unwrap().unwrap();
+    let save = |db: &mut Store, base, text| {
+        db.save_plan(slot.pool, base, &hours, &message(text), &chosen())
+    };
+    assert_eq!(save(&mut one, 1, "first").unwrap(), 2);
+    let first = saved(&two, slot.pool);
+    // Also for a window that believes there is no schedule yet.
+    for base in [0, 1, 3] {
+        assert!(matches!(save(&mut two, base, "x"), Err(Error::Outdated)));
+        assert!(matches!(
+            two.confirm_plan(slot.pool, base),
+            Err(Error::Outdated)
+        ));
+        assert!(matches!(
+            two.skip_request(slot.pool, base, None),
+            Err(Error::Outdated)
+        ));
+    }
+    assert_eq!(saved(&two, slot.pool), first);
+    assert_eq!(save(&mut two, 2, "second").unwrap(), 3);
+}
+
+#[test]
+fn a_confirmation_counts_only_for_what_was_confirmed() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let pool = slot.pool;
+    let hours = db.schedule(pool).unwrap().unwrap();
+    db.save_plan(pool, 1, &hours, &message("hi"), &chosen())
+        .unwrap();
+    assert!(!saved(&db, pool).enabled());
+    assert_eq!(db.confirm_plan(pool, 2).unwrap(), 3);
+    assert!(saved(&db, pool).enabled());
+
+    // A skipped day and the reminder are not part of it.
+    let day = Some(slot.work_date);
+    assert_eq!(db.skip_request(pool, 3, day).unwrap(), 4);
+    let reminder = Plan {
+        reminder: true,
+        ..chosen()
+    };
+    db.save_plan(pool, 4, &hours, &message("hi"), &reminder)
+        .unwrap();
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    let now = saved(&db, pool);
+    assert!(now.enabled() && now.plan == Some(reminder.clone()));
+    assert_eq!(now.skipped, day);
+
+    // Everything else is.
+    let mut revision = 5;
+    let original = hours.clone();
+    let zone = Schedule {
+        zone: "Europe/Berlin".into(),
+        ..hours.clone()
+    };
+    let days = Schedule {
+        weekdays: 1,
+        ..hours.clone()
+    };
+    let start = Schedule {
+        start_minute: 541,
+        ..hours.clone()
+    };
+    let end = Schedule {
+        end_minute: 1081,
+        ..hours.clone()
+    };
+    let same = |change: fn(&mut Plan)| {
+        let mut plan = reminder.clone();
+        change(&mut plan);
+        plan
+    };
+    for (hours, text, plan) in [
+        (&zone, "hi", reminder.clone()),
+        (&days, "hi", reminder.clone()),
+        (&start, "hi", reminder.clone()),
+        (&end, "hi", reminder.clone()),
+        (&hours, "hello", reminder.clone()),
+        (&hours, "hi", same(|p| p.provider = ProviderId::Codex)),
+        (&hours, "hi", same(|p| p.breaks.clear())),
+        (&hours, "hi", same(|p| p.days_off.clear())),
+        (&hours, "hi", same(|p| p.request_minute = Some(420))),
+        (&hours, "hi", same(|p| p.active_minutes = None)),
+        (&hours, "hi", same(|p| p.reserve = 11)),
+    ] {
+        db.save_plan(pool, revision, hours, &message(text), &plan)
+            .unwrap();
+        let now = saved(&db, pool);
+        assert!(!now.enabled() && now.confirmed == Some(revision));
+        // To go back to what was confirmed is an edit as well.
+        db.save_plan(pool, revision + 1, &original, &message("hi"), &reminder)
+            .unwrap();
+        assert!(!saved(&db, pool).enabled());
+        revision = db.confirm_plan(pool, revision + 2).unwrap();
+    }
+
+    db.disable_plans(None).unwrap();
+    let now = saved(&db, pool);
+    assert_eq!((now.enabled(), now.confirmed), (false, None));
+    assert_eq!(now.schedule.revision, revision + 1);
+    db.disable_plans(Some(pool)).unwrap();
+    assert_eq!(saved(&db, pool), now);
+}
+
+#[test]
+fn a_failed_write_leaves_the_saved_schedule_as_it_was() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let pool = slot.pool;
+    let hours = db.schedule(pool).unwrap().unwrap();
+    db.save_plan(pool, 1, &hours, &message("hi"), &chosen())
+        .unwrap();
+    db.confirm_plan(pool, 2).unwrap();
+    let before = saved(&db, pool);
+    let reminder = Plan {
+        reminder: true,
+        ..chosen()
+    };
+    // The last trigger lets the plan pass and stops carrying its confirmation.
+    for on in [
+        "UPDATE ON schedules",
+        "UPDATE ON messages",
+        "UPDATE OF reserve ON plans",
+        "UPDATE OF confirmed ON plans",
+    ] {
+        let trigger = format!(
+            "CREATE TRIGGER stop BEFORE {on} BEGIN SELECT RAISE(ABORT,'PRIVATE_MARKER'); END"
+        );
+        db.0.execute_batch(&trigger).unwrap();
+        let result = db.save_plan(pool, 3, &hours, &message("hi"), &reminder);
+        assert!(!result.unwrap_err().to_string().contains("PRIVATE"));
+        if !on.contains("messages") && !on.contains("reserve") {
+            assert!(db.confirm_plan(pool, 3).is_err());
+            assert!(db.disable_plans(None).is_err());
+            assert!(db.skip_request(pool, 3, Some(slot.work_date)).is_err());
+        }
+        assert_eq!(saved(&db, pool), before, "{on}");
+        db.0.execute_batch("DROP TRIGGER stop").unwrap();
+    }
+}
+
+#[test]
+fn a_new_link_and_a_reset_remove_the_whole_schedule() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot) = setup(dir.path());
+    let hours = db.schedule(slot.pool).unwrap().unwrap();
+    let count = |db: &Store| -> i64 {
+        db.0.query_row("SELECT count(*) FROM plans", [], |r| r.get(0))
+            .unwrap()
+    };
+    db.save_plan(slot.pool, 1, &hours, &message("hi"), &chosen())
+        .unwrap();
+    let from = decode(r#""00000000-0000-4000-8000-000000000098""#.into()).unwrap();
+    db.link(from, slot.pool, &fixture()).unwrap();
+    assert_eq!((db.plans().unwrap().len(), count(&db)), (0, 0));
+    db.save_plan(slot.pool, 0, &hours, &message("hi"), &chosen())
+        .unwrap();
+    assert_eq!(count(&db), 1);
+    db.reset().unwrap();
+    assert_eq!((db.plans().unwrap().len(), count(&db)), (0, 0));
 }

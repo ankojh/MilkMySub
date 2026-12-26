@@ -163,3 +163,33 @@ fn timer_survives_wall_clock_changes() {
     assert_eq!(clock.now(), earlier);
     assert_eq!(clock.elapsed(), Duration::from_secs(5));
 }
+
+#[test]
+fn a_message_is_one_short_line_and_never_shows_in_debug_output() {
+    use mms_domain::{BadMessage, Message};
+    let message = |text: &str| Message::try_from(text.to_owned());
+    assert_eq!(message("  hi \n").unwrap().as_str(), "hi");
+    for text in ["", "   ", "\n\t"] {
+        assert_eq!(message(text), Err(BadMessage::Empty));
+    }
+    for text in [
+        "a\nb",
+        "a\rb",
+        "a\tb",
+        "a\0b",
+        "a\u{85}b",
+        "a\u{2028}b",
+        "a\u{2029}b",
+    ] {
+        assert_eq!(message(text), Err(BadMessage::NotOneLine));
+    }
+    // Code points count, not bytes or what looks like one character.
+    assert!(message(&"é".repeat(120)).is_ok());
+    assert_eq!(message(&"é".repeat(121)), Err(BadMessage::TooLong));
+    let family = "👨\u{200d}👩\u{200d}👧";
+    assert!(message(&family.repeat(24)).is_ok());
+    assert_eq!(message(&family.repeat(25)), Err(BadMessage::TooLong));
+    let shown = format!("{:?}", message("PRIVATE_MARKER"));
+    assert!(!shown.contains("PRIVATE"));
+    assert!(serde_json::from_str::<Message>(r#""a\nb""#).is_err());
+}

@@ -654,3 +654,13 @@ fn a_start_now_is_compared_at_the_current_time() {
     let days = day("2026-03-02T09:00:00Z").unwrap().comparison.unwrap();
     assert_eq!(days.planned.wait, days.baseline.wait);
 }
+
+#[test]
+fn the_list_of_zones_has_only_names_that_a_schedule_can_use() {
+    use mms_scheduler::{find_zone, zones};
+    let all = zones();
+    assert!(all.len() > 300 && all.is_sorted());
+    assert!(all.iter().any(|name| name == "Asia/Kolkata"));
+    assert_eq!(find_zone("europe/berlin").as_deref(), Some("Europe/Berlin"));
+    assert_eq!((find_zone("Nowhere/City"), find_zone("")), (None, None));
+}

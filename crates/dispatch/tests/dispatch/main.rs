@@ -1,5 +1,7 @@
 //! Fake CLIs and a fake clock. Nothing here waits for time to pass.
-use mms_dispatch::{Change, Dispatcher, Event, Host, Setup};
+mod schedules;
+
+use mms_dispatch::{Change, Dispatcher, Event, Host, Schedules, Setup, Sources};
 use mms_domain::{adapter::*, testing::FakeClock, *};
 use mms_refresh::{Ledger, Refresher};
 use mms_scheduler::{
@@ -13,7 +15,7 @@ use std::{
     path::Path,
     sync::{
         Arc, Barrier, Mutex,
-        atomic::{AtomicUsize, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
         mpsc,
     },
     time::Duration,
@@ -42,7 +44,7 @@ fn clock_time(text: &str) -> UtcInstant {
 /// Everything a start needs. Each `account` is a subscription of its own.
 fn ready(provider: ProviderId, account: usize) -> Value {
     let mut all: Value =
-        serde_json::from_str(include_str!("../../../fixtures/snapshots-v1.json")).unwrap();
+        serde_json::from_str(include_str!("../../../../fixtures/snapshots-v1.json")).unwrap();
     let mut snapshot = all["multi_pool"].take();
     let mut set = |path: &str, value| *snapshot.pointer_mut(path).unwrap() = value;
     let usage = |used: f64, window| {
@@ -193,6 +195,9 @@ struct App {
     refresher: Arc<Refresher>,
     dispatcher: Arc<Dispatcher>,
     setups: Arc<Mutex<Vec<Setup>>>,
+    schedules: Arc<Schedules>,
+    /// Whether the loop plans `schedules`, as in the real app, not `setups`.
+    saved: Arc<AtomicBool>,
     zone: Arc<Mutex<Option<String>>>,
     paused: Ask<Option<bool>>,
     events: Arc<Mutex<Vec<Event>>>,
@@ -258,14 +263,35 @@ fn app_with(
     let zone = Arc::new(Mutex::new(Some("UTC".to_owned())));
     let paused: Ask<_> = Arc::new(Mutex::new(Box::new(|| Some(false))));
     let events = Arc::new(Mutex::new(vec![]));
+    let evidence = |_, _: Option<&str>| StartEvidence::Verified;
+    let schedules = Arc::new(Schedules::new(Sources {
+        refresher: refresher.clone(),
+        adapters: adapters.clone(),
+        ledger: ledger.clone(),
+        clock: clock.clone(),
+        paused: Box::new({
+            let paused = paused.clone();
+            move || (paused.lock().unwrap())()
+        }),
+        zone: Box::new({
+            let zone = zone.clone();
+            move || zone.lock().unwrap().clone()
+        }),
+        permission,
+        evidence,
+    }));
+    let saved = Arc::new(AtomicBool::new(false));
     let dispatcher = Dispatcher::new(Host {
         refresher: refresher.clone(),
         adapters,
         ledger: ledger.clone(),
         clock: clock.clone(),
         plans: Box::new({
-            let setups = setups.clone();
-            move |_, _| setups.lock().unwrap().clone()
+            let (setups, schedules, saved) = (setups.clone(), schedules.clone(), saved.clone());
+            move |_, _| match saved.load(SeqCst) {
+                true => schedules.plans(),
+                false => setups.lock().unwrap().clone(),
+            }
         }),
         paused: Box::new({
             let paused = paused.clone();
@@ -276,7 +302,7 @@ fn app_with(
             move || zone.lock().unwrap().clone()
         }),
         permission,
-        evidence: |_, _| StartEvidence::Verified,
+        evidence,
         publish: Box::new({
             let events = events.clone();
             move |event| events.lock().unwrap().push(event)
@@ -288,6 +314,8 @@ fn app_with(
         refresher,
         dispatcher,
         setups,
+        schedules,
+        saved,
         zone,
         paused,
         events,

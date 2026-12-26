@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { known, problemStatus, statusNames } from "./checked";
 import type { ProviderIdV1 } from "./contracts";
+import { names } from "./names";
 import { localTime, source, Usage } from "./Usage";
 import { signedIn, useSubscriptions, type Subscription } from "./useSubscriptions";
-
-const names = { codex: "Codex", claude_code: "Claude Code", open_code: "OpenCode" };
 
 function problemText(problem: Subscription["problem"]) {
   if (!problem) return null;

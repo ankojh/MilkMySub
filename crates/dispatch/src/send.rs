@@ -1,10 +1,10 @@
 //! One start, from the first check to its saved result.
-use crate::{Change, Claim, Dispatcher, Job, Phase, locked};
+use crate::{Change, Claim, Dispatcher, Job, Phase, locked, with_store};
 use mms_domain::{
-    Field, Meter, PoolId, ProviderId, Snapshot, StartEvidence, UtcInstant,
+    Field, Meter, Permission, PoolId, ProviderId, Snapshot, StartEvidence, UtcInstant,
     adapter::{Adapter, AdapterError, Outcome, Receipt, Request},
 };
-use mms_refresh::{NotReady, Problem};
+use mms_refresh::{Clock, Ledger, NotReady, Problem};
 use mms_scheduler::{
     Input as Day, Start,
     decide::{self, Allowed, Blocked, Decision, Input, MAX_AGE, Pause, decide},
@@ -309,6 +309,37 @@ impl Dispatcher {
         reading: Outcome<&Snapshot>,
         adapter: &dyn Adapter,
     ) -> Decision {
+        let judge = Judge {
+            ledger: &self.host.ledger,
+            clock: &*self.host.clock,
+            paused: &*self.host.paused,
+            permission: self.host.permission,
+            evidence: self.host.evidence,
+            agreed: None,
+        };
+        judge.decide(job, own, reading, adapter)
+    }
+}
+
+/// Collects what [`decide`] needs, for a real start and for the dry run.
+pub(crate) struct Judge<'a> {
+    pub ledger: &'a Ledger,
+    pub clock: &'a dyn Clock,
+    pub paused: &'a dyn Fn() -> Option<bool>,
+    pub permission: fn(ProviderId) -> Permission,
+    pub evidence: fn(ProviderId, Option<&str>) -> StartEvidence,
+    /// Only the dry run assumes that the user agreed to a revision.
+    pub agreed: Option<u32>,
+}
+
+impl Judge<'_> {
+    pub fn decide(
+        &self,
+        job: &Job,
+        own: Option<AttemptId>,
+        reading: Outcome<&Snapshot>,
+        adapter: &dyn Adapter,
+    ) -> Decision {
         let provider = job.setup.provider;
         let evidence = match reading {
             Ok(snapshot) => {
@@ -316,7 +347,7 @@ impl Dispatcher {
                     Field::Known(version) => Some(version.as_str()),
                     Field::Missing(_) => None,
                 };
-                (self.host.evidence)(provider, version)
+                (self.evidence)(provider, version)
             }
             // Nothing is allowed without a reading, so its version can wait.
             Err(_) => StartEvidence::Verified,
@@ -325,7 +356,7 @@ impl Dispatcher {
             StartEvidence::Verified if !adapter.capabilities().execute => StartEvidence::Incomplete,
             other => other,
         };
-        let stored = self.store(|store| {
+        let stored = with_store(self.ledger, |store| {
             let schedule = store.schedule(job.setup.pool)?;
             let message = store.message(job.setup.pool)?;
             let message = message.is_some_and(|text| !text.trim().is_empty());
@@ -340,12 +371,12 @@ impl Dispatcher {
             Err(_) => (None, None, None),
         };
         decide(&Input {
-            now: self.now(),
+            now: self.clock.now(),
             planned: job.planned(),
-            permission: (self.host.permission)(provider),
+            permission: (self.permission)(provider),
             evidence,
-            consent: schedule.map(|schedule| schedule.revision),
-            pause: Pause::combined((self.host.paused)(), paused),
+            consent: self.agreed.or(schedule.map(|schedule| schedule.revision)),
+            pause: Pause::combined((self.paused)(), paused),
             taken,
             reading,
             max_age: MAX_AGE,
@@ -365,8 +396,7 @@ fn why(blocked: &Blocked) -> Reason {
     }
 }
 
-/// Whether a request at this moment still reduces the waiting. Without the
-/// user's estimate, its period at least has to end during work.
+/// Whether a request at this moment still reduces the waiting.
 fn helps(job: &Job, snapshot: &Snapshot, now: UtcInstant) -> bool {
     let Some(meters) = meters(snapshot, job.setup.pool) else {
         return false;
@@ -379,12 +409,5 @@ fn helps(job: &Job, snapshot: &Snapshot, now: UtcInstant) -> bool {
         meters,
         now,
     };
-    let Ok(plan) = plan(&day, job.work_date) else {
-        return false;
-    };
-    match (plan.comparison, plan.suggestion) {
-        (Some(days), _) => days.planned.wait < days.baseline.wait,
-        (None, Some(start)) => start.first_reset.at().value() < plan.work_end.value(),
-        (None, None) => false,
-    }
+    plan(&day, job.work_date).is_ok_and(|plan| crate::helps(&plan))
 }

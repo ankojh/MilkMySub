@@ -1,6 +1,6 @@
 # MilkMySub
 
-MilkMySub reads your existing CLI sign-ins and shows available plans, usage and reset times in Overview. Schedule and Activity are placeholders. Automatic sending is unavailable. You can explore the app without a CLI or account.
+MilkMySub reads your existing CLI sign-ins and shows available plans, usage and reset times in Overview. In Schedule you plan and preview requests for each subscription. Activity is a placeholder. Automatic sending is unavailable. You can explore the app without a CLI or account.
 
 ## First launch
 
@@ -19,7 +19,7 @@ Each bar shows the percentage used. Open **Details** for the remaining amount an
 
 ## Desktop controls
 
-Open **Settings → Desktop controls** to pause or resume scheduling. Scheduling starts paused. Resume changes only the global pause. It never connects a provider, enables an account or makes automatic sending available. Read-only subscription checks continue. If a pause cannot be saved, it holds for this session. Fix storage and choose **Save pause again** before quitting.
+Open **Settings → Desktop controls** or **Schedule** to pause or resume scheduling. Scheduling starts paused. Resume changes only the global pause. It never connects a provider, enables an account or makes automatic sending available. Read-only subscription checks continue. If a pause cannot be saved, it holds for this session. Fix storage and choose **Save pause again** before quitting.
 
 Closing quits by default. On macOS and Windows, **Close to tray** lets closing hide the window when the tray is available. Hiding stops periodic Codex reads. Use **Open** in the menu bar or notification area, or launch MilkMySub again to recover the window. **Refresh** asks connected providers for an update and respects provider pauses. **Quit** stops timers, scheduling and running provider checks. Your CLI sign-ins are unchanged. Use the CLI to sign out.
 
@@ -64,7 +64,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/dispatch` runs those starts: it waits, checks again, claims the workday and records the result.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
-The desktop bridge exposes `app_version` and `storage_status`. Setup uses `setup_state`, `finish_setup` and `disconnect_provider`. The host lists programs with `provider_installations`, opens a native picker with `locate_installation` and accepts an installation ID through `choose_installation`. Only the host can use the dialog plugin. `open_install_page` opens one of four fixed documentation addresses in the default browser. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. The event `scheduler` reports the steps of a scheduled start with codes, times and IDs only. No screen listens to it yet. `codex_account`, `claude_account` and `open_code_account` read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
+The desktop bridge exposes `app_version` and `storage_status`. Setup uses `setup_state`, `finish_setup` and `disconnect_provider`. The host lists programs with `provider_installations`, opens a native picker with `locate_installation` and accepts an installation ID through `choose_installation`. Only the host can use the dialog plugin. `open_install_page` opens one of four fixed documentation addresses in the default browser. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. The event `scheduler` reports the steps of a scheduled start with codes, times and IDs only. The schedule page reads its data again after it, and no screen shows the steps yet. The [schedule screen](#schedule-screen) uses `schedules`, `time_zones`, `preview_schedule`, `save_schedule`, `enable_schedule`, `disable_schedule` and `skip_request`. They take the pool ID, the revision that was edited and the form, and none of them runs a CLI. `codex_account`, `claude_account` and `open_code_account` read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
 
 Tested on Ubuntu 24.04.5 x64 with WebKitGTK 2.52.6, Rust and Cargo 1.100.1, Node 24.22.1, npm 11.19.1, Tauri and its CLI 2.13.1, React 19.3.1, TypeScript 5.9.3 and Vite 7.3.8. Tests use a [fake provider CLI](crates/providers/fixtures/fake_cli.rs).
 
@@ -82,7 +82,7 @@ At startup the host opens `storage/usage.sqlite3` inside the Tauri application d
 
 The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup, on launch and after each saved reading, removes at most 500 expired samples. A sample that is read again is stored once. Clearing history by provider keeps settings, other providers and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. These controls are backend operations. The webview has no database access.
 
-A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Migration 006 adds the reset that confirmed a start, kept apart from the provider's answer. At launch, claims that were never sent are closed, and an interrupted send becomes uncertain. Never delete a ledger to resolve a lock.
+A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Migration 006 adds the reset that confirmed a start, kept apart from the provider's answer. At launch, claims that were never sent are closed, and an interrupted send becomes uncertain. Never delete a ledger to resolve a lock. Migration 007 adds breaks, days off, the first request, the user's estimate, the reserve, the reminder, a skipped day and the confirmed revision. A schedule from before it is incomplete and starts nothing until it is saved again.
 
 If the app reports that automatic requests are blocked, follow the step it shows: close other instances, free disk space, or check application data permissions, then reopen the app. A database from a newer release requires updating the app. Migrations roll back on failure. With an unavailable ledger the app still opens, blocks every automatic request, and shows the reason and recovery step above each page. It never replaces or deletes the database. A failed launch cleanup is retried at the next launch.
 
@@ -99,7 +99,7 @@ Before a start the scheduler asks for a stricter reading. It always reads the pr
 
 ## Schedule planner
 
-The [planner](crates/scheduler/src/lib.rs) suggests when to send the first request of a workday. The [scheduler loop](#scheduler-loop) uses it, and no screen does yet. A plan is never permission to send. That is a [separate decision](#send-decision) right before a start.
+The [planner](crates/scheduler/src/lib.rs) suggests when to send the first request of a workday. The [scheduler loop](#scheduler-loop) and the [schedule screen](#schedule-screen) use it. A plan is never permission to send. That is a [separate decision](#send-decision) right before a start.
 
 - **What it needs.** One short limit whose window starts with the first request, and its length, both as reported by the provider. For weekly-only plans, unknown rules or unknown lengths it returns a reason and never assumes five hours. How long an allowance lasts at work is the user's own estimate, never a reading.
 - **What it compares.** The day without an early request, and early starts in 15-minute steps shorter than one window. It takes the one with the least waiting, the latest on a tie, and none if nothing improves. A manual time works without an estimate and then predicts no waiting.
@@ -116,16 +116,30 @@ The tests compare 4,000 generated days with a separate minute-by-minute simulati
 
 - **Unknown blocks.** Zero percent used, a reset in the past or a plan name do not show that no window runs. Only the provider's own word in a reading less than 60 seconds old does. Otherwise the user can set a reminder and check by hand. The 60 seconds are a starting default and also apply to limits that arrive only while the provider's program is used.
 - **Every limit counts.** That includes limits of the whole account that come with another allowance. A limit that the provider does not mention is unknown. Its check is dropped only if the provider says that it does not exist. A limit for some models, or without a known scope, never stands in for a missing general one.
-- **The reserve** blocks when usage is exactly at it. The provider's number is used as it is. If the provider rounds down, a start can leave up to one point less than the reserve, so rounding can err towards sending. No setting stores a reserve yet.
+- **The reserve** blocks when usage is exactly at it. The provider's number is used as it is. If the provider rounds down, a start can leave up to one point less than the reserve, so rounding can err towards sending. The reserve is part of each schedule.
 - **No cost ceiling.** A percentage alone cannot guarantee a maximum cost. A provider may report late, round, or bill what comes after a limit. So any billing other than a plain subscription blocks, whatever the percentage.
 - **One start per allowance and workday.** An attempt with an unknown outcome counts as sent. A ledger that cannot be read blocks.
 - **A pause** counts from the running app as well as from the database, because a pause that could not be saved is known only to the app.
 
 The tests use synthetic readings and a fake provider that counts requests: one for an allowed start and none for anything else.
 
+## Schedule screen
+
+The [schedule service](crates/dispatch/src/schedules.rs) is behind the Schedule page. The window only passes on what was typed and formats what comes back. All rules, time zones and clock changes are in Rust, and the preview uses the same plan and the same decision as the loop.
+
+- **One schedule for each allowance.** All CLIs that use it are listed. A subscription that is not seen right now keeps its schedule. A CLI without an account ID, such as OpenCode, can have neither a schedule nor a reminder.
+- **Revisions.** One transaction saves everything as one new revision. An edit that began from an older revision is refused.
+- **Confirmation.** Automatic sending needs the user's agreement to one revision and its first request. Every change except the reminder takes it back. The host refuses it while the provider is locked, so a schedule that is saved now does not start sending in a later release. It does not end a pause.
+- **Switching off** holds at once. If it cannot be saved, the screen says so and the app keeps trying. It also works when the schedules cannot be read.
+- **Skip next request** is for one workday. Undo takes it back.
+- **Preview and dry run** use the last reading, say how old it is, and start no process and no reading.
+- **Reminders** are only saved for now. Nothing shows them yet.
+
+The window's tests use `fixtures/schedules-v1.json`, which a test in `crates/dispatch` compares with the real views. Set `MMS_WRITE_FIXTURE` for that test to write the file after a change.
+
 ## Scheduler loop
 
-The [loop](crates/dispatch/src/lib.rs) runs in the desktop app and starts nothing today. Without permission it stops before the claim, so there is no extra reading, no CLI and no ledger entry. It also has nothing to do yet, because no screen saves a schedule.
+The [loop](crates/dispatch/src/lib.rs) runs in the desktop app and starts nothing today. Without permission it stops before the claim, so there is no extra reading, no CLI and no ledger entry. Its plans are the complete schedules that the user confirmed, and none can be confirmed while sending is locked.
 
 - **When it wakes.** At the next start, after a change of settings, pause, sign-in or limits, and at least every 30 seconds to notice sleep, a changed clock or another time zone.
 - **Order.** Decide on what is known, claim the workday in the ledger, read the provider again, decide again, save "dispatching", ask for a pause once more, then send. If that save fails, nothing is sent. No database transaction is open while a CLI runs.

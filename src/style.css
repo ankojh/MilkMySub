@@ -95,3 +95,54 @@ nav { flex-wrap: wrap; row-gap: 0; }
 
 .desktop label { display: block; margin-top: 14px; }
 .desktop input:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+
+.schedule h2:focus-visible, .schedule h3:focus-visible { outline: 3px solid #265bcc; outline-offset: 4px; }
+.schedule ul { margin: 8px 0 0; padding-left: 20px; }
+.schedule ul.uses, .schedule ul.days, .timeline ul { padding: 0; list-style: none; }
+.schedule li, .uses { color: #50625c; }
+.schedule .notice h3 { margin-top: 0; }
+.schedule .notice p { margin-top: 10px; }
+.schedule .notice dt, .schedule .notice small { color: inherit; }
+.schedule fieldset { margin: 20px 0 0; padding: 16px 0 0; border: 0; border-top: 1px solid #ccd9d4; min-width: 0; }
+.schedule legend { float: left; width: 100%; padding: 0; font-weight: 650; }
+.schedule legend + * { clear: both; }
+.schedule label { display: block; margin-top: 10px; }
+.schedule :is(input:not([type="checkbox"], [type="radio"]), select) {
+  display: block; box-sizing: border-box; max-width: 100%; min-height: 40px; margin-top: 4px; padding: 6px 10px;
+  font: inherit; color: inherit; background: white; border: 1px solid #6c8079; border-radius: 8px;
+}
+.schedule [name="message"] { width: 100%; }
+.schedule [name="active_minutes"], .schedule [name="reserve"] { width: 7em; }
+.schedule [aria-invalid]:is(input, select) { border-color: #a13713; outline: 1px solid #a13713; }
+.schedule :is(input, select, summary):focus-visible { outline: 3px solid #265bcc; outline-offset: 2px; }
+.schedule fieldset > button.quiet { margin-top: 12px; }
+.schedule fieldset small { margin-top: 6px; }
+.choices { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.pair { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 20px; }
+.schedule .pair button.link { margin-bottom: 8px; }
+.schedule p.blocked { color: #a13713; }
+.preview { margin-top: 24px; border-top: 1px solid #ccd9d4; font-variant-numeric: tabular-nums; }
+.days > li { border-top: 1px solid #ccd9d4; }
+.days summary { padding: 10px 0; cursor: pointer; }
+.days summary strong { display: inline-block; min-width: 7.5em; color: #153a34; }
+.days details[open] { padding-bottom: 14px; }
+.days details p { margin-top: 4px; }
+.schedule .preview h4 { margin-top: 12px; }
+.bar { display: flex; height: 14px; margin: 6px 0; border-radius: 4px; overflow: hidden; }
+.bar span { flex-basis: 0; min-width: 2px; }
+.bar .working { background: #108564; }
+.bar .waiting { background: repeating-linear-gradient(135deg, #ca562c 0 4px, #f0b49b 4px 8px); }
+.bar .break { background: #c3d0ca; }
+.schedule .timeline ul { display: flex; flex-wrap: wrap; gap: 0 16px; margin: 0; }
+.timeline li { font-size: .875rem; }
+.timeline li.waiting { color: #a13713; }
+
+@media (prefers-color-scheme: dark) {
+  .schedule fieldset, .preview, .days > li { border-color: #415650; }
+  .schedule li, .uses { color: #bbcec8; }
+  .days summary strong { color: #edfaf5; }
+  .schedule :is(input:not([type="checkbox"], [type="radio"]), select) { background: #10201e; border-color: #8aa39b; }
+  .schedule [aria-invalid]:is(input, select) { border-color: #ffb395; outline-color: #ffb395; }
+  .schedule p.blocked, .timeline li.waiting { color: #ffb395; }
+  .bar .break { background: #5a716a; }
+}

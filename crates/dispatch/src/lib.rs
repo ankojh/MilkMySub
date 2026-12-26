@@ -7,14 +7,22 @@
 //!
 //! Nothing here waits with the store locked, and no provider is called for a
 //! start whose permission is not given.
+mod form;
+mod preview;
+mod schedules;
 mod send;
 
+pub use form::{Form, Pause, Problem};
+pub use preview::{Check, Day, Estimate, Free, Moment, Preview, Stretch, Timeline};
+pub use schedules::{Current, Refused, Schedules, Sources, Subscription, Unplanned, Use, View};
+
 use mms_domain::{
-    Permission, PoolId, ProviderId, Schedule, StartEvidence, UtcInstant, adapter::Adapter,
+    Field, Meter, Permission, PoolId, ProviderId, Schedule, StartEvidence, UtcInstant,
+    adapter::Adapter,
 };
 use mms_refresh::{Clock, Ledger, Refresher};
 use mms_scheduler::{
-    ActiveMinutes, Break, Input, Start,
+    ActiveMinutes, Break, Input, Plan, Reason as Unplannable, Start,
     decide::{Blocked, Planned, Reserve},
     local, plan,
 };
@@ -51,6 +59,47 @@ pub struct Setup {
     pub start: Start,
     pub active_minutes: Option<ActiveMinutes>,
     pub reserve: Reserve,
+}
+
+impl Setup {
+    /// Plans one workday. The loop and the preview both use it.
+    fn plan(
+        &self,
+        meters: &Field<Vec<Meter>>,
+        now: UtcInstant,
+        work_date: Date,
+    ) -> Result<Plan, Unplannable> {
+        let input = Input {
+            schedule: &self.schedule,
+            breaks: &self.breaks,
+            start: self.start,
+            active_minutes: self.active_minutes,
+            meters,
+            // A start that has just passed is still found after a launch.
+            now: now.before(GRACE),
+        };
+        plan(&input, work_date)
+    }
+
+    fn job(&self, zone: &str, plan: &Plan) -> Option<Job> {
+        Some(Job {
+            setup: self.clone(),
+            zone: zone.to_owned(),
+            work_date: plan.work_date,
+            work_start: plan.work_start,
+            start: plan.suggestion?.at,
+        })
+    }
+}
+
+/// Whether the planned request reduces the waiting. Without the user's
+/// estimate, its period at least has to end during work.
+fn helps(plan: &Plan) -> bool {
+    match (&plan.comparison, plan.suggestion) {
+        (_, None) => false,
+        (Some(days), Some(_)) => days.planned.wait < days.baseline.wait,
+        (None, Some(start)) => start.first_reset.at().value() < plan.work_end.value(),
+    }
 }
 
 /// Holds only codes, times and local IDs, so it may be shown and kept.
@@ -238,6 +287,17 @@ pub struct Dispatcher {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Never keeps the store locked after `work`.
+fn with_store<T>(
+    ledger: &Ledger,
+    work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
+) -> mms_storage::Result<T> {
+    match &mut *locked(ledger) {
+        Ok(store) => work(store),
+        Err(_) => Err(std::io::Error::other("the store is not available").into()),
+    }
 }
 
 impl Dispatcher {
@@ -437,28 +497,10 @@ impl Dispatcher {
             if setup.start == Start::Now {
                 continue;
             }
-            let input = Input {
-                schedule: &setup.schedule,
-                breaks: &setup.breaks,
-                start: setup.start,
-                active_minutes: setup.active_minutes,
-                meters,
-                // A start that has just passed is still found after a launch.
-                now: now.before(GRACE),
-            };
             let days = [Some(today), today.next_day()].into_iter().flatten();
             for work_date in days.filter(|day| !setup.days_off.contains(day)) {
-                if let Ok(plan) = plan(&input, work_date)
-                    && let Some(suggestion) = plan.suggestion
-                {
-                    jobs.push(Job {
-                        setup: setup.clone(),
-                        zone: zone.to_owned(),
-                        work_date,
-                        work_start: plan.work_start,
-                        start: suggestion.at,
-                    });
-                }
+                let plan = setup.plan(meters, now, work_date).ok();
+                jobs.extend(plan.and_then(|plan| setup.job(zone, &plan)));
             }
         }
         jobs
@@ -468,15 +510,11 @@ impl Dispatcher {
         self.host.clock.now()
     }
 
-    /// Never keeps the store locked after `work`.
     fn store<T>(
         &self,
         work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
     ) -> mms_storage::Result<T> {
-        match &mut *locked(&self.host.ledger) {
-            Ok(store) => work(store),
-            Err(_) => Err(std::io::Error::other("the store is not available").into()),
-        }
+        with_store(&self.host.ledger, work)
     }
 
     fn publish(&self, pool: PoolId, attempt: Option<AttemptId>, change: Change) {

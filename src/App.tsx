@@ -2,12 +2,13 @@ import { DesktopControls } from "./DesktopControls";
 import { useEffect, useRef, useState } from "react";
 import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
 import { Overview } from "./Overview";
+import { Schedules } from "./Schedule";
 import { Providers, Setup } from "./Setup";
 import mark from "./mark.svg";
 
 const pages = [
   ["Overview", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
-  ["Schedule", "No schedule set", "No automatic requests are enabled. Opening this app won’t use your allowance."],
+  ["Schedule", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
   ["Activity", "No activity yet", "There are no subscription checks or scheduled requests to show."],
   ["Settings", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
 ];
@@ -100,7 +101,7 @@ export function App() {
     {title !== "Settings" && art}
     <h2>{heading}</h2>
     <p>{description}</p>
-    {title === "Overview" && <a href="#settings">Provider settings →</a>}
+    {(title === "Overview" || title === "Schedule") && <a href="#settings">Provider settings →</a>}
   </section>;
   return <>
     <header><img src={mark} alt="" width="32" />MilkMySub</header>
@@ -112,9 +113,9 @@ export function App() {
     <main>
       <h1 ref={top} tabIndex={-1} aria-live="polite">{title}</h1>
       {unsaved && <p role="alert">This couldn’t be saved, so setup opens again next time.</p>}
-      {title !== "Overview" ? intro : finished === null ? null
+      {title === "Schedule" ? <Schedules empty={intro} /> : title !== "Overview" ? intro : finished === null ? null
         : finished ? <Overview resets={resets} empty={intro} /> : <Setup finish={finish} />}
-      <DesktopControls settings={title === "Settings"} />
+      <DesktopControls page={title} />
       {title === "Settings" && <Providers />}
     </main>
     <footer><Version /></footer>

@@ -1,8 +1,10 @@
 //! Normalized subscription observations. No provider credentials or OS calls.
 pub mod adapter;
+mod message;
 mod permission;
 pub mod testing;
 
+pub use message::{BadMessage, MAX_MESSAGE, Message};
 pub use permission::Permission;
 
 use serde::{Deserialize, Serialize};

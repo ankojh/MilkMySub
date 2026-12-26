@@ -1,10 +1,14 @@
 //! Local storage. Errors never grant permission to dispatch.
 mod ledger;
 mod links;
+mod plans;
 mod setup;
 pub use ledger::*;
+pub use links::PoolUse;
 pub use mms_domain::Schedule;
+
 use mms_domain::{Field, Meter, PoolId, ProviderId, Snapshot, UtcInstant};
+pub use plans::{Plan, Saved};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
 pub use setup::{Chosen, Decided, Setup};
@@ -23,6 +27,10 @@ pub enum Error {
     Invalid(#[from] serde_json::Error),
     #[error("operation blocked by current ledger or schedule state")]
     Blocked,
+    #[error("the schedule was changed in the meantime")]
+    Outdated,
+    #[error("invalid saved record")]
+    Damaged,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -52,8 +60,8 @@ impl From<Error> for Unavailable {
                 Some(Code::DatabaseCorrupt | Code::NotADatabase) => Self::Damaged,
                 _ => Self::Inaccessible,
             },
-            Error::Invalid(_) => Self::Damaged,
-            Error::Io(_) | Error::Blocked => Self::Inaccessible,
+            Error::Invalid(_) | Error::Damaged => Self::Damaged,
+            Error::Io(_) | Error::Blocked | Error::Outdated => Self::Inaccessible,
         }
     }
 }
@@ -66,6 +74,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("004.sql"),
     include_str!("005.sql"),
     include_str!("006.sql"),
+    include_str!("007.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -321,6 +330,8 @@ impl Store {
         tx.commit()?;
         Ok(removed)
     }
+    /// Only hours and message. Such a schedule is incomplete and starts
+    /// nothing by itself. The window saves with [`Store::save_plan`].
     pub fn save_schedule(
         &mut self,
         pool: PoolId,
@@ -346,6 +357,7 @@ impl Store {
         {
             return Err(Error::Blocked);
         }
+        tx.execute("DELETE FROM plans WHERE pool=?", [&id])?;
         tx.execute("DELETE FROM messages WHERE pool=?", [&id])?;
         if let Some(body) = message {
             tx.execute("INSERT INTO messages VALUES(?,?)", params![id, body])?;
@@ -392,7 +404,7 @@ impl Store {
             return Err(Error::Blocked);
         }
         tx.execute_batch("DELETE FROM attempts; DELETE FROM observations; DELETE FROM messages;
-            DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
+            DELETE FROM plans; DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
             DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0,close_to_tray=0;")?;
         tx.commit()?;
         Ok(())

@@ -309,7 +309,14 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         setup::provider_installations,
         setup::choose_installation,
         setup::locate_installation,
-        setup::open_install_page
+        setup::open_install_page,
+        schedule::schedules,
+        schedule::time_zones,
+        schedule::preview_schedule,
+        schedule::save_schedule,
+        schedule::enable_schedule,
+        schedule::disable_schedule,
+        schedule::skip_request
     ])
 }
 
@@ -351,7 +358,8 @@ fn main() {
             let outside = outside(app.handle().clone());
             manage_providers(app, Search::system(), status_line, outside);
             controls::install(app);
-            schedule::start(app, schedule::zone, schedule::plans);
+            schedule::manage(app, schedule::zone);
+            schedule::start(app, schedule::zone, schedule::plans(app));
             keep_fresh(app.handle().clone(), instance);
             Ok(())
         })
@@ -409,6 +417,7 @@ mod tests {
         open_ledger(&app, Ok(home.join("app")));
         let search = Search::in_home(home);
         let catalog = manage_providers(&app, search, status_line(home), no_dialogs(picked));
+        schedule::manage(&app, || Some("UTC".into()));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -700,6 +709,78 @@ mod tests {
         assert_eq!(samples, 2);
         let saved = String::from_utf8_lossy(&fs::read(file).unwrap()).into_owned();
         assert!(!saved.contains("private") && !saved.contains("someone@"));
+    }
+
+    /// Everything that the schedule screen asks for, as shipped.
+    #[test]
+    fn the_schedule_screen_runs_no_cli_and_can_switch_nothing_on() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let server = cli.with_extension("server");
+        let unused = fs::read_to_string(&server).unwrap();
+        let unused = unused.replace("\"usedPercent\":25", "\"usedPercent\":0");
+        fs::write(&server, unused).unwrap();
+        // The version whose five-hour rule is known.
+        fs::write(cli.with_extension("mode"), "codex-cli 0.180.0\n").unwrap();
+        let (app, window, _) = launch_in(home.path(), None);
+        invoke(&window, "codex_account", serde_json::json!({})).unwrap();
+        schedule::start(&app, || Some("UTC".into()), schedule::plans(&app));
+
+        let trace = || {
+            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
+            (read("ran"), read("served"))
+        };
+        let before = trace();
+        let ask = |cmd, args| invoke(&window, cmd, args);
+        let zones = ask("time_zones", serde_json::json!({})).unwrap();
+        let zones = zones.as_array().unwrap();
+        assert!(zones.contains(&serde_json::json!("Europe/Berlin")));
+
+        let view = ask("schedules", serde_json::json!({})).unwrap();
+        assert_eq!(
+            (&view["readable"], &view["zone"]),
+            (&true.into(), &"UTC".into())
+        );
+        let subscription = &view["subscriptions"][0];
+        assert_eq!(subscription["saved"], serde_json::Value::Null);
+        let pool = subscription["pool"].clone();
+        let mut form = subscription["form"].clone();
+        form["active_minutes"] = "180".into();
+        form["reminder"] = true.into();
+
+        let args = serde_json::json!({ "pool": pool, "form": form });
+        let shown = ask("preview_schedule", args).unwrap();
+        assert_eq!(shown["days"].as_array().unwrap().len(), 7);
+        assert_eq!(shown["days"][0]["request"]["time"], "07:00");
+        let locked = &shown["check"]["permission"]["reason"];
+        assert!(locked.is_string());
+
+        let mut wrong = form.clone();
+        wrong["message"] = "".into();
+        let args = serde_json::json!({ "pool": pool, "revision": 0, "form": wrong });
+        let refused = ask("save_schedule", args).unwrap_err();
+        assert_eq!(refused["problems"][0]["field"], "message");
+
+        let args = serde_json::json!({ "pool": pool, "revision": 0, "form": form });
+        let view = ask("save_schedule", args.clone()).unwrap();
+        assert_eq!(ask("save_schedule", args), Err("outdated".into()));
+        let saved = &view["subscriptions"][0]["saved"];
+        assert_eq!(saved["enabled"], false);
+        let (revision, first) = (&saved["revision"], &saved["next"]["request"]["at"]);
+        let args = serde_json::json!({ "pool": pool, "revision": revision, "first": first });
+        let refused = ask("enable_schedule", args).unwrap_err();
+        assert_eq!(&refused["not_possible"][0]["reason"], locked);
+
+        let day = &saved["next"]["work_date"];
+        let args = serde_json::json!({ "pool": pool, "revision": revision, "workDate": day });
+        let view = ask("skip_request", args).unwrap();
+        assert_eq!(&view["subscriptions"][0]["saved"]["skipped"], day);
+        let args = serde_json::json!({ "pool": null });
+        let view = ask("disable_schedule", args).unwrap();
+        assert_eq!(view["unsaved"], false);
+        assert_eq!(trace(), before);
+        schedule::stop(app.handle());
     }
 
     /// Everything as shipped, with a start that is due and scheduling on.

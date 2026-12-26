@@ -14,6 +14,7 @@ function host(version: () => Promise<unknown>, storage: () => Promise<unknown> =
     if (cmd === "storage_status") return storage();
     if (cmd === "app_version") return version();
     if (cmd === "subscriptions") return { version: "v1", revision: 0, subscriptions: [] };
+    if (cmd === "schedules") return { readable: true, unsaved: false, zone: "UTC", grace_minutes: 10, subscriptions: [], unplanned: [] };
     // Every provider was disconnected here, so nothing is read.
     if (cmd === "setup_state") return { finished: true, connections: ["codex", "claude_code", "open_code"]
       .map(provider => ({ provider, connected: false })) };
@@ -45,7 +46,7 @@ it("opens offline and reaches each empty page by keyboard", async () => {
   screen.getByRole("button", { name: "Connect Claude Code" });
   screen.getByRole("button", { name: "Connect OpenCode" });
   expect(new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd))).toEqual(
-    new Set(["desktop_status", "app_version", "storage_status", "setup_state", "subscriptions", "claude_status_line"]));
+    new Set(["desktop_status", "app_version", "storage_status", "setup_state", "subscriptions", "schedules", "claude_status_line"]));
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {
@@ -75,7 +76,27 @@ it.each([
   expect(alert.textContent).toMatch(text);
   await user.click(screen.getByRole("link", { name: "Schedule" }));
   await screen.findByRole("heading", { name: "Schedule", level: 1 });
-  screen.getByRole("alert");
+  screen.getByText("Automatic requests are blocked");
+  screen.getByText(text);
+});
+
+it("pauses on the schedule page with the same state as the tray", async () => {
+  location.hash = "#schedule";
+  host(async () => "1.2.3");
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  const status = { saved: true, can_hide: false, close_to_tray: false, login: false, failed: false };
+  vi.mocked(invoke).mockImplementation(async (cmd, args) =>
+    cmd === "desktop_status" ? { ...status, paused: false, revision: 0 }
+      : cmd === "desktop_action" ? { ...status, paused: true, saved: false, revision: 1 }
+      // Pausing has to work without the saved schedules.
+      : cmd === "schedules" ? Promise.reject("not_saved") : fallback(cmd, args));
+  render(<App />);
+  await userEvent.click(await screen.findByRole("button", { name: "Pause" }));
+  expect(invoke).toHaveBeenCalledWith("desktop_action", { action: "pause" });
+  await screen.findByRole("button", { name: "Resume" });
+  screen.getByText(/paused for this session only/);
+  screen.getByText("The schedules couldn’t be shown");
+  expect(screen.queryByRole("button", { name: "Quit MilkMySub" })).toBeNull();
 });
 
 it("waits for pause confirmation, exposes failed saves and quits from Settings", async () => {

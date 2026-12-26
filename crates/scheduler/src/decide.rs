@@ -171,10 +171,10 @@ pub struct Explanation {
     pub instead: &'static str,
 }
 
-const BY_HAND: &str = "Set a reminder and send the first message yourself.";
-const CHECK_BY_HAND: &str =
+pub(crate) const BY_HAND: &str = "Set a reminder and send the first message yourself.";
+pub(crate) const CHECK_BY_HAND: &str =
     "Check the usage page of your provider. Set a reminder and send the first message yourself.";
-const NOTHING: &str = "You don't need to do anything.";
+pub(crate) const NOTHING: &str = "You don't need to do anything.";
 
 impl Reason {
     pub fn kind(self) -> Kind {
