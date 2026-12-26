@@ -199,6 +199,19 @@ pub struct Pool {
     pub meters: Field<Vec<Meter>>,
 }
 
+/// When the user works, by the local clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Schedule {
+    pub revision: u32,
+    /// IANA name.
+    pub zone: String,
+    /// Monday is bit zero. A shift belongs to the day on which it starts.
+    pub weekdays: u8,
+    pub start_minute: u16,
+    /// On the next day unless it is after the start.
+    pub end_minute: u16,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Installation {
     pub id: InstallationId,

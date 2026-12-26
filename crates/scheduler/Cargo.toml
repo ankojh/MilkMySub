@@ -2,3 +2,13 @@
 name = "mms-scheduler"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+# Only the bundled time zone data. The system's differs between computers.
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
+mms-domain = { path = "../domain" }
+time = { version = "0.3", features = ["formatting"] }
+
+[dev-dependencies]
+serde_json = "1"
+time = { version = "0.3", features = ["formatting", "macros"] }

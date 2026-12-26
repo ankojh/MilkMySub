@@ -59,7 +59,8 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/domain` holds pure domain logic without OS or Tauri dependencies.
 - `crates/storage` owns SQLite migrations, settings, history and the attempt ledger.
 - `crates/refresh` decides when a provider is read, and holds what is known.
-- `crates/providers` and `crates/scheduler` separate CLI adapters from scheduling.
+- `crates/providers` holds the CLI adapters.
+- `crates/scheduler` plans the first request of a workday, without clock, storage or provider access.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge.
 
 The desktop bridge exposes `app_version` and `storage_status`. Setup uses `setup_state`, `finish_setup` and `disconnect_provider`. The host lists programs with `provider_installations`, opens a native picker with `locate_installation` and accepts an installation ID through `choose_installation`. Only the host can use the dialog plugin. `open_install_page` opens one of four fixed documentation addresses in the default browser. `subscriptions` returns what is known, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. `codex_account`, `claude_account` and `open_code_account` read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.
@@ -94,6 +95,17 @@ The [refresh service](crates/refresh/src/lib.rs) is the only place that reads a 
 - **Identity.** Limits belong to a subscription only through the provider's own identifiers or a link by the user. Until then nothing automatic can use them, and known subscriptions that could be the same are listed. A link never moves samples, and it always removes the schedule of the linked subscription, so the user has to agree again. No screen offers links yet.
 
 Before a start the scheduler asks for a stricter reading. It always reads the provider again and refuses limits that are missing or older than it allows.
+
+## Schedule planner
+
+The [planner](crates/scheduler/src/lib.rs) suggests when to send the first request of a workday. No screen uses it yet. A plan is never permission to send: that will be a separate check right before a start.
+
+- **What it needs.** One short limit whose window starts with the first request, and its length, both as reported by the provider. For weekly-only plans, unknown rules or unknown lengths it returns a reason and never assumes five hours. How long an allowance lasts at work is the user's own estimate, never a reading.
+- **What it compares.** The day without an early request, and early starts in 15-minute steps shorter than one window. It takes the one with the least waiting, the latest on a tie, and none if nothing improves. A manual time works without an estimate and then predicts no waiting.
+- **What it respects.** It suggests nothing before a reported reset, or while a window from the previous shift could still run. Observed and predicted resets have different types. Each plan lists its assumptions, such as no other use before work.
+- **Time.** A shift belongs to the local date on which it starts. A local time that the clock skips moves to the next minute that exists, and a repeated one means the first. The plan lists both. Zone rules come from the IANA data bundled through `jiff-tzdb`, the same on every OS. Update that dependency to get new rules.
+
+The tests compare 4,000 generated days with a separate minute-by-minute simulation. The seed is fixed, so a failure repeats.
 
 ## Provider CLIs
 

@@ -3,6 +3,7 @@ mod ledger;
 mod links;
 mod setup;
 pub use ledger::*;
+pub use mms_domain::Schedule;
 use mms_domain::{Field, Meter, PoolId, ProviderId, Snapshot, UtcInstant};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
@@ -105,16 +106,6 @@ pub struct Preferences {
     pub scheduling: bool,
     /// Zero opts out of future samples.
     pub retention_days: u16,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct Schedule {
-    pub revision: u32,
-    pub zone: String,
-    /// Monday is bit zero.
-    pub weekdays: u8,
-    pub start_minute: u16,
-    pub end_minute: u16,
 }
 
 fn check_version(db: &Connection) -> Result<()> {
