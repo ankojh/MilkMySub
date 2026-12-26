@@ -279,7 +279,7 @@ fn only_the_version_and_the_list_run() {
     // The fake CLI exits with an error for any other command.
     assert_eq!(starts(&fake.cli), 2);
     let id = snapshot.installation.id;
-    assert_eq!(fake.open_code.inspect(id).unwrap(), snapshot);
+    assert_eq!(fake.open_code.inspect(id).unwrap().snapshot, snapshot);
     assert_eq!(starts(&fake.cli), 3);
 
     let can = fake.open_code.capabilities();

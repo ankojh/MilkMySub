@@ -354,7 +354,7 @@ fn a_subscription_shows_its_limits_as_unresolved() {
         }
     }
     let id = snapshot.installation.id;
-    assert_eq!(fake.claude.inspect(id).unwrap(), snapshot);
+    assert_eq!(fake.claude.inspect(id).unwrap().snapshot, snapshot);
     assert!(!fake.claude.capabilities().refresh && !fake.claude.capabilities().execute);
 }
 

@@ -37,6 +37,7 @@ The [adapter](../../crates/providers/src/codex.rs) starts an app server for each
 - If the account changes during a check, it drops the answers and reads again. After a limits update it reads the limits again, because the update carries only some fields.
 - Each value is checked alone. A percentage over 100 or a reset time beyond the period is reported as unverified, and the others stay visible.
 - `accountId` and `userId` together identify an allowance. If one is missing, or `accountId` keeps differing from `workspaceRouting.chatgptAccountId`, the limits stay visible and the allowance unidentified (X4).
+- When the limits fail, Codex may not name the account. If the label or plan then differs from the last result, the app drops the old limits. If both are equal, it can't see a switch to another account, and keeps the old limits marked as stale. They never allow an automatic start.
 - The app keeps only IDs derived from these identifiers, and a masked email address if there is no workspace name.
 - A period counts as starting with the first request only for the five-hour limit on Plus with the tested version. Every other rule is unknown.
 

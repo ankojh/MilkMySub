@@ -15,7 +15,9 @@ use mms_domain::{
     AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Installation, InstallationId, Meter,
     MeterId, Missing, Percentage, Period, ProviderId, Reading, Rule, Scope, Snapshot, Source,
     Usage, UtcInstant, Version, Window,
-    adapter::{Adapter, AdapterError, Capabilities, Outcome, Receipt, Request, WallClock},
+    adapter::{
+        Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
+    },
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -107,11 +109,11 @@ impl Adapter for OpenCode {
         Ok(vec![self.catalog.installation(OPEN_CODE)?.1])
     }
 
-    fn inspect(&self, installation: InstallationId) -> Outcome<Snapshot> {
-        Ok(self.read(Some(installation))?.0)
+    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
+        Ok(self.read(Some(installation))?.0.into())
     }
 
-    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Snapshot> {
+    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
         Err(AdapterError::Unsupported)
     }
 

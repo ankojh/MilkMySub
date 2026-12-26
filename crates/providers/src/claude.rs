@@ -19,7 +19,9 @@ use mms_domain::{
     AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
     InstallationId, Meter, MeterId, Missing, Percentage, Period, Pool, ProviderId, Reading, Scope,
     Snapshot, Source, Usage, UtcInstant, Version, Window,
-    adapter::{Adapter, AdapterError, Capabilities, Outcome, Receipt, Request, WallClock},
+    adapter::{
+        Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
+    },
 };
 use serde::Serialize;
 use serde_json::{Value, from_slice};
@@ -194,12 +196,12 @@ impl Adapter for Claude {
     }
 
     /// Includes the limits that a session passed on last.
-    fn inspect(&self, installation: InstallationId) -> Outcome<Snapshot> {
-        Ok(self.read(Some(installation))?.0)
+    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
+        Ok(self.read(Some(installation))?.0.into())
     }
 
     /// Only a session gets new limits, and the app never starts one.
-    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Snapshot> {
+    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
         Err(AdapterError::Unsupported)
     }
 

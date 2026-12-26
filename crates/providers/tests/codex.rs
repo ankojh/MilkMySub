@@ -54,7 +54,7 @@ impl Fake {
 
     fn inspect(&self) -> Result<Snapshot, AdapterError> {
         let installation = self.codex.discover().unwrap()[0].id;
-        self.codex.inspect(installation)
+        Ok(self.codex.inspect(installation)?.snapshot)
     }
 
     fn servers(&self) -> usize {
@@ -203,7 +203,11 @@ fn a_refresh_starts_no_thread_turn_or_login() {
     };
     fake.script(json!([normal()]));
     let again = fake.codex.refresh(snapshot.installation.id, account);
-    assert_eq!(again.unwrap(), snapshot, "the same account keeps its IDs");
+    assert_eq!(
+        again.unwrap().snapshot,
+        snapshot,
+        "the same account keeps its IDs"
+    );
     assert_eq!(
         fake.methods(),
         [
@@ -420,6 +424,33 @@ fn answers_from_before_an_account_change_are_dropped() {
         "account/rateLimits/read": [[changed, ok(limits("acct-old", 99))]],
     }]));
     assert_eq!(fake.inspect(), Err(AdapterError::AccountChanged));
+}
+
+/// When the limits fail, only the label and the plan may show who signed in.
+#[test]
+fn a_refresh_without_limits_still_shows_who_is_signed_in() {
+    let fake = Fake::new(TESTED, json!([normal()]));
+    let old = fake.inspect().unwrap();
+    let Field::Known(account) = old.account else {
+        panic!("the account has an ID")
+    };
+    let mut other = plus("unused");
+    other["workspaceRouting"] = Value::Null;
+    other["account"]["email"] = json!("else@example.com");
+    other["account"]["planType"] = json!("pro");
+    let refresh = |account_answer: Value| {
+        fake.script(json!([server(ok(account_answer), error(-32603))]));
+        fake.codex.refresh(old.installation.id, account)
+    };
+    let read = refresh(other).unwrap();
+    assert_eq!(read.problem, Some(AdapterError::UnavailableField));
+    assert_eq!(read.snapshot.account, Field::Missing(Missing::NotReported));
+    assert_eq!(read.snapshot.label, Field::Known("e•••@example.com".into()));
+    assert_eq!(read.snapshot.plan, Field::Known("pro".into()));
+    assert_eq!(read.snapshot.pools, Field::Missing(Missing::NotReported));
+    // An ID settles it.
+    let named = refresh(plus("acct-other"));
+    assert_eq!(named, Err(AdapterError::AccountChanged));
 }
 
 #[test]

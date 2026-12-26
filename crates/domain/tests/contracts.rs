@@ -113,8 +113,9 @@ fn fake_operations_are_independent_and_never_send_on_read() {
     let mut fake = FakeProvider::new(snapshot("missing_usage"));
     let pool = fake.snapshot.confirmed_pool(0).unwrap();
     let id = fake.discover().unwrap()[0].id;
-    assert_eq!(fake.inspect(id).unwrap(), fake.snapshot);
-    assert_eq!(fake.refresh(id, pool.account).unwrap(), fake.snapshot);
+    assert_eq!(fake.inspect(id).unwrap().snapshot, fake.snapshot);
+    let refreshed = fake.refresh(id, pool.account).unwrap();
+    assert_eq!(refreshed.snapshot, fake.snapshot);
     fake.refresh_result = Some(Err(AdapterError::Timeout));
     assert_eq!(fake.refresh(id, pool.account), Err(AdapterError::Timeout));
     assert_eq!(fake.refreshes.load(Ordering::Relaxed), 2);

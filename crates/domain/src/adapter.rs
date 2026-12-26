@@ -31,6 +31,24 @@ pub enum AdapterError {
 
 pub type Outcome<T> = Result<T, AdapterError>;
 
+/// What a reading found out.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inspection {
+    pub snapshot: Snapshot,
+    /// Why the limits are missing, when the provider did not give them. The
+    /// rest of the snapshot is still true, and may show another account.
+    pub problem: Option<AdapterError>,
+}
+
+impl From<Snapshot> for Inspection {
+    fn from(snapshot: Snapshot) -> Self {
+        Self {
+            snapshot,
+            problem: None,
+        }
+    }
+}
+
 pub struct Request<'a> {
     pub installation: InstallationId,
     pub pool: PoolId,
@@ -50,8 +68,10 @@ pub enum Receipt {
 pub trait Adapter: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     fn discover(&self) -> Outcome<Vec<Installation>>;
-    fn inspect(&self, installation: InstallationId) -> Outcome<Snapshot>;
-    fn refresh(&self, installation: InstallationId, account: AccountRef) -> Outcome<Snapshot>;
+    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection>;
+    /// Fails with `AccountChanged` for any other account. Only a result with a
+    /// `problem` may leave the account unnamed.
+    fn refresh(&self, installation: InstallationId, account: AccountRef) -> Outcome<Inspection>;
     /// One request. Enforce time and output bounds and honor cancellation.
     /// An error guarantees that the request was never sent. If transmission
     /// may have occurred and the outcome is unknown (including timeout or

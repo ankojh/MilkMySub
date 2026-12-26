@@ -1,5 +1,5 @@
 //! Which subscription a snapshot belongs to. Names, plans and addresses never
-//! count, only what the provider identified or the user linked.
+//! prove it, only what the provider identified or the user linked.
 use crate::Held;
 use mms_domain::{AllowanceId, Field, Identity, PoolId, Snapshot};
 
@@ -56,12 +56,16 @@ pub(crate) fn resolve(
     (shown, held)
 }
 
-/// False as soon as anything identifies another subscription. A new snapshot
-/// may leave out what the last one had.
+/// False as soon as anything shows another subscription. A new snapshot may
+/// leave out what the last one had. Equal names prove nothing, but without an
+/// account a different name or plan is enough to drop the old data.
 pub(crate) fn same_subscription(last: &Snapshot, new: &Snapshot) -> bool {
     let same_account = match (&last.account, &new.account) {
         (Field::Known(last), Field::Known(new)) => last == new,
-        (_, new) => matches!(new, Field::Missing(_)),
+        (_, Field::Known(_)) => false,
+        (_, Field::Missing(_)) => {
+            !differs(&last.label, &new.label) && !differs(&last.plan, &new.plan)
+        }
     };
     let same_pools = match (&last.pools, &new.pools) {
         (Field::Known(last), Field::Known(new)) => last
@@ -73,4 +77,8 @@ pub(crate) fn same_subscription(last: &Snapshot, new: &Snapshot) -> bool {
         && last.auth == new.auth
         && same_account
         && same_pools
+}
+
+fn differs(last: &Field<String>, new: &Field<String>) -> bool {
+    matches!((last, new), (Field::Known(last), Field::Known(new)) if last != new)
 }

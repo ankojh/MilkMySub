@@ -15,7 +15,9 @@ use mms_domain::{
     AccountId, AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
     InstallationId, Meter, MeterId, Missing, Percentage, Period, Pool, ProviderId, Reading, Rule,
     Scope, Snapshot, Source, Usage, UtcInstant, Version, Window, WorkspaceId,
-    adapter::{Adapter, AdapterError, Capabilities, Outcome, Receipt, Request, WallClock},
+    adapter::{
+        Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
+    },
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -68,9 +70,9 @@ impl Codex {
             Err(reason) => Answer::NoCli(reason),
             Ok(_) => match self.read(None) {
                 Err(error) => Answer::Failed(error),
-                Ok((snapshot, limits_problem)) => Answer::Read {
-                    snapshot: snapshot.into(),
-                    limits_problem,
+                Ok(read) => Answer::Read {
+                    snapshot: read.snapshot.into(),
+                    limits_problem: read.problem,
                 },
             },
         };
@@ -84,8 +86,7 @@ impl Codex {
         }
     }
 
-    /// The error says why a signed-in account came without its limits.
-    fn read(&self, id: Option<InstallationId>) -> Outcome<(Snapshot, Option<AdapterError>)> {
+    fn read(&self, id: Option<InstallationId>) -> Outcome<Inspection> {
         let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
         let (executable, installation) = self.catalog.installation(ProviderId::Codex)?;
         if id.is_some_and(|id| id != installation.id) {
@@ -96,9 +97,9 @@ impl Codex {
             Some(Err(Fault::Ended(Ended::Cancelled))) => return Err(AdapterError::Cancelled),
             other => other.map(|limits| limits.map_err(AdapterError::from)),
         };
-        let failed = limits.as_ref().and_then(|l| l.as_ref().err()).copied();
+        let problem = limits.as_ref().and_then(|l| l.as_ref().err()).copied();
         let snapshot = snapshot(installation, account, limits, self.clock.now());
-        Ok((snapshot, failed))
+        Ok(Inspection { snapshot, problem })
     }
 
     fn ask(&self, executable: &Executable) -> Outcome<Answers> {
@@ -190,21 +191,18 @@ impl Adapter for Codex {
         Ok(vec![self.catalog.installation(ProviderId::Codex)?.1])
     }
 
-    fn inspect(&self, installation: InstallationId) -> Outcome<Snapshot> {
-        Ok(self.read(Some(installation))?.0)
+    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
+        self.read(Some(installation))
     }
 
-    fn refresh(&self, installation: InstallationId, account: AccountRef) -> Outcome<Snapshot> {
-        let (snapshot, failed) = self.read(Some(installation))?;
-        if snapshot.account != Field::Known(account) {
-            // Without limits the account may simply not be named.
-            let signed_in = snapshot.auth == Field::Known(Auth::ChatGpt);
-            let unnamed = signed_in && matches!(snapshot.account, Field::Missing(_));
-            return Err(failed
-                .filter(|_| unnamed)
-                .unwrap_or(AdapterError::AccountChanged));
+    fn refresh(&self, installation: InstallationId, account: AccountRef) -> Outcome<Inspection> {
+        let read = self.read(Some(installation))?;
+        // Without limits the account may simply not be named.
+        let unnamed = read.problem.is_some() && matches!(read.snapshot.account, Field::Missing(_));
+        if read.snapshot.account != Field::Known(account) && !unnamed {
+            return Err(AdapterError::AccountChanged);
         }
-        failed.map_or(Ok(snapshot), Err)
+        Ok(read)
     }
 
     fn execute(&self, _: Request<'_>) -> Outcome<Receipt> {

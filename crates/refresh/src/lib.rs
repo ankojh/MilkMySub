@@ -12,7 +12,7 @@ use identity::{resolve, same_subscription};
 use mms_domain::{
     AccountId, AccountRef, AllowanceId, Field, Pool, PoolId, ProviderId, Snapshot, UtcInstant,
     Version, WorkspaceId,
-    adapter::{Adapter, AdapterError, MonotonicTimer, WallClock},
+    adapter::{Adapter, AdapterError, Inspection, MonotonicTimer, WallClock},
 };
 use mms_storage::{Store, Unavailable};
 use std::{
@@ -39,12 +39,6 @@ const ASLEEP: Duration = Duration::from_secs(30);
 
 pub trait Clock: WallClock + MonotonicTimer {}
 impl<T: WallClock + MonotonicTimer> Clock for T {}
-
-/// What an adapter returned. `problem` says why limits are missing from it.
-pub struct Reading {
-    pub snapshot: Snapshot,
-    pub problem: Option<AdapterError>,
-}
 
 /// Why a scheduler must not go on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -302,7 +296,7 @@ impl Refresher {
     pub fn check<T>(
         &self,
         provider: ProviderId,
-        read: impl FnOnce() -> (T, Result<Reading, AdapterError>),
+        read: impl FnOnce() -> (T, Result<Inspection, AdapterError>),
     ) -> Option<T> {
         let number = {
             let mut state = locked(&self.state);
@@ -340,11 +334,7 @@ impl Refresher {
         number: u64,
         adapter: &dyn Adapter,
         raw: Option<Snapshot>,
-    ) -> Result<Reading, AdapterError> {
-        let done = |snapshot| Reading {
-            snapshot,
-            problem: None,
-        };
+    ) -> Result<Inspection, AdapterError> {
         if let Some(raw) = raw
             && let Field::Known(account) = raw.account
             && adapter.capabilities().refresh
@@ -359,12 +349,12 @@ impl Refresher {
                         return Err(AdapterError::IncompatibleCli);
                     }
                 }
-                other => return other.map(done),
+                other => return other,
             }
         }
         let found = adapter.discover()?.into_iter().next();
         let installation = found.ok_or(AdapterError::IncompatibleCli)?;
-        adapter.inspect(installation.id).map(done)
+        adapter.inspect(installation.id)
     }
 
     fn drop_data(&self, provider: ProviderId, number: u64) {
@@ -378,7 +368,7 @@ impl Refresher {
     }
 
     /// Saves and shows one result, unless a newer one came first.
-    fn settle(&self, provider: ProviderId, number: u64, result: Result<Reading, AdapterError>) {
+    fn settle(&self, provider: ProviderId, number: u64, result: Result<Inspection, AdapterError>) {
         // Asked first, because an adapter may look at files to answer.
         let adapter = locked(&self.state)
             .source(provider)
@@ -404,7 +394,7 @@ impl Refresher {
 
         // A signed-in account without its limits says nothing new about them.
         let result = match result {
-            Ok(Reading {
+            Ok(Inspection {
                 snapshot,
                 problem: Some(problem),
             }) if last.is_some_and(|last| {

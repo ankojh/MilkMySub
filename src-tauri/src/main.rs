@@ -2,13 +2,13 @@
 
 use mms_domain::{
     ProviderId,
-    adapter::{Adapter, AdapterError},
+    adapter::{Adapter, AdapterError, Inspection},
 };
 use mms_providers::{
     Answer, Catalog, Change, Checked, Claude, Codex, Found, Listed, NoLimits, OpenCode, Refused,
     Search, Setup, StatusLine, SystemClock,
 };
-use mms_refresh::{Ledger, Reading, Refresher, Subscriptions};
+use mms_refresh::{Ledger, Refresher, Subscriptions};
 use mms_storage::{Store, Unavailable};
 use serde::Deserialize;
 use std::{
@@ -96,7 +96,7 @@ async fn check<P: Send + 'static>(
             Answer::Read {
                 snapshot,
                 limits_problem,
-            } => Ok(Reading {
+            } => Ok(Inspection {
                 snapshot: (**snapshot).clone(),
                 problem: limits_problem.as_ref().and_then(problem),
             }),

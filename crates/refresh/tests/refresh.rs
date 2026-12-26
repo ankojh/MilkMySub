@@ -1,5 +1,5 @@
 use mms_domain::{adapter::*, testing::*, *};
-use mms_refresh::{Reading, *};
+use mms_refresh::*;
 use mms_storage::{Schedule, Store, Unavailable};
 use serde_json::{Value, from_value, json, to_value};
 use std::{
@@ -149,10 +149,10 @@ impl Adapter for Gated {
     fn discover(&self) -> Outcome<Vec<Installation>> {
         self.fake.lock().unwrap().discover()
     }
-    fn inspect(&self, id: InstallationId) -> Outcome<Snapshot> {
+    fn inspect(&self, id: InstallationId) -> Outcome<Inspection> {
         self.pass().inspect(id)
     }
-    fn refresh(&self, id: InstallationId, account: AccountRef) -> Outcome<Snapshot> {
+    fn refresh(&self, id: InstallationId, account: AccountRef) -> Outcome<Inspection> {
         self.pass().refresh(id, account)
     }
     fn execute(&self, _: Request<'_>) -> Outcome<Receipt> {
@@ -324,7 +324,7 @@ fn at_most_two_background_readings_run_at_once() {
         let snapshot = unresolved(0x40);
         (
             (),
-            Ok(Reading {
+            Ok(Inspection {
                 snapshot,
                 problem: None,
             }),
@@ -489,7 +489,7 @@ fn signing_out_during_a_refresh_discards_the_old_result() {
     b.codex.close();
     let pending = b.refresher.refresh(Codex).unwrap();
     b.codex.hangs();
-    let result = Reading {
+    let result = Inspection {
         snapshot: signed_out(),
         problem: None,
     };
@@ -556,7 +556,7 @@ fn missing_fields_never_take_over_an_older_balance() {
     b.refresh(Codex);
     let read = |snapshot| {
         let problem = Some(AdapterError::Timeout);
-        ((), Ok(Reading { snapshot, problem }))
+        ((), Ok(Inspection { snapshot, problem }))
     };
     b.refresher.check(Codex, || read(snapshot("unknown_plan")));
     let view = b.view(Codex);
@@ -569,6 +569,69 @@ fn missing_fields_never_take_over_an_older_balance() {
     other.pools = Field::Missing(Missing::NotReported);
     b.refresher.check(Codex, || read(other.clone()));
     assert_eq!(b.shown(Codex), other);
+}
+
+/// Codex names no account when its limits fail, so only the label and the plan
+/// can show that somebody else signed in.
+#[test]
+fn an_account_switch_does_not_hide_behind_failed_limits() {
+    let problem = Some(AdapterError::Timeout);
+    let unnamed = |label: &str, plan: &str| {
+        let mut unnamed = snapshot("multi_pool");
+        unnamed.account = Field::Missing(Missing::NotReported);
+        unnamed.pools = Field::Missing(Missing::NotReported);
+        unnamed.label = Field::Known(label.into());
+        unnamed.plan = Field::Known(plan.into());
+        unnamed
+    };
+    let mut last = snapshot("multi_pool");
+    last.label = Field::Known("A".into());
+    last.plan = Field::Known("plus".into());
+    let mut last_unnamed = last.clone();
+    last_unnamed.account = Field::Missing(Missing::NotReported);
+    for pool in pools(&mut last_unnamed) {
+        pool.identity = Identity::Unresolved;
+    }
+
+    type Read = fn(&Bench, Snapshot);
+    let asked: Read = |b, _| b.refresh(Codex);
+    let periodic: Read = |b, _| b.pass(5 * MINUTE);
+    let checked: Read = |b, snapshot| {
+        let problem = Some(AdapterError::Timeout);
+        let read = || ((), Ok(Inspection { snapshot, problem }));
+        b.refresher.check(Codex, read).unwrap()
+    };
+    for (path, read) in [("asked", asked), ("periodic", periodic), ("check", checked)] {
+        for last in [&last, &last_unnamed] {
+            let after = |new: &Snapshot| {
+                let b = bench();
+                b.codex.show(last.clone());
+                b.on(Codex);
+                b.codex.answer(|fake| {
+                    fake.snapshot = new.clone();
+                    fake.problem = problem;
+                });
+                read(&b, new.clone());
+                let view = b.view(Codex);
+                assert_eq!(view.problem, problem.map(Problem::Provider), "{path}");
+                view.snapshot.unwrap()
+            };
+            for other in [unnamed("B", "plus"), unnamed("A", "pro")] {
+                assert_eq!(after(&other), other, "{path}");
+            }
+            // Nothing speaks against the same account, also not a missing name.
+            let mut silent = unnamed("A", "plus");
+            silent.label = Field::Missing(Missing::NotReported);
+            for same in [unnamed("A", "plus"), silent] {
+                let mut kept = after(&same);
+                assert_eq!(kept.label, last.label, "{path}");
+                assert_eq!(kept.account, last.account, "{path}");
+                let stale = |m: &mut Meter| matches!(m.freshness, Freshness::Stale(_));
+                assert_eq!(meters(&mut kept).count(), 3, "{path}");
+                assert!(meters(&mut kept).all(stale), "{path}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -755,7 +818,7 @@ fn the_window_gets_the_documented_payload() {
         let problem = None;
         (
             (),
-            Ok(Reading {
+            Ok(Inspection {
                 snapshot: signed_out_open_code(),
                 problem,
             }),
