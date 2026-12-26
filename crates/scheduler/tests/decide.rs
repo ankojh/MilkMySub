@@ -25,6 +25,7 @@ fn ready() -> Value {
         json!({"usage": {"percentage": {"used": 0.0, "native": {"missing": "not_reported"}}},
             "window": "inactive"}),
     );
+    set(&format!("{SHORT}/scope"), json!({"known": "account"}));
     set(
         &format!("{SHORT}/reset_at"),
         json!({"missing": "not_reported"}),
@@ -565,6 +566,63 @@ fn only_a_confirmed_absence_drops_the_check_of_a_limit() {
 }
 
 #[test]
+fn an_allow_no_longer_holds_at_the_moment_it_names() {
+    let limited_by_reading = case();
+    let limited_by_deadline = with(|case| case.planned.deadline = instant("2026-01-01T00:00:40Z"));
+    for mut case in [limited_by_reading, limited_by_deadline] {
+        let Decision::Allow(allowed) = case.fake() else {
+            panic!()
+        };
+        case.now = allowed.until();
+        assert!(!matches!(case.fake(), Decision::Allow(_)));
+    }
+}
+
+/// As the Codex adapter reports it: one pool with the main limits for the
+/// account and those of one extra model group.
+fn codex() -> Case {
+    with(|case| {
+        let reading = case.reading.as_mut().unwrap();
+        let pools = reading.pointer_mut("/pools/known").unwrap();
+        pools.as_array_mut().unwrap().truncate(1);
+        let meters = pools.pointer_mut("/0/meters/known").unwrap();
+        let mut extra = meters.as_array().unwrap().clone();
+        for (n, meter) in extra.iter_mut().enumerate() {
+            meter["id"] = json!(format!("00000000-0000-4000-8000-00000000003{n}"));
+            meter["scope"] = json!({"known": {"model_group": "Model X"}});
+        }
+        meters.as_array_mut().unwrap().extend(extra);
+    })
+}
+
+#[test]
+fn a_model_groups_limit_never_stands_in_for_a_missing_main_one() {
+    assert!(matches!(codex().fake(), Decision::Allow(_)));
+    let meters = "/pools/known/0/meters/known";
+    // The main limits come first, short and weekly, then those of the group.
+    for main in [0, 1] {
+        for scope in [
+            json!({"known": {"model_group": "Model X"}}),
+            json!({"missing": "not_reported"}),
+        ] {
+            let mut case = codex();
+            let reading = case.reading.as_mut().unwrap();
+            let list = reading.pointer_mut(meters).unwrap();
+            list[main + 2]["scope"] = scope.clone();
+            list.as_array_mut().unwrap().remove(main);
+            let decision = case.fake();
+            let found = reasons(&decision).expect("allowed");
+            assert_eq!(found.reasons, [LimitsUnknown], "{main}, {scope}");
+        }
+    }
+    // The group's own limits still block: the request may use its models.
+    let mut case = codex();
+    let path = format!("{meters}/3/reading/known/usage/percentage/used");
+    *case.reading.as_mut().unwrap().pointer_mut(&path).unwrap() = json!(90.0);
+    assert_eq!(reasons(&case.fake()).unwrap().reasons, [ReserveReached]);
+}
+
+#[test]
 fn another_model_groups_limit_does_not_count_here() {
     let mut meter = ready().pointer(OTHER).unwrap().clone();
     meter["reading"]["known"]["usage"]["percentage"]["used"] = json!(100.0);
@@ -643,9 +701,9 @@ fn the_age_limit_is_exact_and_can_be_changed() {
         });
         matches!(case.fake(), Decision::Allow(_))
     };
-    assert!(now("2026-01-01T00:01:00Z", 60));
-    assert!(!now("2026-01-01T00:01:01Z", 60));
-    assert!(now("2026-01-01T00:01:01Z", 61));
+    assert!(now("2026-01-01T00:00:59Z", 60));
+    assert!(!now("2026-01-01T00:01:00Z", 60));
+    assert!(now("2026-01-01T00:01:00Z", 61));
     assert!(!now(NOW, 10));
 }
 

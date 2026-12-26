@@ -12,7 +12,7 @@ use mms_domain::{
 use serde::Serialize;
 use std::time::Duration;
 
-/// How old a reading may be. A starting default.
+/// A reading of this age is too old. A starting default.
 pub const MAX_AGE: Duration = Duration::from_secs(60);
 const DAY: u32 = 24 * 60 * 60;
 
@@ -96,8 +96,8 @@ pub struct Allowed {
 }
 
 impl Allowed {
-    /// The last moment for which this holds: the reading is too old or the
-    /// start too late afterwards.
+    /// Send only before this moment. From here on the reading is too old or
+    /// the start too late, and [`decide`] no longer allows it.
     pub fn until(self) -> UtcInstant {
         self.until
     }
@@ -452,14 +452,19 @@ impl Found {
         // An adapter leaves out a limit that the provider did not mention, so
         // a list without it proves nothing. Only an entry that says "not
         // applicable", or an empty list, confirms that a limit does not exist.
+        // A model group's limit does not stand in for a missing general one.
         let none = pool.meters == Field::Known(vec![]);
         for period in longer_periods(input.planned.provider) {
-            let listed = |(_, meter): &(bool, &Meter)| meter.period == Field::Known(*period);
+            let listed = |(_, meter): &(bool, &Meter)| {
+                general(meter) && meter.period == Field::Known(*period)
+            };
             if !none && !limits.iter().any(listed) {
                 self.add(Reason::LimitsUnknown);
             }
         }
-        let mut short = false;
+        // The request may use any model, so a model group's limit in this pool
+        // still blocks. It never shows that the general short window is known.
+        let (mut short, mut other_short) = (false, false);
         for (own, meter) in limits {
             if meter.reading == Field::Missing(Missing::NotApplicable) {
                 continue;
@@ -472,12 +477,20 @@ impl Found {
                 _ => self.add(Reason::LimitsUnknown),
             }
             if own && meter.period == Field::Known(Period::Short) {
-                short = true;
+                if general(meter) {
+                    short = true;
+                } else {
+                    other_short = true;
+                }
                 self.window(meter, input.now);
             }
         }
         if !short {
-            self.add(Reason::NoShortWindow);
+            self.add(if other_short {
+                Reason::LimitsUnknown
+            } else {
+                Reason::NoShortWindow
+            });
         }
         expiry
     }
@@ -494,7 +507,7 @@ impl Found {
             && fresh
             // One from the future says nothing about its age.
             && seen.value() <= now
-            && seen.after(input.max_age).value() >= now
+            && seen.after(input.max_age).value() > now
         {
             return Some(seen.after(input.max_age));
         }
@@ -554,6 +567,15 @@ impl Found {
             Window::Active => self.add(Reason::WindowActive),
             Window::Exhausted => self.add(Reason::LimitReached),
         }
+    }
+}
+
+/// Whether a limit is known to count for every model. One without a scope may
+/// be for a few models only, so it proves nothing about the others.
+fn general(meter: &Meter) -> bool {
+    match &meter.scope {
+        Field::Known(Scope::Account | Scope::Workspace | Scope::Shared) => true,
+        Field::Known(Scope::ModelGroup(_)) | Field::Missing(_) => false,
     }
 }
 
