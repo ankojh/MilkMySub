@@ -11,9 +11,14 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
     builder.invoke_handler(tauri::generate_handler![app_version])
 }
 
+// Expand once so macOS test builds embed a single Info.plist.
+fn context<R: Runtime>() -> tauri::Context<R> {
+    tauri::generate_context!()
+}
+
 fn main() {
     configure(Builder::default())
-        .run(tauri::generate_context!())
+        .run(context())
         .expect("could not start MilkMySub");
 }
 
@@ -24,9 +29,7 @@ mod tests {
 
     #[test]
     fn local_webview_can_read_version_but_cannot_run_commands() {
-        let app = configure(mock_builder())
-            .build(tauri::generate_context!())
-            .unwrap();
+        let app = configure(mock_builder()).build(context()).unwrap();
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
