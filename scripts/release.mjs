@@ -116,7 +116,10 @@ function inspect(kind, file, bundle, signed) {
   }
   if (kind === 'nsis') {
     const command = '(Get-AuthenticodeSignature -LiteralPath $env:MMS_FILE).Status.ToString()'
-    const status = run('powershell', ['-NoProfile', '-Command', command], { env: { ...process.env, MMS_FILE: file } })
+    const env = { ...process.env, MMS_FILE: file }
+    // PowerShell 7 passes on its module path, and Windows PowerShell cannot load those modules.
+    for (const key of Object.keys(env)) if (key.toLowerCase() === 'psmodulepath') delete env[key]
+    const status = run('powershell', ['-NoProfile', '-Command', command], { env })
     if (status !== (signed ? 'Valid' : 'NotSigned')) fail(`the installer signature is ${status}`)
     return signed ? 'Authenticode' : 'none'
   }
