@@ -59,6 +59,7 @@ it("labels each pool and explains the weekly block even with the whole short all
   screen.getByRole("meter", { name: /Model group · alpha/ });
   screen.getByRole("meter", { name: /Shared/ });
   for (const remaining of [100, 0, 1]) screen.getByText(remaining + "% remaining");
+  for (const mood of ["Full udder", "Milked dry", "Nearly dry"]) screen.getByText(mood);
 });
 
 it("asks once at expiry, retains the old value through an unchanged reply and accepts new evidence", async () => {
@@ -69,6 +70,8 @@ it("asks once at expiry, retains the old value through an unchanged reply and ac
   await act(() => vi.advanceTimersByTimeAsync(1000));
   screen.getByText(/Reset pending/);
   screen.getByText(/Last seen · 25% used/);
+  // An old reading says nothing about how it stands now.
+  expect(screen.queryByText("Flowing")).toBeNull();
   await act(() => vi.advanceTimersByTimeAsync(10000));
   cleanup();
   await open(resets);

@@ -25,7 +25,7 @@ function Next() {
   if (!planned.length) return null;
   return <section className="next" aria-labelledby="next">
     <h2 id="next">What comes next</h2>
-    {planned.map(subscription => {
+    <div className="plans">{planned.map(subscription => {
       const { pool, form, uses } = subscription;
       const saved = subscription.saved!;
       const labels = [...new Set(uses.map(({ label }) => known(label)).filter(Boolean))];
@@ -39,7 +39,7 @@ function Next() {
           <dt>Time zone</dt><dd>{form.zone}</dd>
         </dl>
       </div>;
-    })}
+    })}</div>
     <p><a href="#schedule">Change schedules →</a></p>
   </section>;
 }
@@ -49,9 +49,11 @@ function Entry({ row }: { row: ActivityV1["rows"][number] }) {
   const user = uses.find(user => user.provider === provider) ?? (provider ? undefined : uses[0]);
   return <li>
     <h3><time dateTime={planned.at}>{dateText(planned.date, "numeric")}, {planned.time}</time> <span className={outcome}>{outcomes[outcome]}</span></h3>
+    <div>
     {task && <p>Queued task: {tasks[task]}</p>}
-    <p>{provider ? names[provider] : "CLI not recorded"}, {(user && known(user.label)) ?? "account name not reported"}</p>
+    <p className="cli">{provider ? names[provider] : "CLI not recorded"}, {(user && known(user.label)) ?? "account name not reported"}</p>
     <p><Why>{why}</Why></p>
+    </div>
     <dl>
       {planned.date !== work_date && <><dt>For the workday</dt><dd>{dateText(work_date, "numeric")}</dd></>}
       {(sent || ["accepted", "confirmed", "uncertain"].includes(outcome)) && <>

@@ -2,19 +2,19 @@ import { Activity } from "./Activity";
 import { DesktopControls } from "./DesktopControls";
 import { useEffect, useRef, useState } from "react";
 import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
+import { Milking } from "./Milking";
 import { Notices } from "./Notices";
 import { Overview } from "./Overview";
 import { Queue, QueueSettings } from "./Queue";
 import { History, Reminders, Report } from "./Reminders";
 import { Schedules } from "./Schedule";
 import { Providers, Setup } from "./Setup";
-import mark from "./mark.svg";
 
 const pages = [
-  ["Overview", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
-  ["Schedule", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
-  ["Activity", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
-  ["Settings", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
+  ["Overview", "Squeeze every drop you already pay for.", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
+  ["Schedule", "The early hand gets the fresh milk.", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
+  ["Activity", "Who got milked, when, and how it went.", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
+  ["Settings", "Keep the barn tidy.", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
 ];
 
 function currentPage() {
@@ -69,14 +69,8 @@ function StorageNotice() {
   </div>;
 }
 
-const art = <svg width="72" height="56" viewBox="0 0 72 56" fill="none" aria-hidden="true">
-  {[0, 1, 2].map(i => <rect key={i} x={12 + i * 8} y={3 + i * 8}
-    width="40" height="32" rx="8" fill="#e0f6e9" stroke="currentColor" strokeWidth="2" />)}
-  <path d="M38 31h20M38 39h12" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-</svg>;
-
 export function App() {
-  const [[title, heading, description], setPage] = useState(currentPage);
+  const [[title, motto, heading, description], setPage] = useState(currentPage);
   /** Null until it is known, so that setup never flashes. */
   const [finished, setFinished] = useState<boolean | null>(null);
   const [unsaved, setUnsaved] = useState(false);
@@ -101,29 +95,48 @@ export function App() {
     finishSetup().then(saved => setUnsaved(!saved), () => setUnsaved(true));
   }
 
-  const intro = <section className="intro">
-    {title !== "Settings" && art}
+  const intro = title === "Settings" ? <section className="lead">
     <h2>{heading}</h2>
     <p>{description}</p>
-    {(title === "Overview" || title === "Schedule") && <a href="#settings">Provider settings →</a>}
+  </section> : <section className="intro">
+    <div className="stall"><Milking close /></div>
+    <div>
+      <h2>{heading}</h2>
+      <p>{description}</p>
+      {title !== "Activity" && <a href="#settings">Provider settings →</a>}
+    </div>
   </section>;
+  const controls = <DesktopControls page={title} />;
   return <>
-    <header><img src={mark} alt="" width="32" />MilkMySub</header>
-    <nav aria-label="Main">
-      {pages.map(([name]) => <a key={name} href={"#" + name.toLowerCase()}
-        aria-current={title === name ? "page" : undefined}>{name}</a>)}
-    </nav>
+    <div className="side">
+      <header><span className="mark"><Milking /></span>MilkMySub</header>
+      <nav aria-label="Main">
+        {pages.map(([name]) => <a key={name} href={"#" + name.toLowerCase()}
+          aria-current={title === name ? "page" : undefined}>{name}</a>)}
+      </nav>
+      <footer><Version /></footer>
+    </div>
+    <div className="page">
     <StorageNotice />
     <Notices />
     <main>
-      <h1 ref={top} tabIndex={-1} aria-live="polite">{title}</h1>
+      <div className="banner">
+        <h1 ref={top} tabIndex={-1} aria-live="polite">{title}</h1>
+        <p>{motto}</p>
+      </div>
       {unsaved && <p role="alert">This couldn’t be saved, so setup opens again next time.</p>}
       {title === "Schedule" ? <Schedules empty={intro} /> : title === "Activity" ? <Activity empty={intro} /> : title !== "Overview" ? intro : finished === null ? null
         : finished ? <Overview resets={resets} empty={intro} /> : <Setup finish={finish} />}
-      <DesktopControls page={title} />
+      {title === "Settings" ? <>
+        <Providers />
+        <div className="barn">
+          <div>{controls}<History /><Report /></div>
+          <div><Reminders /></div>
+          <div><QueueSettings /></div>
+        </div>
+      </> : controls}
       {title === "Schedule" && <Queue />}
-      {title === "Settings" && <><Providers /><QueueSettings /><Reminders /><History /><Report /></>}
     </main>
-    <footer><Version /></footer>
+    </div>
   </>;
 }

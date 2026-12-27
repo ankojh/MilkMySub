@@ -175,9 +175,11 @@ fn tray<R: Runtime>(app: &App<R>) -> tauri::Result<MenuItem<R>> {
             &item("quit", "Quit")?,
         ],
     )?;
-    let mut builder = TrayIconBuilder::with_id("desktop")
+    TrayIconBuilder::with_id("desktop")
         .menu(&menu)
         .tooltip("MilkMySub")
+        // Only the head. The whole cow is too small to see here.
+        .icon(tauri::include_image!("icons/tray.png"))
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => open(app),
             "refresh" => drop(app.state::<Arc<Refresher>>().resume()),
@@ -193,11 +195,8 @@ fn tray<R: Runtime>(app: &App<R>) -> tauri::Result<MenuItem<R>> {
             }
             "quit" => quit(app.clone()),
             _ => (),
-        });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    builder.build(app)?;
+        })
+        .build(app)?;
     Ok(status)
 }
 
@@ -212,11 +211,7 @@ pub fn install(app: &App) {
     let supported = available.is_some();
     #[cfg(not(target_os = "linux"))]
     let supported = true;
-    let label = if supported && app.default_window_icon().is_some() {
-        tray(app).ok()
-    } else {
-        None
-    };
+    let label = if supported { tray(app).ok() } else { None };
     let path = std::env::current_exe().ok();
     #[cfg(target_os = "linux")]
     let path = app.env().appimage.map(PathBuf::from).or(path);

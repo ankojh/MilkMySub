@@ -25,8 +25,13 @@ const activities = { working: "Working", waiting: "Waiting", break: "Break" };
 function Line({ name, line, day }: { name: string; line: Timeline; day: string }) {
   return <div className="timeline">
     <h4>{name}: {line.wait_minutes ? `about ${duration(line.wait_minutes)} of waiting` : "no waiting"}</h4>
-    <div className="bar" aria-hidden="true">{line.stretches.map((part, i) =>
-      <span key={i} className={part.activity} style={{ flexGrow: part.seconds }} />)}</div>
+    <div className="bar" aria-hidden="true">{line.stretches.map((part, i) => {
+      const length = duration(Math.round(part.seconds / 60));
+      return <div key={i} className={part.activity} style={{ flexGrow: part.seconds }}
+        title={`${activities[part.activity]} ${part.from.time}–${part.until.time}, ${length}`}>
+        <b><span><span className="name">{activities[part.activity]} </span>{length}</span></b>
+      </div>;
+    })}</div>
     <ul>{line.stretches.map((part, i) => <li key={i} className={part.activity}>
       {activities[part.activity]} <At moment={part.from} day={day} />–<At moment={part.until} day={part.from.date} />
     </li>)}</ul>
@@ -52,7 +57,7 @@ function DayRow({ day, open }: { day: Day; open: boolean }) {
     {!day.free && day.estimate && <>
       <Line name="Without a request" line={day.estimate.regular} day={day.date} />
       {day.request && <Line name="With the request" line={day.estimate.scheduled} day={day.date} />}
-      {day.request && <p>Estimated savings: {duration(day.estimate.saved_minutes)} of waiting.</p>}
+      {day.request && <p className="saved">Estimated savings: {duration(day.estimate.saved_minutes)} of waiting.</p>}
     </>}
   </details></li>;
 }

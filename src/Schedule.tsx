@@ -155,7 +155,9 @@ function Card({ subscription, name, view, change, read }: {
   const unseen = uses.filter(user => !user.seen).map(user => names[user.provider]);
   const locked = uses.filter(user => user.locked);
   const ready = saved?.complete && !saved.obstacles.length && next;
-  return <section className="subscription schedule" aria-labelledby={id + "name"}>
+  const split = saved?.preview && !editing;
+  return <section className={split ? "subscription schedule split" : "subscription schedule"} aria-labelledby={id + "name"}>
+    <div className="facts">
     <h2 id={id + "name"} ref={heading} tabIndex={-1}>{name}</h2>
     <p className="status" role="status">{saved ? status(saved) : "No schedule"}</p>
     <ul className="uses">{uses.map(user => <li key={user.provider}>
@@ -209,6 +211,7 @@ function Card({ subscription, name, view, change, read }: {
         ? <button className="quiet" aria-disabled={busy} onClick={() => act(() => skipRequest(pool, revision, null))}>Undo skip</button>
         : next && <button className="quiet" aria-disabled={busy}
           onClick={() => act(() => skipRequest(pool, revision, next.work_date))}>Skip next request</button>)}
+    </div>
     </div>
 
     {editing && <ScheduleForm key={editing.form} subscription={subscription} zone={view.zone} save={save} cancel={close}

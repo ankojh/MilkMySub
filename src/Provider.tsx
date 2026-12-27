@@ -3,6 +3,7 @@ import { statusNames, Time, type Status } from "./checked";
 import type { ProviderIdV1 } from "./contracts";
 import { disconnect, onFocus, openInstallPage, pausedUntil } from "./desktop";
 import { Installations } from "./Installations";
+import { tags } from "./names";
 
 /** False when the user disconnected the provider, null before the first check. */
 export type Connected = { connected: boolean | null };
@@ -118,7 +119,7 @@ export function Provider<T extends { answer: object }>(props: Connected & {
   const off = connected === false;
   const page = !off && now ? pages[now] : undefined;
   return <section aria-label={name} className="provider">
-    <h2>{name}</h2>
+    <div className="name"><span className="tag" data-tag={tags[id]} aria-hidden="true" /><h2>{name}</h2></div>
     <p role="status" className="status">{busy ? `Checking ${name}…`
       : off ? "Not connected" : now ? statusNames[now] : ""}</p>
     <p>{about}</p>

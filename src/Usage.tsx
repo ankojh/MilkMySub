@@ -46,6 +46,11 @@ function staleReason(meter: MeterV1) {
 
 const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 15 });
 
+/** How it stands in one or two words. The number beside it is the reading. */
+function moodOf(used: number, blocked: boolean) {
+  return blocked ? "Milked dry" : used < 25 ? "Full udder" : used < 75 ? "Flowing" : "Nearly dry";
+}
+
 export function Usage({ meter, now, refresh, passive, resets }: {
   resets: Map<string, string>;
   meter: MeterV1; now: number; refresh: () => void; passive: boolean;
@@ -78,15 +83,23 @@ export function Usage({ meter, now, refresh, passive, resets }: {
   const scope = known(meter.scope);
   const appliesTo = typeof scope === "object" ? " for model group " + scope.model_group
     : scope === "account" || scope === "workspace" ? " for this " + scope : "";
-  return <div className={blocked ? "usage exhausted" : "usage"}>
+  const old = expired || stale;
+  const state = blocked ? " exhausted" : old ? " old" : used !== undefined && used >= 75 ? " low" : "";
+  return <div className={"usage" + state}>
     <div className="line">
       <h4>{label}</h4>
-      <strong>{(expired || stale) && usage && "Last seen · "}
+      {used !== undefined && !old && <em className="mood">{moodOf(used, blocked)}</em>}
+    </div>
+    <div className="line">
+      <strong className="reading">{old && usage && "Last seen · "}
         {used !== undefined ? number.format(used) + "% used" : units
           ? `${units.used} ${units.unit} used · Percentage not reported` : "Usage not reported"}</strong>
+      <span className="left">{old ? "Current capacity unknown" : used !== undefined ? number.format(100 - used) + "% remaining"
+        : units && limit !== undefined ? Math.max(0, limit - units.used) + " " + units.unit + " remaining"
+        : "Remaining capacity not reported"}</span>
     </div>
-    {used !== undefined && <meter min={0} max={100} value={used} aria-label={label}
-      aria-valuetext={`${expired || stale ? "Last seen at " : ""}${used}% used`} />}
+    {used !== undefined && <div className="meter" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={used} aria-label={label}
+      aria-valuetext={`${old ? "Last seen at " : ""}${used}% used`}><span style={{ width: used + "%" }} /></div>}
     <div role="status">
       {expired ? <strong>◷ Reset pending. {passive ? "Claude Code must supply a new status line reading." : "Waiting for new limits."}</strong>
         : blocked ? <strong className="blocked">⚠ {name} exhausted{appliesTo}. Until it resets, further use isn’t included and may draw on paid credits.</strong>
@@ -97,12 +110,9 @@ export function Usage({ meter, now, refresh, passive, resets }: {
         : <span>Reset time not reported</span>}
       {!expired && left !== undefined && <span role="timer">in {countdown(left)}</span>}
     </div>
-    <small>{source(meter.source)} · Last supplied {seen ? <time dateTime={seen}>{localTime(seen)}</time> : "at an unknown time"}</small>
     <details>
       <summary>Details · {ruleOf(meter)}</summary>
-      {expired || stale ? "Current capacity unknown" : used !== undefined ? number.format(100 - used) + "% remaining"
-        : units && limit !== undefined ? Math.max(0, limit - units.used) + " " + units.unit + " remaining"
-        : "Remaining capacity not reported"}
+      <small>{source(meter.source)} · Last supplied {seen ? <time dateTime={seen}>{localTime(seen)}</time> : "at an unknown time"}</small>
       <small>Local time · {Intl.DateTimeFormat().resolvedOptions().timeZone}</small>
     </details>
   </div>;

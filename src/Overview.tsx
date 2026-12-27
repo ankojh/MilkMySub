@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { known, problemStatus, statusNames } from "./checked";
 import type { ProviderIdV1 } from "./contracts";
-import { names } from "./names";
+import { names, tags } from "./names";
 import { Suggestions } from "./Suggestions";
 import { localTime, source, Usage } from "./Usage";
 import { useHidden } from "./useHidden";
@@ -38,7 +38,7 @@ function Card({ value, now, refresh, resets }: {
   const observed = snapshot && known(snapshot.observed_at);
   return <section className="subscription" aria-label={name}>
     <div className="line">
-      <h2>{name}</h2>
+      <div className="name"><span className="tag" data-tag={tags[provider]} aria-hidden="true" /><h2>{name}</h2></div>
       <button className="link" onClick={toggle} aria-label={(hidden ? "Show " : "Hide ") + name}>
         {hidden ? "Show" : "Hide"}
       </button>
@@ -47,7 +47,7 @@ function Card({ value, now, refresh, resets }: {
     <div hidden={hidden}>
       <p role="status">{running ? "Refreshing…" : issue}</p>
       {!snapshot ? !issue && <p>Reading…</p> : !signedIn(value) ? <p>Signed out</p> : <>
-        <div>Account {known(snapshot.label) || "not reported"} · Plan <b>{known(snapshot.plan) || "not reported"}</b></div>
+        <div className="who">Account {known(snapshot.label) || "not reported"} · Plan <b>{known(snapshot.plan) || "not reported"}</b></div>
         <small>{source(snapshot.source)} · {observed ? <>Updated <time dateTime={observed}>{localTime(observed)}</time></>
           : "Update time not reported"}</small>
         {!pools?.length && <p>Limits not reported.</p>}
@@ -57,8 +57,8 @@ function Card({ value, now, refresh, resets }: {
             <h3>Billing pool{pools.length > 1 && " " + (index + 1)}
               {pool.identity === "unresolved" && " · Identity unverified"}</h3>
             {!meters?.length && <p>Limits not reported.</p>}
-            {meters?.map(meter => <Usage key={meter.id} meter={meter} now={now} refresh={request}
-              passive={value.passive} resets={resets} />)}
+            <div className="meters">{meters?.map(meter => <Usage key={meter.id} meter={meter} now={now} refresh={request}
+              passive={value.passive} resets={resets} />)}</div>
           </div>;
         })}
         {provider === "claude_code" && <p>Limits update when Claude Code supplies a new reading through the optional status line helper. Set it up in Settings.</p>}
@@ -94,7 +94,7 @@ export function Overview({ empty, resets }: { empty: ReactNode; resets: Map<stri
   if (!subscriptions.length) return empty;
   return <>
     <Suggestions revision={revision} now={now} />
-    {subscriptions.map(value => <Card key={value.provider} value={value} now={now} refresh={refresh} resets={resets} />)}
+    <div className="herd">{subscriptions.map(value => <Card key={value.provider} value={value} now={now} refresh={refresh} resets={resets} />)}</div>
     <p className="more">Automatic sending isn’t available yet.</p>
   </>;
 }

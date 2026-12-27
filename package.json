@@ -10,6 +10,8 @@
     "verify": "cargo fmt --all --check && npm run build && vitest run --reporter=verbose && cargo clippy --locked --workspace --all-targets -- -D warnings && cargo test --workspace --locked && tauri build --debug --no-bundle -- --locked"
   },
   "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource/caprasimo": "^6.0.0",
     "@tauri-apps/api": "^2.13.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
