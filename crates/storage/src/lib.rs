@@ -1,10 +1,12 @@
 //! Local storage. Errors never grant permission to dispatch.
 mod activity;
+mod history;
 mod ledger;
 mod links;
 mod plans;
 mod setup;
 pub use activity::*;
+pub use history::History;
 pub use ledger::*;
 pub use links::PoolUse;
 pub use mms_domain::Schedule;
@@ -78,6 +80,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("006.sql"),
     include_str!("007.sql"),
     include_str!("008.sql"),
+    include_str!("009.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -178,17 +181,18 @@ fn record(tx: &Connection, snapshot: &Snapshot) -> Result<()> {
                 )?;
                 ledger::confirm_reading(tx, &pool_key, &pool.meters)?;
                 if keep && let Field::Known(meters) = &pool.meters {
+                    let context = history::context(snapshot, pool)?;
                     for meter in meters {
                         let Field::Known(at) = meter.observed_at else {
                             continue;
                         };
                         // A status line sample is read again until a newer one arrives.
                         tx.execute(
-                            "INSERT INTO observations(pool,installation,observed_at,meter)
-                             SELECT ?1,?2,?3,?4 WHERE NOT EXISTS(SELECT 1 FROM observations
+                            "INSERT INTO observations(pool,installation,observed_at,meter,context)
+                             SELECT ?1,?2,?3,?4,?5 WHERE NOT EXISTS(SELECT 1 FROM observations
                              WHERE pool=?1 AND installation=?2 AND observed_at=?3
                              AND json_extract(meter,'$.id')=json_extract(?4,'$.id'))",
-                            params![pool_key, id, timestamp(at.value()), encode(meter)?],
+                            params![pool_key, id, timestamp(at.value()), encode(meter)?, context],
                         )?;
                     }
                 }

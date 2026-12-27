@@ -127,7 +127,7 @@ impl Form {
     }
 
     /// Everything that is wrong, in the order of the fields.
-    pub(crate) fn check(&self) -> Result<Checked, Vec<Problem>> {
+    pub(crate) fn check(&self, learning_preview: bool) -> Result<Checked, Vec<Problem>> {
         let mut problems = vec![];
         let mut problem = |field: &str, text: &str| {
             problems.push(Problem {
@@ -222,7 +222,7 @@ impl Form {
         let active = whole(&self.active_minutes)
             .filter(|minutes| *minutes <= DAY_MINUTES)
             .and_then(NonZeroU16::new);
-        if active.is_none() && (!empty || request.is_none()) {
+        if active.is_none() && (!empty || (request.is_none() && !learning_preview)) {
             problem("active_minutes", "Enter whole minutes, from 1 to 1440.");
         }
         let reserve = whole(&self.reserve).filter(|percent| *percent <= 100);

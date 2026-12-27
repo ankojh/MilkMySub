@@ -1,6 +1,6 @@
 //! What a schedule would do on the next workdays. It is worked out by the same
 //! functions as a real start, from what the app has already read.
-use crate::{Setup, form::clock};
+use crate::{Learning, Setup, form::clock};
 use mms_domain::{Field, Meter, Period, UtcInstant};
 use mms_scheduler::{
     Activity, Adjustment, Change, LocalTime, Prediction,
@@ -92,6 +92,8 @@ pub struct Preview {
     pub reset: Option<Moment>,
     pub period_minutes: Option<u32>,
     pub check: Option<Check>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub learning: Option<Learning>,
 }
 
 /// What would stand in the way of a request if its time were now.
@@ -201,6 +203,7 @@ pub(crate) fn preview(
         reset: None,
         period_minutes: None,
         check: None,
+        learning: None,
     };
     if let Ok(Field::Known(meters)) = meters {
         let seen = meters.iter().filter_map(|meter| match meter.observed_at {

@@ -407,7 +407,7 @@ impl Schedules {
     fn current(&self, sources: &[Source], saved: &Saved) -> Current {
         let plan = saved.message.as_ref().and(saved.plan.as_ref());
         let setup = plan.and_then(|plan| setup(saved.pool, &saved.schedule, plan));
-        let shown = setup.map(|setup| (self.look(sources, &setup, saved.skipped), setup));
+        let shown = setup.map(|setup| (self.look(sources, &setup, saved.skipped, false), setup));
         let next = shown
             .as_ref()
             .and_then(|(preview, _)| self.next(saved.pool, preview));
@@ -456,12 +456,21 @@ impl Schedules {
     }
 
     /// The preview and the dry run of a complete schedule.
-    fn look(&self, sources: &[Source], setup: &Setup, skipped: Option<Date>) -> Preview {
+    fn look(
+        &self,
+        sources: &[Source],
+        setup: &Setup,
+        skipped: Option<Date>,
+        learn: bool,
+    ) -> Preview {
         let source = sources.iter().find(|s| s.provider == setup.provider);
         let snapshot = source.and_then(|source| source.snapshot.as_ref());
         let known = meters_of(sources, setup);
         let now = self.sources.clock.now();
         let mut shown = preview(setup, skipped, known, now);
+        if learn && let (Some(snapshot), Ok(meters)) = (snapshot, known) {
+            shown.learning = self.learning(setup, snapshot, meters, now, &shown);
+        }
         let first = shown
             .days
             .iter()
@@ -535,8 +544,8 @@ impl Schedules {
     }
 
     /// Which CLIs can send for this pool.
-    fn check_form(&self, pool: PoolId, form: &Form) -> Result<Checked, Refused> {
-        let checked = form.check().map_err(Refused::Problems)?;
+    fn check_form(&self, pool: PoolId, form: &Form, learn: bool) -> Result<Checked, Refused> {
+        let checked = form.check(learn).map_err(Refused::Problems)?;
         let stored = self.store(|store| store.uses(pool))?;
         let sources = self.sources.refresher.subscriptions().subscriptions;
         let uses = self.uses(&sources, pool, stored);
@@ -551,7 +560,12 @@ impl Schedules {
 
     /// Shows what a form would do. Nothing is saved.
     pub fn preview(&self, pool: PoolId, form: &Form) -> Result<Preview, Refused> {
-        let checked = self.check_form(pool, form)?;
+        self.preview_edit(pool, form, false)
+    }
+
+    /// Only an explicit request from the open editor can read history.
+    pub fn preview_edit(&self, pool: PoolId, form: &Form, learn: bool) -> Result<Preview, Refused> {
+        let checked = self.check_form(pool, form, learn)?;
         let saved = self.store(|store| store.plans())?;
         let skipped = saved
             .iter()
@@ -559,7 +573,7 @@ impl Schedules {
             .and_then(|s| s.skipped);
         let setup = setup(pool, &checked.schedule, &checked.plan).ok_or(Refused::NotSaved)?;
         let sources = self.sources.refresher.subscriptions().subscriptions;
-        Ok(self.look(&sources, &setup, skipped))
+        Ok(self.look(&sources, &setup, skipped, learn))
     }
 
     /// `base` is the revision that was edited, or zero for a new schedule.
@@ -568,7 +582,7 @@ impl Schedules {
             schedule,
             message,
             plan,
-        } = self.check_form(pool, form)?;
+        } = self.check_form(pool, form, false)?;
         let save = |store: &mut Store| store.save_plan(pool, base, &schedule, &message, &plan);
         Ok(self.store(save)?)
     }

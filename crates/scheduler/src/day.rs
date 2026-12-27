@@ -12,7 +12,7 @@ pub struct Shift {
     pub start: i64,
     pub end: i64,
     /// In order, without overlaps.
-    breaks: Vec<(i64, i64)>,
+    pub breaks: Vec<(i64, i64)>,
     pub adjustments: Vec<Adjustment>,
 }
 

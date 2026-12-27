@@ -49,6 +49,18 @@ On Linux, the tray icon is optional. It needs an AppIndicator host and `libayata
    *Example 2, with simulated data. It is separate from example 1.*
 5. If you want a reminder, choose it in **Edit schedule**. Then send the first message yourself.
 
+## Estimate work time from history
+
+In **Schedule**, select **Compare with local history for this edit**. The app uses only readings on this computer. It sends nothing.
+
+The app needs five workdays with frequent readings from the start of a short period until the limit is reached. Some CLIs do not report this information. If the plan or account changes, or if there are too few readings, enter your own estimate.
+
+The app shows the number of sessions, the dates and the shortest and longest times. It uses the middle value (the median) to look for a start time that reduces your wait. The range shows how much the result can change with your use.
+
+To keep your estimate, clear the checkbox. To copy the suggested minutes to the form, select **Use**. Check the new preview before you select **Save schedule**. Select **Cancel** to discard the edit. The comparison is off the next time you edit the schedule.
+
+To delete the readings, go to **Settings** → **History** → **Clear history**. This removes the evidence for the next comparison. It does not change a value that you saved.
+
 ## What to know
 
 - **Automatic sending is not available.** It is locked for every provider. A saved schedule sends nothing.

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import type { PreviewV1, ScheduleFormV1, ScheduleRefusedV1, SchedulesV1 } from "./contracts";
 import { previewSchedule, readTimeZones } from "./desktop";
 import { names } from "./names";
-import { Preview } from "./SchedulePreview";
+import { At, dateText, Preview } from "./SchedulePreview";
 
 type Form = ScheduleFormV1;
 type Problems = Record<string, string>;
@@ -11,6 +11,34 @@ const MAX_MESSAGE = 120;
 
 /** What an input needs so that its error and hint are read with it. */
 type Tied = { name: string; "aria-invalid"?: true; "aria-describedby"?: string };
+
+function HistoryEstimate({ preview, form, apply }: {
+  preview: PreviewV1 | null | undefined; form: Form; apply: (minutes: number) => void;
+}) {
+  if (preview === undefined) return <p>Checking local history…</p>;
+  if (!preview) return <p>Check the schedule fields. You can still enter your own estimate.</p>;
+  if (!preview.learning) return <p>The app cannot compare this history with the current limits. Enter your own estimate.</p>;
+  const { sessions, dates, spread, excluded, recommendation: best } = preview.learning;
+  const day = preview.days.find(day => !day.free);
+  const range = (low: number, high: number) => low === high ? String(low) : `${low}–${high}`;
+  const savings = (low: number, high: number) => low < 0
+    ? `${-low} min more to ${high} min less waiting` : `${range(low, high)} min less waiting`;
+  return <>
+    <p>{sessions} comparable {sessions === 1 ? "session" : "sessions"}
+      {dates && spread && <>, {dateText(dates[0], "numeric")} to {dateText(dates[1], "numeric")}. Time to the limit: {range(...spread)} min</>}.
+      {" "}Excluded: {excluded}. The app skips gaps, resets, breaks and app requests. It uses one session per workday.</p>
+    {best ? <>
+      <p>The median was {best.minutes} min. A request at <At moment={best.request} /> ({form.zone}) could cut your wait by {best.saved} min
+        {day?.helps && day.request ? <> compared with <At moment={day.request} /></> : " compared with no early request"}.
+        {" "}Estimated range: {savings(...best.range)}.</p>
+      <button className="quiet" type="button" onClick={() => apply(best.minutes)}>
+        Use {best.minutes} minutes{form.request !== null && " and let the app find the time"}
+      </button>
+    </> : <p>{sessions < 5
+      ? "The app needs five comparable sessions. Enter your own estimate."
+      : "The app found no start time that would reduce your wait. Keep your estimate."}</p>}
+  </>;
+}
 
 /** Edits a copy. Nothing is saved before `save`, and cancelling drops the copy. */
 export function ScheduleForm({ subscription, zone, save, cancel, reload }: {
@@ -23,7 +51,10 @@ export function ScheduleForm({ subscription, zone, save, cancel, reload }: {
   const [problems, setProblems] = useState<Problems>({});
   const [failed, setFailed] = useState<"outdated" | "not_saved" | null>(null);
   const [busy, setBusy] = useState(false);
-  const [preview, setPreview] = useState<{ of: PreviewV1; zone: string } | null>(null);
+  const [learn, setLearn] = useState(false);
+  const [preview, setPreview] = useState<{ of: PreviewV1 | null; form: Form; learn: boolean }>();
+  // The last preview stays on screen during the next one, but no advice about an older edit.
+  const compared = preview?.form === form && preview.learn === learn ? preview.of : undefined;
   const element = useRef<HTMLFormElement>(null);
   const { pool, uses } = subscription;
   const change = (part: Partial<Form>) => setForm(old => ({ ...old, ...part }));
@@ -39,17 +70,17 @@ export function ScheduleForm({ subscription, zone, save, cancel, reload }: {
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
-      previewSchedule(pool, form).then(
-        of => active && setPreview({ of, zone: form.zone }),
-        () => active && setPreview(null),
+      previewSchedule(pool, form, learn).then(
+        of => active && setPreview({ of, form, learn }),
+        () => active && setPreview({ of: null, form, learn }),
       );
     }, 250);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-    // The pool of a form never changes, but every view brings a new object for it.
-  }, [form]);
+    // A new view can mean that the provider or plan has changed.
+  }, [form, learn, subscription]);
 
   useEffect(() => {
     element.current?.querySelector<HTMLElement>("[aria-invalid]")?.focus();
@@ -178,6 +209,14 @@ export function ScheduleForm({ subscription, zone, save, cancel, reload }: {
         {text("active_minutes", "text", true)}</label>
       {error("active_minutes")}
       {hint("active_minutes", "Your own estimate, for example 180 for three hours. The provider doesn’t report it.")}
+      <label><input type="checkbox" checked={learn} onChange={e => setLearn(e.target.checked)} />
+        {" "}Compare with local history for this edit</label>
+      <small>This sends nothing. It does not change your estimate. You can clear history in Settings.</small>
+      <div role="status">{learn && <HistoryEstimate preview={compared} form={form} apply={minutes => {
+        change({ active_minutes: String(minutes), request: null });
+        setLearn(false);
+        element.current?.querySelector<HTMLInputElement>('[name="active_minutes"]')?.focus();
+      }} />}</div>
       <label>Keep this much of every limit in reserve, in percent {text("reserve", "text", true)}</label>
       {error("reserve")}
       {hint("reserve", "The app sends nothing when less than this is left.")}
@@ -211,7 +250,7 @@ export function ScheduleForm({ subscription, zone, save, cancel, reload }: {
       <button type="button" className="quiet" onClick={cancel}>Cancel</button>
       {failed === "outdated" && <button type="button" className="quiet" onClick={reload}>Load the current schedule</button>}
     </div>
-    <p>{preview ? "This preview shows your changes. They aren’t saved yet." : "The preview appears once every field is filled in correctly."}</p>
-    {preview && <Preview preview={preview.of} zone={preview.zone} />}
+    <p>{preview?.of ? "This preview shows your changes. They aren’t saved yet." : preview && "The preview appears once every field is filled in correctly."}</p>
+    {preview?.of && <Preview preview={preview.of} zone={preview.form.zone} />}
   </form>;
 }

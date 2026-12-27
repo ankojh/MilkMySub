@@ -167,6 +167,15 @@ const scheduleFormV1 = z.strictObject({
 
 /** The next workdays, calculated by the host from what it has already read. */
 export const previewV1 = z.strictObject({
+  learning: z.strictObject({
+    sessions: z.int().nonnegative(), excluded: z.int().nonnegative(),
+    dates: z.tuple([z.iso.date(), z.iso.date()]).nullable(),
+    spread: z.tuple([z.int().positive(), z.int().positive()]).nullable(),
+    recommendation: z.strictObject({
+      request: moment, minutes: z.int().positive().max(1440), saved: z.int().positive(),
+      range: z.tuple([z.int(), z.int()]),
+    }).nullable(),
+  }).optional(),
   days: z.array(z.strictObject({
     date: z.iso.date(),
     free: z.enum(["day_off", "skipped"]).nullable(),

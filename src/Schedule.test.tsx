@@ -247,6 +247,43 @@ it("previews an edit without saving it", async () => {
   expect(calls("save_schedule")).toEqual([]);
 });
 
+it("compares local sessions only on request and copies the median only after a second choice", async () => {
+  const user = await open(view("ready"));
+  const preview = shown.subscriptions[0].saved!.preview!;
+  const request = preview.days[0].request!;
+  answers.preview_schedule = ({ learn }) => learn ? {
+    ...preview, learning: {
+      sessions: 6, excluded: 2, dates: ["2025-12-15", "2025-12-22"], spread: [120, 210],
+      recommendation: { request, minutes: 150, saved: 30, range: [-15, 45] },
+    },
+  } : preview;
+  await user.click(button("Edit schedule"));
+  await screen.findByText(/This preview shows your changes/);
+  expect(calls("preview_schedule")[0].learn).toBe(false);
+  await user.type(screen.getByLabelText(/^Minutes of work/), "{Backspace}0");
+  // Typing does not hide the last preview.
+  expect(screen.getByText(/This preview shows your changes/)).toBeTruthy();
+  const minutes = screen.getByLabelText(/^Minutes of work/) as HTMLInputElement;
+  const learn = screen.getByRole("checkbox", { name: /Compare with local history/ });
+  learn.focus();
+  await user.keyboard(" ");
+  const evidence = await screen.findByText(/6 comparable sessions/);
+  expect(evidence.textContent).toMatch(/120–210 min.*Excluded: 2/);
+  expect(screen.getByText(/The median was/).textContent).toMatch(/30 min.*15 min more to 45 min less/);
+  expect(minutes.value).toBe("180");
+  await user.keyboard(" ");
+  expect(screen.queryByText(/6 comparable sessions/)).toBeNull();
+  expect(minutes.value).toBe("180");
+  await user.keyboard(" ");
+  await screen.findByRole("button", { name: "Use 150 minutes" });
+  await user.tab();
+  await user.keyboard("{Enter}");
+  expect(document.activeElement).toBe(minutes);
+  expect(minutes.value).toBe("150");
+  expect(calls("save_schedule")).toEqual([]);
+  expect(calls("enable_schedule")).toEqual([]);
+});
+
 it("shows one schedule for a shared allowance and tells two allowances apart", async () => {
   const both = schedulesV1.parse(structuredClone(fixtures.ready));
   both.subscriptions[0].uses.push({ ...both.subscriptions[0].uses[0], provider: "open_code", seen: false });

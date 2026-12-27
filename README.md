@@ -84,6 +84,8 @@ At startup the host opens `storage/usage.sqlite3` inside the Tauri application d
 
 The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup, on launch and after each saved reading, removes at most 500 expired samples. A sample that is read again is stored once. Clearing history keeps settings and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. Settings offers the retention and clearing the history. Full reset is a backend operation. The webview has no database access.
 
+Migration 009 adds the plan name and the type of pool identity to each new observation. Old observations have no such information. The app keeps them for the usual period but does not use them to estimate work time.
+
 A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Migration 006 adds the reset that confirmed a start, kept apart from the provider's answer. At launch, claims that were never sent are closed, and an interrupted send becomes uncertain. Never delete a ledger to resolve a lock. Migration 007 adds breaks, days off, the first request, the user's estimate, the reserve, the reminder, a skipped day and the confirmed revision. A schedule from before it is incomplete and starts nothing until it is saved again. Migration 008 adds the reminders that were claimed, the last reason why a start was blocked for each workday, quiet hours and the choice of details in notifications. Nothing that decides to send reads them.
 
 If the app reports that automatic requests are blocked, follow the step it shows: close other instances, free disk space, or check application data permissions, then reopen the app. A database from a newer release requires updating the app. Migrations roll back on failure. With an unavailable ledger the app still opens, blocks every automatic request, and shows the reason and recovery step above each page. It never replaces or deletes the database. A failed launch cleanup is retried at the next launch.
@@ -135,7 +137,12 @@ The [schedule service](crates/dispatch/src/schedules.rs) is behind the Schedule 
 - **Switching off** holds at once. If it cannot be saved, the screen says so and the app keeps trying. It also works when the schedules cannot be read.
 - **Skip next request** is for one workday. Undo takes it back.
 - **Preview and dry run** use the last reading, say how old it is, and start no process and no reading.
+- **Local estimates** are off by default. Only `preview_schedule` with `learn: true` compares history. It reads samples for this installation, account, workspace, allowance, plan and model group within the retention period. It uses the schedule's time zone, hours, breaks and days off. It does not save the result or change permissions.
 - **Reminders** are chosen here for each schedule. They need no confirmation, see [below](#activity-reminders-and-the-report).
+
+The [estimate](crates/scheduler/src/estimates.rs) uses the first complete session on each earlier workday. The first reading must show at most 5% used within six minutes of the start of a first-use period. The last must show exhaustion and at least 100% used. The app needs at least three intervals. Each must last at most six minutes and show an increase of more than one percentage point. It rejects sessions with stale readings, a reset, a break or a request from the app. It counts no time before the first reading.
+
+After five such workdays, the planner uses the median time to the limit. It compares the new start with the start in the current preview, or with no early request. It uses the same work rate for both. It shows a suggestion only if the median gives less waiting. It repeats the comparison at the observed rates to show the range of savings.
 
 The window's tests use `fixtures/schedules-v1.json`, which a test in `crates/dispatch` compares with the real views. Set `MMS_WRITE_FIXTURE` for that test to write the file after a change.
 

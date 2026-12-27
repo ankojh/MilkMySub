@@ -81,9 +81,13 @@ pub fn time_zones() -> Vec<String> {
 pub async fn preview_schedule(
     pool: PoolId,
     form: Form,
+    learn: Option<bool>,
     schedules: Shared<'_>,
 ) -> Result<Preview, NotSaved> {
-    off_main(&schedules, move |s| s.preview(pool, &form)).await?
+    off_main(&schedules, move |s| {
+        s.preview_edit(pool, &form, learn.unwrap_or(false))
+    })
+    .await?
 }
 
 #[tauri::command]

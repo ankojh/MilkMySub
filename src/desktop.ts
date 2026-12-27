@@ -168,8 +168,8 @@ export async function readTimeZones(): Promise<string[]> {
   return z.array(z.string()).parse(await invoke("time_zones"));
 }
 /** Saves nothing. */
-export async function previewSchedule(pool: PoolIdV1, form: ScheduleFormV1): Promise<PreviewV1> {
-  return previewV1.parse(await schedule("preview_schedule", { pool, form }));
+export async function previewSchedule(pool: PoolIdV1, form: ScheduleFormV1, learn = false): Promise<PreviewV1> {
+  return previewV1.parse(await schedule("preview_schedule", { pool, form, learn }));
 }
 /** `revision` is the one that was edited. Zero for a new schedule. */
 export const saveSchedule = (pool: PoolIdV1, revision: number, form: ScheduleFormV1) =>

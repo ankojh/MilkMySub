@@ -115,6 +115,221 @@ fn fields(refused: Refused) -> Vec<String> {
     problems.into_iter().map(|problem| problem.field).collect()
 }
 
+/// A five-hour period with observations every five minutes from first use.
+fn session(desk: &Desk, date: &str, minutes: u64, edit: impl Fn(u64, &mut Meter)) {
+    let mut snapshot = desk.codex.snapshot();
+    let first = instant(&format!("{date}T09:00:00Z"));
+    desk.app.store(|store| {
+        for minute in (0..=minutes).step_by(5) {
+            let at = first.after(Duration::from_secs(minute * 60));
+            snapshot.observed_at = Field::Known(at);
+            let Field::Known(pools) = &mut snapshot.pools else {
+                panic!()
+            };
+            pools.truncate(1);
+            let Field::Known(meters) = &mut pools[0].meters else {
+                panic!()
+            };
+            meters.truncate(1);
+            let meter = &mut meters[0];
+            meter.observed_at = Field::Known(at);
+            meter.reset_at = Field::Known(first.after(Duration::from_secs(5 * 3600)));
+            meter.reading = Field::Known(Reading {
+                usage: Usage::Percentage {
+                    used: (100.0 * minute as f64 / minutes as f64).try_into().unwrap(),
+                    native: Field::Missing(Missing::NotReported),
+                },
+                window: if minute == minutes {
+                    Window::Exhausted
+                } else {
+                    Window::Active
+                },
+            });
+            edit(minute, meter);
+            store.record(&snapshot).unwrap();
+        }
+    });
+}
+
+#[test]
+fn learning_compares_the_same_workweek_without_a_read_or_a_change() {
+    let desk = desk();
+    let reads = desk.codex.reads();
+    let pool = desk.pool();
+    let mut form = desk.form();
+    form.active_minutes = "300".into();
+    let schedules = &desk.app.schedules;
+    let learn = |form: &Form| {
+        schedules
+            .preview_edit(pool, form, true)
+            .unwrap()
+            .learning
+            .unwrap()
+    };
+    for day in [22, 23, 24, 25] {
+        session(&desk, &format!("2025-12-{day}"), 180, |_, _| {});
+    }
+    // A later week cannot turn four sessions into five.
+    session(&desk, "2026-01-05", 60, |_, _| {});
+    let sparse = learn(&form);
+    assert_eq!(sparse.sessions, 4);
+    assert!(sparse.recommendation.is_none());
+    session(&desk, "2025-12-26", 180, |_, _| {});
+    let regular = learn(&form).recommendation.unwrap();
+    assert_eq!(
+        (regular.request.time.as_str(), regular.saved, regular.range),
+        ("07:00", 60, (60, 60))
+    );
+    form.days_off.push("2025-12-23".into());
+    assert_eq!(learn(&form).sessions, 4);
+    form.days_off.clear();
+    form.breaks.push(Break {
+        start: "10:00".into(),
+        end: "10:15".into(),
+    });
+    assert_eq!(learn(&form).sessions, 0);
+    form.breaks.clear();
+    // One heavy day and a slower one widen the range, not the median.
+    session(&desk, "2025-12-29", 30, |_, _| {});
+    session(&desk, "2025-12-30", 210, |_, _| {});
+    let evidence = learn(&form);
+    assert_eq!(evidence.sessions, 7);
+    assert_eq!(
+        evidence.dates,
+        Some(("2025-12-22".into(), "2025-12-30".into()))
+    );
+    assert_eq!(evidence.spread, Some((30, 210)));
+    let best = evidence.recommendation.unwrap();
+    assert_eq!(best.minutes, 180);
+    assert!(best.range.0 < best.range.1);
+    assert!(schedules.preview(pool, &form).unwrap().learning.is_none());
+    assert!(
+        learn(&desk.form()).recommendation.is_none(),
+        "already optimal"
+    );
+    form.active_minutes.clear();
+    assert_eq!(learn(&form).recommendation.unwrap().minutes, 180);
+    assert!(schedules.save(pool, 1, &form).is_err());
+    form.end = "11:00".into();
+    assert!(learn(&form).recommendation.is_none(), "no waiting");
+    desk.app.store(|store| store.clear_history(CODEX).unwrap());
+    form.end = "18:00".into();
+    assert_eq!(learn(&form), mms_dispatch::Learning::default());
+    assert_eq!((desk.codex.reads(), desk.codex.requests()), (reads, 0));
+    assert!(!desk.current().enabled);
+}
+
+#[test]
+fn learning_rejects_interruptions_other_groups_and_auxiliary_work() {
+    let desk = desk();
+    for day in [15, 16, 17, 18, 19, 22, 23, 24, 25, 26] {
+        session(
+            &desk,
+            &format!("2025-12-{day}"),
+            60,
+            |minute, meter| match day {
+                15 if minute == 20 => meter.observed_at = Field::Missing(Missing::Offline),
+                16 if minute == 20 => {
+                    meter.reset_at = Field::Known(instant("2025-12-16T14:20:00Z"))
+                }
+                17 if minute == 5 => {
+                    let Field::Known(reading) = &mut meter.reading else {
+                        panic!()
+                    };
+                    let Usage::Percentage { used, .. } = &mut reading.usage else {
+                        panic!()
+                    };
+                    *used = 0.5.try_into().unwrap();
+                }
+                18 if minute == 60 => meter.freshness = Freshness::Stale(Missing::Expired),
+                19 => meter.scope = Field::Known(Scope::ModelGroup("other".into())),
+                _ => (),
+            },
+        );
+    }
+    let pool = desk.pool();
+    let form = desk.form();
+    let learn = || {
+        desk.app
+            .schedules
+            .preview_edit(pool, &form, true)
+            .unwrap()
+            .learning
+            .unwrap()
+    };
+    assert_eq!(learn().sessions, 5);
+    let at = instant("2025-12-22T09:20:00Z");
+    desk.app.store(|store| {
+        let slot = mms_storage::Slot {
+            kind: mms_storage::Action::Start,
+            pool,
+            start: at,
+            until: at.after(Duration::from_secs(60)),
+            revision: 1,
+            work_date: date!(2025 - 12 - 22),
+        };
+        let id = store.claim(slot, at).unwrap().unwrap();
+        store
+            .transition(id, State::Dispatching, at, Reason::Approved)
+            .unwrap();
+    });
+    // A future job uses the same ledger. Its action name must not matter.
+    desk.sql("UPDATE attempts SET kind='\"auxiliary\"'");
+    let evidence = learn();
+    assert_eq!(evidence.sessions, 4);
+    assert!(evidence.excluded >= 6 && evidence.recommendation.is_none());
+    desk.app.store(|store| store.set_retention(7).unwrap());
+    assert_eq!(learn().sessions, 2);
+    desk.app.store(|store| store.set_retention(0).unwrap());
+    assert_eq!(learn().sessions, 0);
+}
+
+#[test]
+fn learning_keeps_the_manual_estimate_after_a_plan_or_identity_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(FakeClock::new(clock_time("05:50")));
+    let codex = Cli::new(CODEX, 0, &clock);
+    let open = Cli::new(ProviderId::OpenCode, 0, &clock);
+    let app = app(dir.path(), &clock, &[&codex, &open]);
+    let desk = Desk {
+        dir,
+        app,
+        clock,
+        codex,
+    };
+    for day in 22..=26 {
+        session(&desk, &format!("2025-12-{day}"), 60, |_, _| {});
+    }
+    let form = desk.form();
+    let preview = || {
+        desk.app
+            .schedules
+            .preview_edit(desk.pool(), &form, true)
+            .unwrap()
+    };
+    assert_eq!(preview().learning.unwrap().sessions, 5);
+    let other = Form {
+        provider: ProviderId::OpenCode,
+        ..form.clone()
+    };
+    let shown = desk
+        .app
+        .schedules
+        .preview_edit(desk.pool(), &other, true)
+        .unwrap();
+    assert_eq!(shown.learning.unwrap().sessions, 0, "new CLI, same pool");
+    desk.codex.set("/plan", json!({"known":"New plan"}));
+    desk.app.refresher.refresh(CODEX).unwrap().wait();
+    let shown = preview();
+    assert_eq!(shown.learning.unwrap().sessions, 0);
+    assert_eq!(shown.days[0].request.as_ref().unwrap().time, "07:00");
+    desk.codex.set("/plan", json!({"known":"Sample"}));
+    desk.codex
+        .set("/account", ready(CODEX, 1)["account"].clone());
+    desk.app.refresher.refresh(CODEX).unwrap().wait();
+    assert_eq!(preview().learning.unwrap().sessions, 0);
+}
+
 #[test]
 fn a_three_hour_estimate_gives_seven_and_saves_an_hour() {
     let desk = desk();

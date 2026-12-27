@@ -9,6 +9,7 @@
 //! start whose permission is not given.
 mod activity;
 mod form;
+mod learning;
 mod preview;
 mod remind;
 mod report;
@@ -17,6 +18,7 @@ mod send;
 
 pub use activity::{Row, Rows};
 pub use form::{Form, Pause, Problem};
+pub use learning::{Learning, Recommendation};
 pub use preview::{Check, Day, Estimate, Free, Moment, Preview, Stretch, Timeline};
 pub use remind::{Access, Choices, Chosen, Notice, Notifier, Reminder, Reminders};
 pub use schedules::{Current, Refused, Schedules, Sources, Subscription, Unplanned, Use, View};
@@ -74,7 +76,11 @@ impl Setup {
         now: UtcInstant,
         work_date: Date,
     ) -> Result<Plan, Unplannable> {
-        let input = Input {
+        plan(&self.input(meters, now), work_date)
+    }
+
+    fn input<'a>(&'a self, meters: &'a Field<Vec<Meter>>, now: UtcInstant) -> Input<'a> {
+        Input {
             schedule: &self.schedule,
             breaks: &self.breaks,
             start: self.start,
@@ -82,8 +88,7 @@ impl Setup {
             meters,
             // A start that has just passed is still found after a launch.
             now: now.before(GRACE),
-        };
-        plan(&input, work_date)
+        }
     }
 
     fn job(&self, zone: &str, plan: &Plan) -> Option<Job> {

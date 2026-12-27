@@ -751,10 +751,11 @@ fn a_restart_closes_open_attempts_once_and_never_frees_a_dispatched_one() {
     assert!(db.claim(later(other), at(8)).unwrap().is_some());
 }
 
-/// Takes back what the eighth migration added.
+/// Takes back the migrations after version seven.
 fn before_activity(db: &Store) {
     db.0.execute_batch(
-        "DROP TABLE blocks; DROP TABLE reminders;
+        "ALTER TABLE observations DROP COLUMN context;
+         DROP TABLE blocks; DROP TABLE reminders;
          ALTER TABLE attempts DROP COLUMN provider; ALTER TABLE attempts DROP COLUMN zone;
          ALTER TABLE preferences DROP COLUMN quiet_start;
          ALTER TABLE preferences DROP COLUMN quiet_end;
