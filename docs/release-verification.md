@@ -22,6 +22,19 @@ After five seconds of startup, `ps` sampled the app every five seconds. The host
 
 The fake CLI recorded one version check and one account read at startup. It recorded three more read-only sessions during the measurement. SQLite recorded zero dispatch attempts. The CLI received zero model requests. The process counts alone cannot identify which event caused each refresh. The separate Overview test checks the countdown.
 
+## Packages
+
+On 27 December 2026, `npm run package` built an unsigned arm64 DMG on the Mac listed above, from `63f5155` with the MMS-021 changes. The DMG passed `hdiutil verify`. The app copied from it had a valid ad hoc signature. The helper in this copy ran with empty synthetic input. The app itself was not opened, because it can find real CLI sign-ins on this computer.
+
+| Package | Build | Install and open | Signature |
+| --- | --- | --- | --- |
+| macOS arm64 | Passed locally | Open | Ad hoc only. Developer ID and notarization are open. |
+| macOS Intel | Open | Open | Open |
+| Windows x64 | Open | The release workflow installs, upgrades and uninstalls it. It has not run yet. | Open |
+| Linux x64 deb and AppImage | Open | Open | None planned. Use the checksums. |
+
+The [release workflows](releasing.md) have not run. Synthetic files showed that the package check refuses a changed file, another commit and an unsigned set. A [storage test](../crates/storage/src/tests.rs) upgrades a paused version 7 database with one pending and one uncertain request. Neither request repeats. The Linux test in [login.rs](../src-tauri/src/login.rs) replaces an old login entry in a temporary home. CI must run it.
+
 ## Repeat the automated checks
 
 Use the [project setup](../README.md) and run `npm run verify` on each OS. For the scheduling checks alone, run `cargo test --locked -p mms-dispatch`. All simulated starts use test permission, a fake clock and temporary SQLite storage. The release build excludes test permission.
@@ -61,6 +74,9 @@ These checks use separate test processes and a mock desktop. A native first laun
 
 Use a separate test profile. Record OS and app versions, CLI versions, login mode, date, result and issue links. Do not record credentials, account identifiers, usage values or raw CLI output. Do not put live credentials in CI.
 
+- [ ] Check `SHA256SUMS` and the signature of each package. On macOS, open a downloaded DMG on both processors and confirm that Gatekeeper accepts the app.
+- [ ] On each OS, update an installed older version with **Start at login** on and scheduling paused. Confirm one login entry, the same pause and the same schedules.
+- [ ] On each OS, follow the [uninstall steps](user-guide.md#uninstall). Confirm that no login entry remains, the earlier status line is back and the provider CLI is still signed in. With the AppImage, also confirm that the status line helper works after a restart of the app.
 - [ ] On each OS, install and open the release build with no provider CLI. Check setup, keyboard access, visible focus, failure messages and recovery.
 - [ ] On each OS, test first launch offline and recovery after the network returns. Check that one failed provider does not prevent use of another.
 - [ ] On each OS, with a consenting account owner, follow the provider's own sign-in flow. Check the displayed account and available or missing limits. Record field presence only. Confirm that inspection sends no model request using a provider-supported method.

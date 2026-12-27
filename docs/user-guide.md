@@ -1,0 +1,116 @@
+# MilkMySub user guide
+
+MilkMySub shows the limits of your AI subscriptions and previews a schedule around your work hours. You do not need Rust, Node.js or Python. No public release exists yet.
+
+## Install
+
+Get the package for your computer from the project's [releases page](https://github.com/ankojh/MilkMySub/releases). Do not use a file with `unsigned` in its name. Such a file is an internal test build.
+
+| Computer | Package | Minimum system |
+| --- | --- | --- |
+| Mac with Apple silicon | `aarch64.dmg` | macOS 13 |
+| Mac with Intel | `x64.dmg` | macOS 13 |
+| Windows, x64 | `x64-setup.exe` | Windows 10 22H2. The installer gets Microsoft Edge WebView2 if it is missing. This step needs the internet. |
+| Ubuntu or Debian, x64 | `amd64.deb` | Ubuntu 24.04. The package manager installs WebKitGTK 4.1. |
+| Other Linux, x64 | `amd64.AppImage` | glibc 2.39 or later. Some systems also need FUSE 2. |
+
+These are support targets. The [verification record](release-verification.md) lists what was tested.
+
+1. Compare the checksum of the file with its line in `SHA256SUMS`. Use `shasum -a 256 FILE` on macOS, `Get-FileHash FILE` on Windows or `sha256sum FILE` on Linux. The Linux packages have no signature.
+2. Install the app.
+   - **macOS:** Open the DMG. Move MilkMySub to Applications before you open it.
+   - **Windows:** Run the installer. It installs for your account only and needs no administrator.
+   - **Debian package:** Run `sudo apt install ./FILE.deb`.
+   - **AppImage:** Put the file in a permanent folder and name it `MilkMySub.AppImage`. Run `chmod +x MilkMySub.AppImage`. Then open it.
+
+On Linux, the tray icon is optional. It needs an AppIndicator host and `libayatana-appindicator3-1`. The app always keeps a normal window.
+
+## Quick start
+
+1. Install at least one provider CLI and sign in with it. MilkMySub uses this sign-in. It never asks for a password or token.
+
+   | CLI | Instructions | Tested version | What the app can show |
+   | --- | --- | --- | --- |
+   | Codex | [Install Codex](https://learn.chatgpt.com/docs/codex/cli) | 0.180.0 | Account, plan, limits and reset times |
+   | Claude Code | [Install Claude Code](https://code.claude.com/docs/en/setup) | 2.1.358 | Sign-in. Limits need the optional status line helper. |
+   | OpenCode | [Install OpenCode](https://opencode.ai/docs/) | 1.19.6 | Names of saved providers. It reports no Go plan or usage. |
+
+   These versions were tested signed out on Ubuntu. The app also tries other versions. See the [compatibility report](providers/README.md).
+2. Open MilkMySub. Setup checks each CLI. Use **Check** after you install a CLI or sign in.
+3. Open **Overview**. Look at every limit. A weekly limit can stop your work even after the short limit resets.
+
+   ![Overview with a simulated Codex account, 25% of the 5-hour limit used and 60% of the weekly limit used](images/overview.png)
+
+   *Example 1, with simulated data.*
+4. Open **Schedule**. Enter your work hours, breaks and message. The preview compares a day with an early first request and a day without one. A preview sends nothing.
+
+   ![Schedule with a simulated first request at 06:45, automatic sending locked and about one hour less waiting](images/schedule.png)
+
+   *Example 2, with simulated data. It is separate from example 1.*
+5. If you want a reminder, choose it in **Edit schedule**. Then send the first message yourself.
+
+## What to know
+
+- **Automatic sending is not available.** It is locked for every provider. A saved schedule sends nothing.
+- **The app must be open.** Reminders and checks stop when you quit. On macOS and Windows, **Close to tray** keeps the app open without a window. **Start at login** opens the app when you sign in to the computer. Both are off by default.
+- **Sleep stops the app.** After the computer wakes, the app reads the providers again. It does not catch up on an old request. It drops a reminder that no longer helps.
+- **Values can be old or missing.** Each limit shows its observation time. Waiting times are estimates. An early request can move a reset, but it cannot increase your allowance.
+- **Your data stays on this computer.** The app has no account and no telemetry. The database is not encrypted. The provider CLIs contact their own services. The app saves a report only to a file that you choose.
+
+## Update
+
+Updates are manual.
+
+1. Select **Quit** in the app. Do not only close the window.
+2. Copy the [data folder](#data-folders) to a safe place. The app does not make this backup.
+3. Install the new package over the old one.
+   - **Windows:** Keep **Delete app data** cleared if the old uninstaller opens. Use the same folder.
+   - **AppImage:** Replace the file. Keep its name and folder, because **Start at login** uses that path.
+4. Open the app. Check that your schedules and the pause are the same as before.
+
+An update keeps your settings, pause, schedules, consent and request history. A request with an unknown result counts as sent. The app does not send it again.
+
+If you moved the app, clear **Start at login** and select it again. This replaces the entry. If you use the Claude Code helper, open **Settings** and update its path there.
+
+### If the database does not open
+
+The app still opens. It shows the reason and stops all automatic requests. A failed database update changes nothing.
+
+1. Quit all copies of the app.
+2. Copy the data folder. Do not delete or edit the original.
+3. Follow the step in the app: free disk space, correct the folder permissions, or close the other program that uses the database.
+4. Open the app again.
+5. If the app reports a newer database, install the newer app. An old app cannot read a newer database.
+6. If the update still fails, keep the copy and report the problem. Do not attach the database, because it contains your account labels and messages.
+
+You can go back to the old app only together with the backup from before the update. Quit the app before you restore the folder. That backup does not know later requests. Keep scheduling paused until the next workday.
+
+## Uninstall
+
+Do these steps in this order. They do not remove a provider CLI or its sign-in.
+
+1. If you use the Claude Code helper, open **Settings → Claude Code → Status line**. Select **Preview removal** and confirm it. This restores your own status line command. If the app no longer opens, follow the [manual steps](providers/claude-code.md#the-status-line-helper).
+2. Clear **Start at login**.
+3. Select **Quit**.
+4. Remove the app.
+   - **macOS:** Move MilkMySub from Applications to the Trash.
+   - **Windows:** Use **Settings → Apps → Installed apps**. Select **Delete app data** only if you also want to remove your data.
+   - **Debian package:** Run `sudo apt remove milk-my-sub`.
+   - **AppImage:** Delete the file.
+5. If you removed the app before step 2, delete the login entry.
+   - **macOS:** Delete `~/Library/LaunchAgents/MilkMySub.plist`.
+   - **Windows:** The uninstaller deletes the entry.
+   - **Linux:** Delete `~/.config/autostart/MilkMySub.desktop`.
+6. Run your provider CLI once. Check that it still works and that you are still signed in.
+
+### Data folders
+
+To remove your data, delete these folders after step 4. You cannot undo this. Delete only folders with the name `com.ankojh.milkmysub`.
+
+| System | Data | Cache and web view |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/com.ankojh.milkmysub` | The same name in `~/Library/Caches` and `~/Library/WebKit` |
+| Windows | `%APPDATA%\com.ankojh.milkmysub` | `%LOCALAPPDATA%\com.ankojh.milkmysub` |
+| Linux | `~/.local/share/com.ankojh.milkmysub` | `~/.cache/com.ankojh.milkmysub` |
+
+On Linux, `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_CONFIG_HOME` can change these locations.

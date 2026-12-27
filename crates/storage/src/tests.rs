@@ -784,6 +784,59 @@ fn saved(db: &Store, pool: PoolId) -> Saved {
 }
 
 #[test]
+fn a_paused_upgrade_preserves_consent_and_blocks_repeat_requests() {
+    let dir = tempdir().unwrap();
+    let (mut db, mut slot) = setup(dir.path());
+    let other = Slot {
+        pool: fixture().confirmed_pool(1).unwrap(),
+        ..slot
+    };
+    let pool = slot.pool;
+    let hours = db.schedule(pool).unwrap().unwrap();
+    let base = db
+        .save_plan(pool, 1, &hours, &message("hi"), &chosen())
+        .unwrap();
+    slot.revision = db.confirm_plan(pool, base).unwrap();
+    let sending = db.claim(slot, at(7)).unwrap().unwrap();
+    db.transition(sending, State::Dispatching, at(7), Reason::Approved)
+        .unwrap();
+    let pending = db.claim(other, at(7)).unwrap().unwrap();
+    db.set_preferences(&Preferences {
+        scheduling: false,
+        retention_days: 30,
+    })
+    .unwrap();
+    // Consent applies to the previous message only.
+    db.save_plan(pool, slot.revision, &hours, &message("hello"), &chosen())
+        .unwrap();
+    let before = saved(&db, pool);
+    before_activity(&db);
+    drop(db);
+
+    let mut db = Store::open(dir.path()).unwrap();
+    assert_eq!(
+        db.reconcile(at(8)).unwrap(),
+        [
+            (sending, pool, State::Uncertain),
+            (pending, other.pool, State::Skipped),
+        ]
+    );
+    assert!(!db.preferences().unwrap().scheduling);
+    let plans = db.plans().unwrap();
+    assert_eq!(plans, [before]);
+    let plan = &plans[0];
+    assert_eq!(plan.confirmed, Some(slot.revision));
+    assert!(!plan.enabled());
+    assert!(db.claim(slot, at(8)).unwrap().is_none());
+    let revised = Slot {
+        revision: plan.schedule.revision,
+        start: at(8),
+        ..slot
+    };
+    assert!(db.claim(revised, at(8)).unwrap().is_none());
+}
+
+#[test]
 fn a_schedule_from_before_the_new_values_is_incomplete_and_can_be_completed() {
     let dir = tempdir().unwrap();
     let (db, slot) = setup(dir.path());

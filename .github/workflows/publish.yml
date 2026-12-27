@@ -1,0 +1,54 @@
+# Publishes the signed packages of one earlier run. This creates a tag and a
+# GitHub release. Only a person can start it. See docs/releasing.md.
+name: Publish release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of a successful signed "Release packages" run on main
+        required: true
+      version:
+        description: Version to publish, for example 0.1.0
+        required: true
+
+permissions: {}
+
+concurrency: publish-release
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release-publish
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ inputs.run_id }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the run and its packages
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::The run ID is not a number"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The version is not like 0.1.0"; exit 1; }
+          run=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID")
+          jq -e '(.path | split("@")[0]) == ".github/workflows/release.yml" and .event == "workflow_dispatch"
+            and .head_branch == "main" and .conclusion == "success"' <<< "$run" > /dev/null \
+            || { echo "::error::This is not a successful release run on main"; exit 1; }
+          commit=$(jq -r .head_sha <<< "$run")
+          if [ -n "$(gh api "repos/$GH_REPO/git/matching-refs/tags/v$VERSION" --jq ".[] | select(.ref == \"refs/tags/v$VERSION\") | .ref")" ]; then
+            echo "::error::v$VERSION already exists"; exit 1
+          fi
+          gh run download "$RUN_ID" --name signed-packages --dir packages
+          test -f packages/SHA256SUMS
+          node scripts/release.mjs check packages --version "$VERSION" --commit "$commit" --signed
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+      - name: Create the release
+        run: |
+          gh release create "v$VERSION" packages/* --target "$COMMIT" --title "MilkMySub $VERSION" \
+            --notes "Read the [user guide](https://github.com/$GH_REPO/blob/$COMMIT/docs/user-guide.md) before you install or update. SHA256SUMS lists the checksum of each file."

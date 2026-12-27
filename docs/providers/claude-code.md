@@ -96,6 +96,7 @@ A limit past its reset time is shown as expired, and one older than an hour as p
 - Status lines from project settings, `--settings`, and settings managed through macOS profiles, the Windows registry or a server are not seen. They can replace the user's status line, and then no limits arrive.
 - With [`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`](https://code.claude.com/docs/en/env-vars#what-the-subprocess-environment-scrub-removes) set, Claude Code removes credentials from the environment of the programs it starts. The helper can't see those.
 - A settings file that didn't exist remains as `{}` after removal.
+- An AppImage has a different folder at each launch. There the app keeps a copy of the helper in `helper` inside its data directory and updates it at launch. Remove the status line setup before you delete that directory.
 - Moving the app breaks the helper's path. The user's own status line still works, and Settings offers an update.
 
 ## What can cost money or run other code

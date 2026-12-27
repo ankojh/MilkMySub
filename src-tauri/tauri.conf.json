@@ -22,5 +22,14 @@
       "devCsp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420; style-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'"
     }
   },
-  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"], "macOS": { "minimumSystemVersion": "13.0" } }
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "appimage", "deb"],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "category": "DeveloperTool",
+    "shortDescription": "See AI subscription limits and plan work around them",
+    "macOS": { "minimumSystemVersion": "13.0" },
+    "windows": { "allowDowngrades": false, "nsis": { "installMode": "currentUser", "installerHooks": "installer.nsh" } },
+    "linux": { "deb": { "recommends": ["libayatana-appindicator3-1"] } }
+  }
 }

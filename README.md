@@ -2,6 +2,8 @@
 
 MilkMySub reads your existing CLI sign-ins and shows available plans, usage and reset times in Overview. In Schedule you plan and preview requests for each subscription. Activity shows what comes next and what happened to each planned request. The app can remind you to send the first message yourself. Automatic sending is unavailable. You can explore the app without a CLI or account.
 
+The [user guide](docs/user-guide.md) explains installation, a quick start, updates and removal. [Build and publish a release](docs/releasing.md) is for maintainers.
+
 ## First launch
 
 1. Open MilkMySub. Codex, Claude Code and OpenCode appear independently as each check finishes. You never need to give MilkMySub a password, token or model. OpenCode lists configured providers only. Claude Code limits require the optional [status line helper](docs/providers/claude-code.md#how-the-app-reads-it). Review the preview before changing Claude Code settings.

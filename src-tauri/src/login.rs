@@ -46,17 +46,21 @@ fn temporary_login_registration() {
         let home = std::path::PathBuf::from(folder);
         assert_eq!(dirs::home_dir().unwrap(), home);
         assert!(home.starts_with(std::env::temp_dir()));
-        let exe = home.join("Milk My Sub");
-        assert_eq!(registration(&exe, None), Some(false));
+        let old = home.join("old/Milk My Sub");
+        let new = home.join("new/Milk My Sub");
+        assert_eq!(registration(&old, None), Some(false));
         assert!(!home.join(".config").exists());
-        assert_eq!(registration(&exe, Some(true)), Some(true));
-        let entry = home.join(".config/autostart/MilkMySub.desktop");
-        assert!(
-            std::fs::read_to_string(&entry)
-                .unwrap()
-                .contains("Milk My Sub")
-        );
-        assert_eq!(registration(&exe, Some(false)), Some(false));
+        assert_eq!(registration(&old, Some(true)), Some(true));
+        let autostart = home.join(".config/autostart");
+        let entry = autostart.join("MilkMySub.desktop");
+        let read = || std::fs::read_to_string(&entry).unwrap();
+        assert!(read().contains("old/Milk My Sub"));
+        assert_eq!(registration(&new, Some(true)), Some(true));
+        assert_eq!(std::fs::read_dir(&autostart).unwrap().count(), 1);
+        let updated = read();
+        assert!(updated.contains("new/Milk My Sub"));
+        assert!(!updated.contains("old/Milk My Sub"));
+        assert_eq!(registration(&new, Some(false)), Some(false));
         assert!(!entry.exists());
         return;
     }

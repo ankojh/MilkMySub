@@ -367,7 +367,11 @@ fn main() {
             open_ledger(app, app.path().app_data_dir());
             // Without a folder the status line cannot be set up.
             let data_dir = app.path().app_data_dir().unwrap_or_default();
-            let status_line = StatusLine::system(&data_dir);
+            #[cfg(target_os = "linux")]
+            let moves = app.env().appimage.is_some();
+            #[cfg(not(target_os = "linux"))]
+            let moves = false;
+            let status_line = StatusLine::system(&data_dir, moves);
             let outside = outside(app.handle().clone());
             manage_providers(app, Search::system(), status_line, outside);
             controls::install(app);

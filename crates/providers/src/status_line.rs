@@ -115,8 +115,9 @@ pub(crate) fn config_folder() -> Option<PathBuf> {
 }
 
 impl StatusLine {
-    /// For the current user. The helper is next to the app.
-    pub fn system(app_data: &Path) -> Self {
+    /// For the current user. The helper is next to the app. An AppImage gets
+    /// another folder at each launch, so `moves` keeps a copy with a fixed path.
+    pub fn system(app_data: &Path, moves: bool) -> Self {
         let managed = if cfg!(windows) {
             r"C:\Program Files\ClaudeCode"
         } else if cfg!(target_os = "macos") {
@@ -127,6 +128,11 @@ impl StatusLine {
         let app = env::current_exe().ok();
         let helper =
             app.map(|app| app.with_file_name(format!("{HELPER}{}", env::consts::EXE_SUFFIX)));
+        let helper = if moves {
+            helper.map(|helper| keep(&helper, app_data))
+        } else {
+            helper
+        };
         Self::new(
             &config_folder().unwrap_or_default(),
             Path::new(managed),
@@ -368,6 +374,25 @@ impl StatusLine {
     }
 }
 
+/// Copies the helper if this release has another one. After a failure an older
+/// copy still works, and without one the app reports a missing helper.
+fn keep(helper: &Path, app_data: &Path) -> PathBuf {
+    let folder = app_data.join("helper");
+    let kept = folder.join(HELPER);
+    let copy = || {
+        let content = fs::read(helper)?;
+        if fs::read(&kept).is_ok_and(|old| old == content) {
+            return Ok(());
+        }
+        fs::create_dir_all(&folder)?;
+        write(&kept, &content, Some(fs::metadata(helper)?.permissions()))
+    };
+    if app_data.is_absolute() {
+        let _: io::Result<()> = copy();
+    }
+    kept
+}
+
 struct Ours {
     /// The helper and its folder.
     words: [String; 2],
@@ -593,6 +618,34 @@ mod tests {
         fn change(&self, change: Change) -> Result<Setup, Refused> {
             self.line.change(change, self.line.look().shown)
         }
+    }
+
+    #[test]
+    fn a_kept_helper_has_one_path_and_follows_an_upgrade() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let mut paths = Vec::new();
+        for (mount, content) in [(".mount_a", "old"), (".mount_b", "new")] {
+            let helper = dir.path().join(mount).join(HELPER);
+            fs::create_dir(helper.parent().unwrap()).unwrap();
+            fs::write(&helper, content).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            let kept = keep(&helper, &data);
+            assert_eq!(fs::read_to_string(&kept).unwrap(), content);
+            assert_eq!(
+                fs::metadata(&kept).unwrap().permissions(),
+                fs::metadata(&helper).unwrap().permissions()
+            );
+            paths.push(kept);
+        }
+        assert_eq!(paths[0], paths[1]);
+        // The old copy still works if the next one cannot be read.
+        assert_eq!(keep(&dir.path().join("missing"), &data), paths[0]);
+        assert_eq!(fs::read_to_string(&paths[0]).unwrap(), "new");
     }
 
     #[test]
