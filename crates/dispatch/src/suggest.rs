@@ -50,7 +50,7 @@ type UsedUp<'a> = (&'a Meter, Duration);
 /// Every used up limit in the way of one allowance, from all providers that use
 /// the same account or could be using the same allowance. An old reading counts
 /// until its reset.
-fn in_the_way<'a>(
+pub(crate) fn in_the_way<'a>(
     sources: &'a [Source],
     source: &'a Source,
     pool: &Pool,

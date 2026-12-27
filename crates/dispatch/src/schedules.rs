@@ -240,7 +240,7 @@ fn shows(snapshot: &Snapshot, pool: PoolId) -> bool {
     meters(snapshot, pool).is_some()
 }
 
-fn model_groups(sources: &[Source], pool: PoolId) -> Vec<String> {
+pub(crate) fn model_groups(sources: &[Source], pool: PoolId) -> Vec<String> {
     let mut groups = vec![];
     let snapshots = sources.iter().filter_map(|source| source.snapshot.as_ref());
     for known in snapshots.filter_map(|snapshot| meters(snapshot, pool)) {

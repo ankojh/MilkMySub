@@ -21,7 +21,7 @@ A user can approve individual, low-risk background tasks and see exactly when th
 
 ## Acceptance tests
 
-- [ ] A fresh install has no jobs and no background permission. Enabling scheduled starts alone cannot enable queued work.
-- [ ] Test the exact threshold boundaries, an unknown weekly budget, a missing idle signal, an input change, and an imminent reset.
-- [ ] Reordering jobs changes the dry-run selection. Revoking access removes the job from the eligible set.
-- [ ] Previewing a job never launches a model request, scans an unrelated folder, or changes a file.
+- [x] A fresh install has no jobs and no background permission. Enabling scheduled starts alone cannot enable queued work.
+- [x] Test the exact threshold boundaries, an unknown weekly budget, a missing idle signal, an input change, and an imminent reset.
+- [x] Reordering jobs changes the dry-run selection. Revoking access removes the job from the eligible set.
+- [x] Previewing a job never launches a model request, scans an unrelated folder, or changes a file.

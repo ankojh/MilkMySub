@@ -64,6 +64,9 @@ impl Store {
              ON CONFLICT(provider) DO UPDATE SET connected=excluded.connected",
             params![encode(&provider)?, connected],
         )?;
+        if !connected {
+            queue::revoke(&tx, &encode(&provider)?)?;
+        }
         Ok(tx.commit()?)
     }
 
@@ -74,6 +77,7 @@ impl Store {
              ON CONFLICT(provider) DO UPDATE SET path=excluded.path,confirmed=excluded.confirmed",
             params![encode(&provider)?, chosen.path, chosen.confirmed],
         )?;
+        queue::revoke(&tx, &encode(&provider)?)?;
         Ok(tx.commit()?)
     }
 }

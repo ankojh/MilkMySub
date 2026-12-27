@@ -15,6 +15,8 @@ function host(version: () => Promise<unknown>, storage: () => Promise<unknown> =
     if (cmd === "app_version") return version();
     if (cmd === "subscriptions") return { version: "v1", revision: 0, subscriptions: [] };
     if (cmd === "schedules") return { readable: true, unsaved: false, zone: "UTC", grace_minutes: 10, subscriptions: [], unplanned: [] };
+    if (cmd === "queue") return { on: false, limits: { reset_minutes: "45", short_left: "40", idle_minutes: "20", long_left: "30" },
+      margin_minutes: 5, most_minutes: 30, most_bytes: 65536, accounts: [], tasks: [], first: null, checked_at: "2026-01-01T00:00:00Z" };
     if (cmd === "activity") return { rows: [], more: false };
     if (cmd === "notices") return [];
     if (cmd === "reminder_choices") return { quiet: null, details: false, retention_days: 30, access: "unknown" };
@@ -50,7 +52,7 @@ it("opens offline and reaches each empty page by keyboard", async () => {
   screen.getByRole("button", { name: "Connect OpenCode" });
   expect(new Set(vi.mocked(invoke).mock.calls.map(([cmd]) => cmd))).toEqual(
     new Set(["desktop_status", "app_version", "storage_status", "setup_state", "subscriptions", "schedules", "claude_status_line",
-      "activity", "notices", "reminder_choices"]));
+      "activity", "notices", "reminder_choices", "queue"]));
 });
 
 it.each(["missing", "failed"])("keeps navigation available for a %s version", async kind => {

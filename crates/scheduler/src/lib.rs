@@ -10,6 +10,7 @@ mod day;
 pub mod decide;
 pub mod estimates;
 mod explain;
+pub mod queue;
 mod window;
 mod zone;
 

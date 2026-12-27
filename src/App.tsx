@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
 import { Notices } from "./Notices";
 import { Overview } from "./Overview";
+import { Queue, QueueSettings } from "./Queue";
 import { History, Reminders, Report } from "./Reminders";
 import { Schedules } from "./Schedule";
 import { Providers, Setup } from "./Setup";
@@ -120,7 +121,8 @@ export function App() {
       {title === "Schedule" ? <Schedules empty={intro} /> : title === "Activity" ? <Activity empty={intro} /> : title !== "Overview" ? intro : finished === null ? null
         : finished ? <Overview resets={resets} empty={intro} /> : <Setup finish={finish} />}
       <DesktopControls page={title} />
-      {title === "Settings" && <><Providers /><Reminders /><History /><Report /></>}
+      {title === "Schedule" && <Queue />}
+      {title === "Settings" && <><Providers /><QueueSettings /><Reminders /><History /><Report /></>}
     </main>
     <footer><Version /></footer>
   </>;

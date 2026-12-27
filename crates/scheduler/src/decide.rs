@@ -50,6 +50,10 @@ impl Pause {
     pub fn combined(app: Option<bool>, stored: Option<bool>) -> Self {
         Self(app != Some(false) || stored != Some(false))
     }
+
+    pub(crate) fn is_on(self) -> bool {
+        self.0
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -442,7 +446,7 @@ pub fn used_up(meter: &Meter) -> bool {
     found.0.contains(&Reason::LimitReached)
 }
 
-fn unread(error: AdapterError) -> Reason {
+pub(crate) fn unread(error: AdapterError) -> Reason {
     match error {
         AdapterError::ExpiredLogin => Reason::SignedOut,
         AdapterError::AccountChanged => Reason::AccountChanged,
@@ -460,7 +464,7 @@ fn unread(error: AdapterError) -> Reason {
 
 /// Reasons in the order in which they were found, each one once.
 #[derive(Default)]
-struct Found(Vec<Reason>);
+pub(crate) struct Found(pub(crate) Vec<Reason>);
 
 impl Found {
     fn add(&mut self, reason: Reason) {
@@ -470,7 +474,7 @@ impl Found {
     }
 
     /// Returns when the oldest part of the reading gets too old.
-    fn read(&mut self, look: &Look, snapshot: &Snapshot) -> Option<UtcInstant> {
+    pub(crate) fn read(&mut self, look: &Look, snapshot: &Snapshot) -> Option<UtcInstant> {
         if snapshot.installation.provider != look.provider {
             self.add(Reason::AccountChanged);
             return None;
@@ -603,7 +607,7 @@ impl Found {
     /// Exactly at the reserve blocks. The provider's number is taken as it is.
     /// If it was rounded down, a start can go out with up to one point less
     /// than the reserve left, so this can err towards sending by that much.
-    fn usage(&mut self, meter: &Meter, reserve: Reserve) {
+    pub(crate) fn usage(&mut self, meter: &Meter, reserve: Reserve) {
         let Field::Known(reading) = &meter.reading else {
             return self.add(Reason::LimitsUnknown);
         };
@@ -657,7 +661,7 @@ impl Found {
 
 /// Whether a limit is known to count for every model. One without a scope may
 /// be for a few models only, so it proves nothing about the others.
-fn general(meter: &Meter) -> bool {
+pub(crate) fn general(meter: &Meter) -> bool {
     match &meter.scope {
         Field::Known(Scope::Account | Scope::Workspace | Scope::Shared) => true,
         Field::Known(Scope::ModelGroup(_)) | Field::Missing(_) => false,

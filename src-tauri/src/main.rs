@@ -4,6 +4,7 @@ mod activity;
 mod controls;
 mod instance;
 mod login;
+mod queue;
 mod schedule;
 mod setup;
 
@@ -329,7 +330,16 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         activity::keep_history,
         activity::clear_history,
         activity::report,
-        activity::save_report
+        activity::save_report,
+        queue::queue,
+        queue::switch_queue,
+        queue::set_queue_limits,
+        queue::add_queue_task,
+        queue::edit_queue_task,
+        queue::replace_queue_input,
+        queue::preview_queue_task,
+        queue::approve_queue_task,
+        queue::change_queue_task
     ])
 }
 
@@ -379,6 +389,11 @@ fn main() {
             schedule::manage(app, schedule::zone);
             let desktop = Arc::new(activity::Desktop(app.handle().clone()));
             activity::manage(app, desktop, activity::save_as(app.handle().clone()));
+            queue::manage(
+                app,
+                queue::pick_file(app.handle().clone()),
+                dirs::home_dir(),
+            );
             activity::start(app);
             schedule::start(app, schedule::zone, schedule::plans(app));
             keep_fresh(app.handle().clone(), instance);
@@ -458,6 +473,9 @@ mod tests {
             Arc::new(NoService),
             Box::new(move || Some(file.clone())),
         );
+        let input = home.join("input.txt");
+        let pick = move || Some(input.clone());
+        queue::manage(&app, Box::new(pick), Some(home.into()));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -864,6 +882,64 @@ mod tests {
             "available": [],
         });
         assert_eq!(shown, expected);
+        assert_eq!(trace(), before);
+    }
+
+    #[test]
+    fn the_queue_is_off_takes_no_path_from_the_window_and_runs_no_cli() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let (_app, window, _) = launch_in(home.path(), None);
+        invoke(&window, "codex_account", serde_json::json!({})).unwrap();
+        let trace = || {
+            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
+            (read("ran"), read("served"))
+        };
+        let before = trace();
+        let ask = |cmd, args| invoke(&window, cmd, args);
+        let view = ask("queue", serde_json::json!({})).unwrap();
+        assert_eq!(view["on"], false);
+        assert_eq!(view["tasks"], serde_json::json!([]));
+        let mut form = serde_json::json!({
+            "kind": "review_diff", "provider": "codex",
+            "pool": view["accounts"][0]["pool"], "minutes": "10",
+        });
+        let add =
+            |form: &serde_json::Value| ask("add_queue_task", serde_json::json!({ "form": form }));
+        // Resuming scheduled starts is not consent for the queue.
+        Store::open(&home.path().join("app"))
+            .unwrap()
+            .set_preferences(&mms_storage::Preferences {
+                scheduling: true,
+                retention_days: 30,
+            })
+            .unwrap();
+        assert!(add(&form).unwrap_err()["not_possible"].is_array());
+
+        ask("switch_queue", serde_json::json!({ "on": true })).unwrap();
+        let input = home.path().join("input.txt");
+        let own = home.path().join("notes/plan.md");
+        fs::write(&input, format!("synthetic words in {}", own.display())).unwrap();
+        form["path"] = "/etc/hosts".into();
+        assert!(add(&form).is_err(), "a path from the window");
+        form.as_object_mut().unwrap().remove("path");
+        let view = add(&form).unwrap();
+        let task = &view["tasks"][0];
+        assert_eq!(
+            (&task["approved"], &view["first"]),
+            (&false.into(), &().into())
+        );
+        let id = serde_json::json!({ "id": task["id"] });
+        let shown = ask("preview_queue_task", id).unwrap();
+        let text = shown["text"].as_str().unwrap();
+        assert!(text.ends_with("synthetic words in [private path]"));
+        let args = serde_json::json!({ "id": task["id"], "digest": shown["digest"] });
+        let view = ask("approve_queue_task", args).unwrap();
+        assert_eq!(view["tasks"][0]["approved"], true);
+        // The lock, the idle signal and the cost limit all stop it.
+        assert!(view["first"].is_null());
+        assert!(view["tasks"][0]["blocked"].as_array().unwrap().len() >= 3);
         assert_eq!(trace(), before);
     }
 

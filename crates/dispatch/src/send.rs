@@ -342,6 +342,23 @@ impl Dispatcher {
     }
 }
 
+/// Whether this CLI version and its adapter can do what a request needs.
+pub(crate) fn evidence(
+    check: fn(ProviderId, Option<&str>) -> StartEvidence,
+    provider: ProviderId,
+    snapshot: &Snapshot,
+    adapter: &dyn Adapter,
+) -> StartEvidence {
+    let version = match &snapshot.installation.cli_version {
+        Field::Known(version) => Some(version.as_str()),
+        Field::Missing(_) => None,
+    };
+    match check(provider, version) {
+        StartEvidence::Verified if !adapter.capabilities().execute => StartEvidence::Incomplete,
+        other => other,
+    }
+}
+
 /// Collects what [`decide`] needs, for a real start and for the dry run.
 pub(crate) struct Judge<'a> {
     pub ledger: &'a Ledger,
@@ -363,19 +380,10 @@ impl Judge<'_> {
     ) -> Decision {
         let provider = job.setup.provider;
         let evidence = match reading {
-            Ok(snapshot) => {
-                let version = match &snapshot.installation.cli_version {
-                    Field::Known(version) => Some(version.as_str()),
-                    Field::Missing(_) => None,
-                };
-                (self.evidence)(provider, version)
-            }
+            Ok(snapshot) => evidence(self.evidence, provider, snapshot, adapter),
             // Nothing is allowed without a reading, so its version can wait.
+            Err(_) if !adapter.capabilities().execute => StartEvidence::Incomplete,
             Err(_) => StartEvidence::Verified,
-        };
-        let evidence = match evidence {
-            StartEvidence::Verified if !adapter.capabilities().execute => StartEvidence::Incomplete,
-            other => other,
         };
         let stored = with_store(self.ledger, |store| {
             let schedule = store.schedule(job.setup.pool)?;

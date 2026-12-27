@@ -73,8 +73,8 @@ impl Store {
     }
 
     /// Saves the user's link together with the snapshot it gives. The pool
-    /// loses its schedule and message, because they were agreed to for
-    /// another link. Samples of an earlier pool stay with that pool.
+    /// loses its schedule, message and approved tasks, because they were agreed
+    /// to for another link. Samples of an earlier pool stay with that pool.
     pub fn link(&mut self, allowance: AllowanceId, to: PoolId, linked: &Snapshot) -> Result<()> {
         let tx = self.write()?;
         record(&tx, linked)?;
@@ -89,6 +89,8 @@ impl Store {
         )?;
         tx.execute("DELETE FROM messages WHERE pool=?", [key(to)])?;
         tx.execute("DELETE FROM schedules WHERE pool=?", [key(to)])?;
+        let queued = "UPDATE queue_tasks SET approved=NULL WHERE pool=?";
+        tx.execute(queued, [key(to)])?;
         tx.commit()?;
         Ok(())
     }

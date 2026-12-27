@@ -1,4 +1,5 @@
 //! Fake CLIs and a fake clock. Nothing here waits for time to pass.
+mod queue;
 mod remind;
 mod schedules;
 mod suggest;

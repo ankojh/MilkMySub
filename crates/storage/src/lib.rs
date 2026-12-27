@@ -4,6 +4,7 @@ mod history;
 mod ledger;
 mod links;
 mod plans;
+mod queue;
 mod setup;
 pub use activity::*;
 pub use history::History;
@@ -13,6 +14,7 @@ pub use mms_domain::Schedule;
 
 use mms_domain::{Field, Meter, PoolId, ProviderId, Snapshot, UtcInstant};
 pub use plans::{Plan, Saved};
+pub use queue::*;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Serialize, de::DeserializeOwned};
 pub use setup::{Chosen, Decided, Setup};
@@ -81,6 +83,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("007.sql"),
     include_str!("008.sql"),
     include_str!("009.sql"),
+    include_str!("010.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -163,6 +166,9 @@ fn record(tx: &Connection, snapshot: &Snapshot) -> Result<()> {
                 encode(&snapshot.plan)?
             ],
         )?;
+        // Consent for one account never waits for its return.
+        let provider = encode(&installation.provider)?;
+        queue::revoke_others(tx, &provider, &owner, &workspace)?;
         let keep: bool =
             tx.query_row("SELECT retention_days>0 FROM preferences", [], |r| r.get(0))?;
         if let Field::Known(pools) = &snapshot.pools {
@@ -329,7 +335,8 @@ impl Store {
         Ok(removed + blocks)
     }
     /// Clears readings and reasons for blocked starts. Requests and reminders
-    /// stay: they are what prevents a second one for the same workday.
+    /// stay: they are what prevents a second one for the same workday. Queued
+    /// tasks and their input are not history. The user removes those.
     pub fn clear_history(&mut self, provider: ProviderId) -> Result<usize> {
         let tx = self.write()?;
         let removed = tx.execute(
@@ -414,7 +421,8 @@ impl Store {
         })? {
             return Err(Error::Blocked);
         }
-        tx.execute_batch("DELETE FROM attempts; DELETE FROM blocks; DELETE FROM reminders; DELETE FROM observations; DELETE FROM messages;
+        tx.execute_batch("DELETE FROM queue_tasks; DELETE FROM queue_settings; INSERT INTO queue_settings(singleton) VALUES(1);
+            DELETE FROM attempts; DELETE FROM blocks; DELETE FROM reminders; DELETE FROM observations; DELETE FROM messages;
             DELETE FROM plans; DELETE FROM schedules; DELETE FROM links; DELETE FROM sightings; DELETE FROM pools; DELETE FROM accounts; DELETE FROM installations;
             DELETE FROM connections; UPDATE preferences SET retention_days=30,setup_finished=0,close_to_tray=0,
             quiet_start=NULL,quiet_end=NULL,reminder_details=0;")?;

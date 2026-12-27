@@ -232,6 +232,32 @@ export const scheduleRefusedV1 = z.union([
   z.strictObject({ not_possible: z.array(explanation) }),
 ]);
 
+const taskKind = z.enum(["review_diff", "summarize_report", "draft_test_plan"]);
+const queueAccount = z.strictObject({
+  provider: providerId, pool: poolId, label: field(z.string()), plan: field(z.string()), model_groups: z.array(z.string()),
+});
+/** What the user typed. The host checks it. */
+const queueLimitsV1 = z.strictObject({
+  reset_minutes: z.string(), short_left: z.string(), idle_minutes: z.string(), long_left: z.string(),
+});
+/** The queued tasks in order, and a dry run. It holds none of the data that a task would send. */
+export const queueV1 = z.strictObject({
+  on: z.boolean(), limits: queueLimitsV1,
+  margin_minutes: z.int().nonnegative(), most_minutes: z.int().positive(), most_bytes: z.int().positive(),
+  accounts: z.array(queueAccount),
+  tasks: z.array(z.strictObject({
+    id: z.int().positive(), kind: taskKind, provider: providerId, pool: poolId, account: queueAccount.nullable(),
+    minutes: z.int().positive(), file: z.string(),
+    approved: z.boolean(), paused: z.boolean(), cancelled: z.boolean(), has_result: z.boolean(),
+    blocked: z.array(explanation),
+  })),
+  first: z.int().positive().nullable(), checked_at: utc,
+});
+/** Exactly what one task would send. */
+export const queuePackageV1 = z.strictObject({
+  digest: z.string().regex(/^[0-9a-f]{64}$/), text: z.string(), bytes: z.int().positive(), replaced: z.int().nonnegative(),
+});
+
 const outcome = z.enum(["open", "accepted", "confirmed", "uncertain", "skipped", "failed", "blocked"]);
 /** Requests that ran or did not, the newest first. The clock is that of the schedule’s zone at that time. */
 export const activityV1 = z.strictObject({
@@ -280,4 +306,8 @@ export type ProblemV1 = z.infer<typeof adapterProblem>;
 export type SnapshotV1 = z.infer<typeof snapshotV1>;
 export type MeterV1 = z.infer<typeof meterV1>;
 export type AccountRefV1 = z.infer<typeof account>;
+export type QueueV1 = z.infer<typeof queueV1>;
+export type QueueLimitsV1 = z.infer<typeof queueLimitsV1>;
+export type QueuePackageV1 = z.infer<typeof queuePackageV1>;
+export type QueueTaskFormV1 = { kind: z.infer<typeof taskKind>; provider: ProviderIdV1; pool: PoolIdV1; minutes: string };
 export type PoolIdV1 = { account: AccountRefV1; allowance: string };

@@ -113,7 +113,7 @@ export function History() {
       <small>Older history is deleted at once.</small>
       {asking ? <div role="group" aria-label="Clear history" className="notice">
         <strong>Clear the history of all providers?</strong>
-        <p>This can’t be undone. Your schedules, settings and sign-ins stay. So do the requests under Activity and which reminders were shown: they are what stops a second one for the same workday.</p>
+        <p>This can’t be undone. Your schedules, settings and sign-ins stay. So do the requests under Activity and which reminders were shown: they are what stops a second one for the same workday. Queued tasks and their data stay until you remove them under Schedule.</p>
         <div className="actions">
           <button autoFocus aria-disabled={busy} onClick={async () => { await act(clearHistory, "cleared"); setAsking(false); }}>Clear history</button>
           <button className="quiet" onClick={() => setAsking(false)}>Cancel</button>
@@ -142,7 +142,7 @@ export function Report() {
   }
   return <section className="desktop" aria-labelledby="report">
     <h2 id="report">Report a problem</h2>
-    <p>A report with versions, capabilities and error codes that you can pass on yourself. It has no account names, messages, schedules or paths. MilkMySub never sends it anywhere.</p>
+    <p>A report with versions, capabilities and error codes that you can pass on yourself. It has no account names, messages, schedules, queued tasks or paths. MilkMySub never sends it anywhere.</p>
     {text !== null && <>
       <p>The file will contain exactly this:</p>
       <pre tabIndex={0} aria-label="Report">{text}</pre>

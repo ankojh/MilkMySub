@@ -92,9 +92,11 @@ A meter records its own source, observation time and freshness. Report an inacti
 
 At startup the host opens `storage/usage.sqlite3` inside the Tauri application data directory for `com.ankojh.milkmysub`. SQLite ships with the app. On Unix the storage directory is mode 0700 and the file is 0600. Windows inherits the user's application data permissions. Data is local and unencrypted. Migration 004 stores setup completion, provider connection decisions and explicitly selected CLI paths, including confirmed targets. Full reset clears these choices. Keep secrets out of user-defined messages.
 
-The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup, on launch and after each saved reading, removes at most 500 expired samples. A sample that is read again is stored once. Clearing history keeps settings and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages and the attempt ledger. Settings offers the retention and clearing the history. Full reset is a backend operation. The webview has no database access.
+The [storage API](crates/storage/src/lib.rs) keeps normalized observations for 30 days by default. Set retention to zero to stop recording samples. Each cleanup, on launch and after each saved reading, removes at most 500 expired samples. A sample that is read again is stored once. Clearing history keeps settings, queued tasks and duplicate protection. Full reset first pauses scheduling, then removes settings, samples, messages, queued tasks with their data and the attempt ledger. Settings offers the retention and clearing the history. Full reset is a backend operation. The webview has no database access.
 
 Migration 009 adds the plan name and the type of pool identity to each new observation. Old observations have no such information. The app keeps them for the usual period but does not use them to estimate work time.
+
+Migration 010 adds the switch and limits of the [task queue](#task-queue), its tasks, the selected data and a place for results. These tables are apart from the usage logs. An upgrade starts with an empty queue that is off.
 
 A schedule saves local clock minutes and its time zone. The [ledger](crates/storage/src/ledger.rs) records UTC slots and transitions separately from the intended local date. Only a new claim followed by a committed dispatching transition can proceed to execution. On uncertain delivery, preserve the attempt and avoid retrying. Migration 006 adds the reset that confirmed a start, kept apart from the provider's answer. At launch, claims that were never sent are closed, and an interrupted send becomes uncertain. Never delete a ledger to resolve a lock. Migration 007 adds breaks, days off, the first request, the user's estimate, the reserve, the reminder, a skipped day and the confirmed revision. A schedule from before it is incomplete and starts nothing until it is saved again. Migration 008 adds the reminders that were claimed, the last reason why a start was blocked for each workday, quiet hours and the choice of details in notifications. Nothing that decides to send reads them.
 
@@ -155,6 +157,23 @@ The [estimate](crates/scheduler/src/estimates.rs) uses the first complete sessio
 After five such workdays, the planner uses the median time to the limit. It compares the new start with the start in the current preview, or with no early request. It uses the same work rate for both. It shows a suggestion only if the median gives less waiting. It repeats the comparison at the observed rates to show the range of savings.
 
 The window's tests use `fixtures/schedules-v1.json`, which a test in `crates/dispatch` compares with the real views. Set `MMS_WRITE_FIXTURE` for that test to write the file after a change.
+
+## Task queue
+
+The [queue](crates/dispatch/src/queue.rs) is an optional preview. It shows what each read-only task would send and which task could run first. **It runs no task, starts no CLI and sends no request.** It is off by default.
+
+- **Consent.** The queue has its own switch in Settings. A schedule or the pause cannot switch it on. The user also approves each task. The approval is a SHA-256 digest of the exact text, the provider, the account, the kind of task and the time limit. The host compares it each time.
+- **End of consent.** These changes end an approval: another file, an edited task, another account in that CLI, a disconnect, another CLI installation, a new link, **Cancel task**, or switching the queue off. If the first account returns, the user must approve again. A new order, a pause or new limits do not end it.
+- **Input.** The host opens the native file dialog. The window cannot send a path. The host reads only the selected file and keeps a copy, so a later change on disk is not sent. The limit is 64 KB of UTF-8 text for each task and 20 tasks.
+- **Filter.** The host [refuses](crates/dispatch/src/input.rs) a file with a known type of credential and replaces private paths with `[private path]`. It cannot find everything. An unquoted path with a space is replaced only up to the space. The user must read the exact text before the approval.
+- **Dry run.** [`dry_run`](crates/scheduler/src/queue.rs) checks the tasks in order. It returns the first task that nothing blocks, and every reason for each other task. It reads the limits with the same rules as the [send decision](#send-decision). A used up limit in another CLI with the same allowance also blocks.
+- **Limits.** Less than 45 minutes to the reset, more than 40% left of the short limit, at least 20 minutes since the last use of the computer, and more than 30% left of each longer limit. The user can change them. Exactly 45 minutes, 40% or 30% blocks. Exactly 20 minutes is enough. The reserve of a schedule also applies.
+- **Period.** A task needs a period that runs now. The queue never starts one. The time limit and five more minutes must fit before the reset.
+- **Order.** The order of the list is the priority.
+
+Two signals are missing in this version, so every task is blocked. No current dependency reports idle time safely on every system. No CLI has a confirmed limit for the use of one task. The lock on automatic sending also blocks every task.
+
+The data of a task is not in the report, in Activity or in the usage logs. **Remove task and data** deletes it with its result. No result exists yet. The window's tests use `fixtures/queue-v1.json`, written in the same way as the schedule views.
 
 ## Activity, reminders and the report
 

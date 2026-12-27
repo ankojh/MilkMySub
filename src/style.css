@@ -179,3 +179,16 @@ nav { flex-wrap: wrap; row-gap: 0; }
   .activity li h3 :is(.uncertain, .failed, .blocked) { color: #ffb395; }
   .activity li h3 :is(.skipped, .open) { color: #bbcec8; }
 }
+
+.schedule.queue ol { margin: 12px 0 0; padding: 0; list-style: none; }
+.queue ol > li { padding: 14px 0; border-top: 1px solid #ccd9d4; overflow-wrap: anywhere; }
+.queue ol h3 { margin: 0; }
+.queue ol h4 { margin-top: 10px; }
+.queue pre { max-height: 24em; overflow: auto; }
+.queue [name] { width: 7em; }
+.queue button.quiet[aria-disabled="true"] { background: none; opacity: .55; }
+.queue :is(h2, h3, h4):focus-visible { outline: 3px solid #265bcc; outline-offset: 4px; }
+
+@media (prefers-color-scheme: dark) {
+  .queue ol > li { border-color: #415650; }
+}

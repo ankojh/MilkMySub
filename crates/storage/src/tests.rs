@@ -754,7 +754,8 @@ fn a_restart_closes_open_attempts_once_and_never_frees_a_dispatched_one() {
 /// Takes back the migrations after version seven.
 fn before_activity(db: &Store) {
     db.0.execute_batch(
-        "ALTER TABLE observations DROP COLUMN context;
+        "DROP TABLE queue_results; DROP TABLE queue_inputs; DROP TABLE queue_tasks;
+         DROP TABLE queue_settings; ALTER TABLE observations DROP COLUMN context;
          DROP TABLE blocks; DROP TABLE reminders;
          ALTER TABLE attempts DROP COLUMN provider; ALTER TABLE attempts DROP COLUMN zone;
          ALTER TABLE preferences DROP COLUMN quiet_start;
@@ -1037,3 +1038,4 @@ fn a_new_link_and_a_reset_remove_the_whole_schedule() {
 }
 
 mod activity;
+mod queue;

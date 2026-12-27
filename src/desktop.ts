@@ -3,11 +3,11 @@ import { listen, TauriEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { z } from "zod";
 import {
-  activityV1, claudeV1, codexV1, decisionV1, installationsV1, noticesV1, notReadV1, openCodeV1, previewV1, refusedV1,
+  activityV1, claudeV1, codexV1, decisionV1, installationsV1, noticesV1, notReadV1, openCodeV1, previewV1, queuePackageV1, queueV1, refusedV1,
   reminderChoicesV1, scheduleRefusedV1,
   schedulesV1, setupStateV1, setupV1, subscriptionsV1, suggestionsV1, unusableV1,
   type ActivityV1, type ClaudeV1, type CodexV1, type InstallationsV1, type NoticesV1, type OpenCodeV1, type OutcomeV1,
-  type PoolIdV1, type PreviewV1, type ProviderIdV1, type ReminderChoicesV1, type ScheduleFormV1, type ScheduleRefusedV1, type SchedulesV1, type SetupStateV1, type SetupV1,
+  type PoolIdV1, type PreviewV1, type ProviderIdV1, type QueueLimitsV1, type QueuePackageV1, type QueueTaskFormV1, type QueueV1, type ReminderChoicesV1, type ScheduleFormV1, type ScheduleRefusedV1, type SchedulesV1, type SetupStateV1, type SetupV1,
   type SubscriptionsV1, type SuggestionsV1, type UnusableV1,
 } from "./contracts";
 
@@ -187,6 +187,25 @@ export const disableSchedule = (pool: PoolIdV1 | null) => changed("disable_sched
 /** Without a day it takes the skip back. */
 export const skipRequest = (pool: PoolIdV1, revision: number, workDate: string | null) =>
   changed("skip_request", { pool, revision, workDate });
+
+/** These reject with a `ScheduleRefusedV1` too. None of them runs a task or a CLI. */
+const queue = async (command: string, args?: Record<string, unknown>): Promise<QueueV1> =>
+  queueV1.parse(await schedule(command, args));
+
+export const readQueue = () => queue("queue");
+export const switchQueue = (on: boolean) => queue("switch_queue", { on });
+export const setQueueLimits = (limits: QueueLimitsV1) => queue("set_queue_limits", { limits });
+/** These two open the system’s file picker. Nothing changes when the user cancels it. */
+export const addQueueTask = (form: QueueTaskFormV1) => queue("add_queue_task", { form });
+export const replaceQueueInput = (id: number) => queue("replace_queue_input", { id });
+export const editQueueTask = (id: number, form: QueueTaskFormV1) => queue("edit_queue_task", { id, form });
+export async function previewQueueTask(id: number): Promise<QueuePackageV1> {
+  return queuePackageV1.parse(await schedule("preview_queue_task", { id }));
+}
+/** `digest` is from the preview that the user has read. */
+export const approveQueueTask = (id: number, digest: string) => queue("approve_queue_task", { id, digest });
+export type QueueAction = "up" | "down" | "pause" | "resume" | "cancel" | "remove" | "delete_result";
+export const changeQueueTask = (id: number, action: QueueAction) => queue("change_queue_task", { id, action });
 
 /** Calls after everything that can change what the schedule page and Activity show. */
 export async function onScheduleChange(look: () => void) {

@@ -76,6 +76,25 @@ To keep your estimate, clear the checkbox. To copy the suggested minutes to the 
 
 To delete the readings, go to **Settings** → **History** → **Clear history**. This removes the evidence for the next comparison. It does not change a value that you saved.
 
+## Preview the task queue
+
+The task queue is optional. It shows when a short, read-only task could use allowance before a reset. This version is a preview. It runs no task and sends nothing.
+
+1. Go to **Settings** → **Task queue** and select **Set up the task queue…**. Read the text and switch on the queue. This consent is separate from your schedules.
+2. Go to **Schedule** → **Task queue** and select **Add a task…**. Choose the task, the subscription and the time limit.
+3. Select one text file of at most 64 KB. The app reads only that file and keeps a copy on this computer.
+4. Select **Read and approve…**. Read all the text. Then select **Approve this task**.
+
+The app refuses a file if it finds a password, key or token. It replaces private paths. It can miss some, so always read the text.
+
+A task uses your allowance. It also uses your weekly or monthly allowance, even if the short limit resets soon. To change when a task may run, edit the limits in **Settings**.
+
+The approval ends if you change the file, the subscription or the task. It also ends if you use another account or CLI installation, disconnect the CLI or switch off the queue.
+
+For each task, the app shows every reason why it cannot run now. In this version, some reasons always apply. The app cannot tell if you are away from the computer, and no CLI has a confirmed limit for one task.
+
+To change the order, select **Move up** or **Move down**. The first task has the highest priority. To delete a task and the copy of its file, select **Remove task and data**. **Clear history** does not delete them.
+
 ## What to know
 
 - **Automatic sending is not available.** It is locked for every provider. A saved schedule sends nothing.
@@ -108,7 +127,7 @@ The app still opens. It shows the reason and stops all automatic requests. A fai
 3. Follow the step in the app: free disk space, correct the folder permissions, or close the other program that uses the database.
 4. Open the app again.
 5. If the app reports a newer database, install the newer app. An old app cannot read a newer database.
-6. If the update still fails, keep the copy and report the problem. Do not attach the database, because it contains your account labels and messages.
+6. If the update still fails, keep the copy and report the problem. Do not attach the database, because it contains your account labels, messages and queued data.
 
 You can go back to the old app only together with the backup from before the update. Quit the app before you restore the folder. That backup does not know later requests. Keep scheduling paused until the next workday.
 
