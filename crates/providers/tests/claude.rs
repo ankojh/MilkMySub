@@ -710,7 +710,8 @@ mod start {
             let f = Fake::ready(TESTED).cleared(Billing::Subscription);
             fs::write(f.cli.with_extension("answer"), format!("{code}\n{answer}")).unwrap();
             let mut req = f.request();
-            let interrupted = || f.cli.with_extension("sent").exists();
+            let sent = f.cli.with_extension("sent");
+            let interrupted = || fs::read(&sent).is_ok_and(|text| text.ends_with(b"\n"));
             if code == "hang" {
                 req.cancelled = &interrupted;
             }
