@@ -154,6 +154,13 @@ fn fake_operations_are_independent_and_never_send_on_read() {
 }
 
 #[test]
+fn the_fake_passes_the_contract_for_read_only_adapters() {
+    let fake = FakeProvider::new(snapshot("multi_pool"));
+    check_read_only(&fake);
+    assert_eq!(fake.requests.load(Ordering::Relaxed), 0);
+}
+
+#[test]
 fn timer_survives_wall_clock_changes() {
     let instant = |s: &str| UtcInstant::try_from(s.to_owned()).unwrap();
     let clock = FakeClock::new(instant("2026-01-02T00:00:00Z"));

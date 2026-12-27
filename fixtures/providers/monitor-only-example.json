@@ -1,0 +1,10 @@
+{
+  "account": "synthetic-account",
+  "plan": "Example",
+  "weekly": { "percent_used": 35, "resets_at": "2026-01-05T00:00:00Z" },
+  "monthly": {
+    "percent_used": 28,
+    "resets_at": "2026-02-01T00:00:00Z",
+    "credits": { "used": 420, "included": 1500 }
+  }
+}

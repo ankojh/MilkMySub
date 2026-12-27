@@ -1,6 +1,6 @@
 # Provider compatibility
 
-What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26. Nothing here was verified with a signed-in account.
+What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26, unless a section gives another date. Nothing here was verified with a signed-in account.
 
 **No provider is cleared for automatic starts.** The app can still show usage where it is reported, plan a day, and remind the user to send the first message.
 
@@ -75,6 +75,18 @@ Result on 2026-12-26, signed out: all eight checks matched with every connection
 The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives. The [start for Codex](codex.md#how-a-start-would-work) is built but locked, and the same tests run it with a fake CLI. To read Claude Code it runs only `auth status --json`, and the [Claude Code tests](../../crates/providers/tests/claude.rs) count those starts. To read OpenCode it runs only `auth list`, which the [OpenCode tests](../../crates/providers/tests/opencode.rs) count as well. The [status line tests](../../src-tauri/tests/status_line.rs) run the helper as a real process behind a fake Claude Code.
 
 **Not shown:** that reading limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
+
+## Providers that the app does not support
+
+These reports use documentation only. No CLI was run. All sources were read on 2026-12-27.
+
+| CLI | Can the app read usage? | Period | Next step |
+| --- | --- | --- | --- |
+| [Cursor, now Grok Build](cursor.md) | No. Only in an interactive session or on the web. | Weekly or monthly | Wait for a command that reports usage. |
+| [GitHub Copilot](copilot.md) | Yes, through an experimental interface. | Monthly | Decide on the [proposal](copilot-proposal.md). |
+| [Gemini CLI](gemini-cli.md) | No. Only in an interactive session. | Daily | Assess Antigravity CLI instead. |
+
+None of them has a five-hour period, so the app could not start one early. [Add a provider](adding-a-provider.md) explains the steps and has an example.
 
 ## If a capability is missing
 

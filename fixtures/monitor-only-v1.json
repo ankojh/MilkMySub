@@ -1,0 +1,140 @@
+{
+  "revision": 2,
+  "subscriptions": [
+    {
+      "held": [],
+      "passive": false,
+      "problem": null,
+      "provider": "codex",
+      "snapshot": {
+        "account": {
+          "known": {
+            "billing_account": "d358ea88-f572-58e5-9958-2b0cd7ad7abd",
+            "workspace": "d358ea88-f572-58e5-9958-2b0cd7ad7abd"
+          }
+        },
+        "auth": {
+          "known": "subscription"
+        },
+        "billing": {
+          "known": "subscription"
+        },
+        "installation": {
+          "cli_version": {
+            "known": "1.2.3"
+          },
+          "id": "00000000-0000-4000-8000-000000000001",
+          "provider": "codex"
+        },
+        "label": {
+          "missing": "not_reported"
+        },
+        "observed_at": {
+          "known": "2026-01-01T00:00:00Z"
+        },
+        "plan": {
+          "known": "Example"
+        },
+        "pools": {
+          "known": [
+            {
+              "allowance": "08bb3393-04f7-5bbb-8ab0-c3c7a725763b",
+              "identity": "verified",
+              "meters": {
+                "known": [
+                  {
+                    "duration_seconds": {
+                      "missing": "not_reported"
+                    },
+                    "freshness": "fresh",
+                    "id": "9a6e211d-125d-5650-a670-b6150a583178",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "weekly"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "missing": "not_reported"
+                            },
+                            "used": 35.0
+                          }
+                        },
+                        "window": "unknown"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-01-05T00:00:00Z"
+                    },
+                    "rule": {
+                      "known": "fixed"
+                    },
+                    "scope": {
+                      "known": "account"
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  },
+                  {
+                    "duration_seconds": {
+                      "missing": "not_reported"
+                    },
+                    "freshness": "fresh",
+                    "id": "74bb5e7a-2596-5251-81e7-4672419cf9e6",
+                    "observed_at": {
+                      "known": "2026-01-01T00:00:00Z"
+                    },
+                    "period": {
+                      "known": "monthly"
+                    },
+                    "reading": {
+                      "known": {
+                        "usage": {
+                          "percentage": {
+                            "native": {
+                              "known": {
+                                "limit": {
+                                  "known": 1500.0
+                                },
+                                "unit": "credits",
+                                "used": 420.0
+                              }
+                            },
+                            "used": 28.0
+                          }
+                        },
+                        "window": "unknown"
+                      }
+                    },
+                    "reset_at": {
+                      "known": "2026-02-01T00:00:00Z"
+                    },
+                    "rule": {
+                      "known": "fixed"
+                    },
+                    "scope": {
+                      "known": "account"
+                    },
+                    "source": {
+                      "known": "cli"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "source": {
+          "known": "cli"
+        },
+        "version": "v1"
+      }
+    }
+  ],
+  "version": "v1"
+}

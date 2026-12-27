@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../fixtures/subscriptions-v1.json";
+import monitorOnly from "../fixtures/monitor-only-v1.json";
 import openCode from "../fixtures/opencode-account-v1.json";
 import waitFixture from "../fixtures/suggestions-v1.json";
 import { subscriptionsV1, snapshotV1, suggestionsV1, type SubscriptionsV1 } from "./contracts";
@@ -217,4 +218,17 @@ it("shows the earliest reset and remembers that suggestions are hidden", async (
   expect(within(suggestions()!).queryByRole("status")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Show suggestions" }));
   within(suggestions()!).getByRole("status");
+});
+
+it("shows every limit of a provider without a five-hour period", async () => {
+  vi.setSystemTime(new Date("2026-01-01T00:01:00Z"));
+  state = subscriptionsV1.parse(monitorOnly);
+  vi.mocked(readSubscriptions).mockResolvedValue(state);
+  await open();
+  const bars = screen.getAllByRole("meter");
+  expect(bars.map(bar => [bar.getAttribute("aria-label"), bar.getAttribute("aria-valuetext")]))
+    .toEqual([["Weekly limit · Account", "35% used"], ["Monthly limit · Account", "28% used"]]);
+  screen.getByText("Example");
+  expect(screen.getAllByText(/^in \d+d/)).toHaveLength(2);
+  expect(screen.queryByText(/5-hour|not reported$/)).toBeNull();
 });

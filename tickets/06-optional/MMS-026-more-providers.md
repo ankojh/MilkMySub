@@ -19,6 +19,6 @@ The project has a documented path for additional providers without assuming that
 
 ## Acceptance tests
 
-- [ ] Each of the three reports contains dated evidence, a supported or unavailable status per field, and a recommended next step.
-- [ ] An adapter with no five-hour period still renders its available data. The scheduler cannot select it for early starts.
-- [ ] The example adapter passes the shared contract tests. No user account or model request is necessary.
+- [x] Each of the three reports contains dated evidence, a supported or unavailable status per field, and a recommended next step.
+- [x] An adapter with no five-hour period still renders its available data. The scheduler cannot select it for early starts.
+- [x] The example adapter passes the shared contract tests. No user account or model request is necessary.
