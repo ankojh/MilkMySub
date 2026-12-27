@@ -1,26 +1,27 @@
-//! What every start shares: one run of the CLI with the user's message, and
-//! what its end says about whether the message went out.
+//! What every start and every queued task shares: one run of the CLI with the
+//! user's text, and what its end says about whether the text went out.
 use crate::{
     check::unanswered,
     launch::Executable,
     process::{Call, Operation, Outcome as Ended, Output, run},
 };
-use mms_domain::adapter::{AdapterError, Outcome, Receipt, Request, WallClock};
+use mms_domain::adapter::{AdapterError, JobAnswer, Outcome, Receipt, Request, WallClock};
 use std::{ffi::OsString, time::Duration};
 
 /// Run the CLI once, with the message on stdin. An error means that it never
-/// ran. Once it ran, only an answer that `accepted` recognizes is clear.
-/// Everything else may have been sent, so nothing here tries again.
-pub(crate) fn send(
+/// ran. Once it ran, only an answer that `read` recognizes is clear. Everything
+/// else may have been sent (`None`), so nothing here tries again.
+pub(crate) fn send<T>(
     executable: &Executable,
+    operation: Operation,
     args: &[OsString],
     request: &Request<'_>,
     clock: &dyn WallClock,
     cancelled: &dyn Fn() -> bool,
-    accepted: fn(&Output) -> bool,
-) -> Outcome<Receipt> {
+    read: fn(&Output) -> Option<T>,
+) -> Outcome<Option<T>> {
     let call = Call {
-        operation: Operation::Start,
+        operation,
         args,
         input: request.message.as_bytes(),
         timeout: Duration::from_millis(request.timeout_ms.get().into()),
@@ -31,12 +32,23 @@ pub(crate) fn send(
         return Err(AdapterError::Timeout);
     }
     match run(executable, &call, cancelled).0 {
-        Ok(output) if accepted(&output) => Ok(Receipt::Accepted { reset_at: None }),
-        Ok(_) => Ok(Receipt::Uncertain),
-        Err(error) if error.started => Ok(Receipt::Uncertain),
+        Ok(output) => Ok(read(&output)),
+        Err(error) if error.started => Ok(None),
         Err(error) if error.outcome == Ended::NotCleared => Err(AdapterError::Unsupported),
         Err(error) => Err(unanswered(error.outcome)),
     }
+}
+
+pub(crate) fn receipt(accepted: Option<()>) -> Receipt {
+    accepted.map_or(Receipt::Uncertain, |()| Receipt::Accepted {
+        reset_at: None,
+    })
+}
+
+/// An empty answer is no clear end.
+pub(crate) fn answer(text: Option<String>) -> JobAnswer {
+    let text = text.filter(|text| !text.trim().is_empty());
+    text.map_or(JobAnswer::Uncertain, JobAnswer::Text)
 }
 
 /// Fixtures can stand in for missing provider evidence only on a tested CLI.

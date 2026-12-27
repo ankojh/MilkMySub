@@ -2,9 +2,9 @@
 mod common;
 use common::{Home, starts};
 use mms_domain::{
-    Auth, Field, Freshness, Identity, Meter, Missing, Period, Permission, PoolId, ProviderId, Rule,
-    Scope, Snapshot, UtcInstant,
-    adapter::{Adapter, AdapterError, Outcome, Receipt, Request, WallClock},
+    Auth, Field, Freshness, Identity, JobPermission, Meter, Missing, Period, Permission, PoolId,
+    ProviderId, Rule, Scope, Snapshot, UtcInstant,
+    adapter::{Adapter, AdapterError, JobAnswer, Outcome, Receipt, Request, WallClock},
     testing::FakeClock,
 };
 use mms_providers::{Answer, Catalog, Codex, Evidence, Unusable};
@@ -723,7 +723,13 @@ impl Start {
     }
 
     fn with<'a>(&self, codex: &Codex, change: impl FnOnce(&mut Request<'a>)) -> Outcome<Receipt> {
-        let mut request = Request {
+        let mut request = self.request(codex);
+        change(&mut request);
+        codex.execute(request)
+    }
+
+    fn request(&self, codex: &Codex) -> Request<'static> {
+        Request {
             installation: codex.discover().unwrap()[0].id,
             pool: self.pool,
             message: MESSAGE,
@@ -731,9 +737,7 @@ impl Start {
             timeout_ms: 20_000.try_into().unwrap(),
             max_output_bytes: 10_000.try_into().unwrap(),
             cancelled: &|| false,
-        };
-        change(&mut request);
-        codex.execute(request)
+        }
     }
 
     fn run(&self) -> Outcome<Receipt> {
@@ -1015,6 +1019,62 @@ fn every_unclear_end_counts_as_sent_and_is_not_tried_again() {
         assert_eq!(start.fake.servers(), 1);
         fs::remove_file(start.fake.cli.with_extension("sent")).unwrap();
     }
+}
+
+/// A queued task takes the same way as a start, with a permission of its own.
+#[test]
+fn a_queued_task_needs_its_own_permission_and_returns_only_a_plain_answer() {
+    if common::ran_in_child() {
+        return;
+    }
+    let item = |kind: &str, text: &str| {
+        let item = json!({"type": "item.completed", "item": {"type": kind, "text": text}});
+        format!("{item}\n")
+    };
+    let answer = item("reasoning", "hidden")
+        + &item("agent_message", "ANSWER")
+        + "{\"type\":\"turn.completed\"}\n";
+    let mut start = Start::new();
+    start.answer("0", &answer);
+    let run = |start: &Start| {
+        let codex = &start.fake.codex;
+        codex.run_job(start.request(codex))
+    };
+    // Cleared for starts only.
+    let before = starts(&start.fake.cli);
+    assert!(run(&start) == Err(AdapterError::Unsupported));
+    assert_eq!(starts(&start.fake.cli), before);
+    let job = JobPermission::fake(ProviderId::Codex);
+    let clock = Arc::new(FakeClock::new(at("2026-12-26T10:00:00Z")));
+    let shipped = Codex::new(start.fake.catalog.clone(), clock).with_job_permission(job);
+    assert!(shipped.run_job(start.request(&shipped)) == Err(AdapterError::Unsupported));
+    assert!(start.sent().is_empty());
+
+    start.fake.codex = start.fake.codex.with_job_permission(job);
+    assert!(run(&start) == Ok(JobAnswer::Text("ANSWER".into())));
+    let sent = start.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        (&sent[0]["input"], &sent[0]["files"]),
+        (&json!(MESSAGE), &json!(0))
+    );
+    let folder = PathBuf::from(sent[0]["folder"].as_str().unwrap());
+    assert!(!folder.exists(), "it is removed afterwards");
+    assert_eq!(start.fake.servers(), 1, "no reset is read for a task");
+
+    // A command, a changed file or a tool is more than an answer.
+    let unclear = [
+        "command_execution",
+        "file_change",
+        "mcp_tool_call",
+        "web_search",
+    ];
+    let unclear = unclear.map(|kind| item(kind, "") + &answer);
+    for output in unclear.iter().map(String::as_str).chain(["", FAILED, DONE]) {
+        start.answer("0", output);
+        assert!(run(&start) == Ok(JobAnswer::Uncertain), "{output:.60}");
+    }
+    assert_eq!(start.sent().len(), 8);
 }
 
 #[test]

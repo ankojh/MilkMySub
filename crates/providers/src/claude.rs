@@ -12,17 +12,18 @@ use crate::{
     launch::Executable,
     process::{Call, Operation, Output, run},
     samples::{FIVE_HOURS, Limits, Link, Sample, WEEK},
-    start::send,
+    start::{answer, receipt, send},
     status_line::StatusLine,
     values::{local_id, text},
 };
 use mms_domain::{
     AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
-    InstallationId, Meter, MeterId, Missing, Percentage, Period, Permission, Pool, PoolId,
-    ProviderId, Reading, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant, Version,
-    Window,
+    InstallationId, JobPermission, Meter, MeterId, Missing, Percentage, Period, Permission, Pool,
+    PoolId, ProviderId, Reading, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant,
+    Version, Window,
     adapter::{
-        Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
+        Adapter, AdapterError, Capabilities, Inspection, JobAnswer, Outcome, Receipt, Request,
+        WallClock,
     },
 };
 use serde::Serialize;
@@ -90,6 +91,8 @@ struct Eligibility {
 }
 
 pub struct Claude {
+    /// `JobPermission::of`, except for a fake CLI.
+    job_permission: JobPermission,
     catalog: Arc<Catalog>,
     clock: Arc<dyn WallClock>,
     status_line: StatusLine,
@@ -108,12 +111,20 @@ struct Account {
 impl Claude {
     pub fn new(catalog: Arc<Catalog>, clock: Arc<dyn WallClock>, status_line: StatusLine) -> Self {
         Self {
+            job_permission: JobPermission::of(CLAUDE),
             catalog,
             clock,
             status_line,
             #[cfg(debug_assertions)]
             fixture: None,
         }
+    }
+
+    /// For tests with a fake CLI. The app itself has no permission to pass
+    /// that would allow anything.
+    pub fn with_job_permission(mut self, permission: JobPermission) -> Self {
+        self.job_permission = permission;
+        self
     }
 
     /// Tests only. Bind a synthetic confirmation of inactivity and billing
@@ -277,37 +288,18 @@ impl Claude {
     }
 }
 
-impl Adapter for Claude {
-    fn capabilities(&self) -> Capabilities {
-        let report = compatibility(CLAUDE, self.catalog.known_version(CLAUDE).as_deref());
-        Capabilities {
-            discover: true,
-            inspect: report.inspect.may_read(),
-            refresh: report.refresh.may_read(),
-            execute: false,
-            link: true,
-        }
-    }
-
-    /// The installation in use. The catalog lists the others.
-    fn discover(&self) -> Outcome<Vec<Installation>> {
-        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
-        Ok(vec![self.catalog.installation(CLAUDE)?.1])
-    }
-
-    /// Includes the limits that a session passed on last.
-    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
-        Ok(self.read(Some(installation))?.0.into())
-    }
-
-    /// Only a session gets new limits, and the app never starts one.
-    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
-        Err(AdapterError::Unsupported)
-    }
-
-    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+impl Claude {
+    /// One run of the CLI, for a start or for a queued task. None when it may
+    /// have sent and did not end clearly.
+    fn once<T>(
+        &self,
+        operation: Operation,
+        request: &Request<'_>,
+        read: fn(&Output) -> Option<T>,
+    ) -> Outcome<Option<T>> {
         let (permission, eligibility) = self.start_checks();
-        if !permission.allows(CLAUDE) {
+        let job = operation == Operation::Job;
+        if !permission.allows(CLAUDE) || (job && !self.job_permission.allows(CLAUDE)) {
             return Err(AdapterError::Unsupported);
         }
         // The runner strips these. Refuse instead of silently changing routes.
@@ -356,13 +348,53 @@ impl Adapter for Claude {
         drop(_busy);
         let args: Vec<_> = PRINT.iter().map(Into::into).collect();
         send(
-            &cli.with_permission(permission),
+            &cli.with_permission(permission)
+                .with_job_permission(self.job_permission),
+            operation,
             &args,
-            &request,
+            request,
             &*self.clock,
             &cancelled,
-            accepted,
+            read,
         )
+    }
+}
+
+impl Adapter for Claude {
+    fn capabilities(&self) -> Capabilities {
+        let report = compatibility(CLAUDE, self.catalog.known_version(CLAUDE).as_deref());
+        Capabilities {
+            discover: true,
+            inspect: report.inspect.may_read(),
+            refresh: report.refresh.may_read(),
+            execute: false,
+            link: true,
+        }
+    }
+
+    /// The installation in use. The catalog lists the others.
+    fn discover(&self) -> Outcome<Vec<Installation>> {
+        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
+        Ok(vec![self.catalog.installation(CLAUDE)?.1])
+    }
+
+    /// Includes the limits that a session passed on last.
+    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
+        Ok(self.read(Some(installation))?.0.into())
+    }
+
+    /// Only a session gets new limits, and the app never starts one.
+    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
+        Err(AdapterError::Unsupported)
+    }
+
+    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+        let read = |output: &Output| accepted(output).then_some(());
+        Ok(receipt(self.once(Operation::Start, &request, read)?))
+    }
+
+    fn run_job(&self, request: Request<'_>) -> Outcome<JobAnswer> {
+        Ok(answer(self.once(Operation::Job, &request, text_of)?))
     }
 }
 
@@ -525,4 +557,14 @@ fn accepted(output: &Output) -> bool {
                 && line.stop_reason == "end_turn"
                 && line.api_error_status.is_none()
         })
+}
+
+/// The answer to a queued task, only from a clear success.
+fn text_of(output: &Output) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Text {
+        result: String,
+    }
+    let line = accepted(output).then(|| from_slice::<Text>(&output.stdout));
+    Some(line?.ok()?.result)
 }

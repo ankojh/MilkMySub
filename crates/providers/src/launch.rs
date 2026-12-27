@@ -1,7 +1,7 @@
 //! Turns a file found on disk into a program and arguments. No shell is
 //! involved: a Windows wrapper is read, checked and replaced by its target.
 use crate::search::{Search, Trust};
-use mms_domain::{Permission, ProviderId};
+use mms_domain::{JobPermission, Permission, ProviderId};
 use serde::Serialize;
 use std::{
     env,
@@ -61,6 +61,7 @@ pub struct Executable {
     pub(crate) files: Vec<(PathBuf, Fingerprint)>,
     pub(crate) version: Option<String>,
     pub(crate) permission: Permission,
+    pub(crate) job_permission: JobPermission,
 }
 
 impl Executable {
@@ -77,6 +78,13 @@ impl Executable {
     /// other than the one this already holds.
     pub fn with_permission(self, permission: Permission) -> Self {
         Self { permission, ..self }
+    }
+    /// The same for a queued task, which needs both.
+    pub fn with_job_permission(self, job_permission: JobPermission) -> Self {
+        Self {
+            job_permission,
+            ..self
+        }
     }
     pub(crate) fn unchanged(&self) -> bool {
         self.files
@@ -303,6 +311,7 @@ fn resolve(search: &Search, provider: ProviderId, found: &Path) -> Option<Inspec
         files,
         version: None,
         permission: Permission::of(provider),
+        job_permission: JobPermission::of(provider),
     };
     Some(Inspected::Usable(Box::new(executable), trust))
 }

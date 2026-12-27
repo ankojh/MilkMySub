@@ -43,6 +43,37 @@ impl Permission {
     }
 }
 
+/// Whether a provider allows this app to run queued tasks, and whether that was
+/// reviewed. A task sends the user's data and not a short message, so a cleared
+/// start never clears a task. A task needs this and [`Permission`].
+///
+/// Like [`Permission`], it is never read from data.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JobPermission(Permission);
+
+impl JobPermission {
+    /// The reviewed answer for each provider. Changing one needs the same as
+    /// [`Permission::of`], and a documented limit for what one task can use.
+    pub const fn of(provider: ProviderId) -> Self {
+        let cleared = match provider {
+            ProviderId::Codex => false,
+            ProviderId::ClaudeCode => false,
+            ProviderId::OpenCode => false,
+        };
+        Self(Permission { provider, cleared })
+    }
+
+    /// For tests with a fake CLI. No release build can contain it.
+    #[cfg(feature = "fake-permission")]
+    pub const fn fake(provider: ProviderId) -> Self {
+        Self(Permission::fake(provider))
+    }
+
+    pub fn allows(self, provider: ProviderId) -> bool {
+        self.0.allows(provider)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -54,6 +85,7 @@ mod tests {
         for provider in [Codex, ClaudeCode, OpenCode] {
             for other in [Codex, ClaudeCode, OpenCode] {
                 assert!(!Permission::of(provider).allows(other));
+                assert!(!JobPermission::of(provider).allows(other));
             }
         }
     }

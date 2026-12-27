@@ -142,6 +142,9 @@ impl Schedules {
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
         for entry in &entries {
             let mut name = code(entry.outcome);
+            if entry.task.is_some() {
+                name = format!("queued task, {name}");
+            }
             if entry.outcome == Outcome::Blocked {
                 let cause = entry.block.as_deref().and_then(cause);
                 name = format!("{name} ({})", cause.map_or("unknown".into(), code));

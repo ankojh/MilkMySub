@@ -76,9 +76,9 @@ To keep your estimate, clear the checkbox. To copy the suggested minutes to the 
 
 To delete the readings, go to **Settings** → **History** → **Clear history**. This removes the evidence for the next comparison. It does not change a value that you saved.
 
-## Preview the task queue
+## Use the task queue
 
-The task queue is optional. It shows when a short, read-only task could use allowance before a reset. This version is a preview. It runs no task and sends nothing.
+The task queue is optional. It is for short, read-only tasks that use allowance before a reset. In this version, the app is not cleared to run tasks with any provider. You can prepare tasks and see what blocks them. The app runs no task and sends nothing.
 
 1. Go to **Settings** → **Task queue** and select **Set up the task queue…**. Read the text and switch on the queue. This consent is separate from your schedules.
 2. Go to **Schedule** → **Task queue** and select **Add a task…**. Choose the task, the subscription and the time limit.
@@ -91,9 +91,17 @@ A task uses your allowance. It also uses your weekly or monthly allowance, even 
 
 The approval ends if you change the file, the subscription or the task. It also ends if you use another account or CLI installation, disconnect the CLI or switch off the queue.
 
-For each task, the app shows every reason why it cannot run now. In this version, some reasons always apply. The app cannot tell if you are away from the computer, and no CLI has a confirmed limit for one task.
+For each task, the app shows every reason why it cannot run now. In this version, some reasons always apply. The app is not cleared to send requests, and no CLI has a confirmed limit for one task.
 
 To change the order, select **Move up** or **Move down**. The first task has the highest priority. To delete a task and the copy of its file, select **Remove task and data**. **Clear history** does not delete them.
+
+If a later version is cleared for a provider, tasks run in this way:
+
+- The app runs at most one approved task in each usage period. It never starts a period for a task.
+- It runs a task only while you are away from the computer. For this, it reads the time since your last input. It does not read keys, windows or the screen. On Linux, this works only with GNOME.
+- It stops the task when you come back, or when you select **Stop task**. A stopped task can have used allowance. The app cannot give that back.
+- It never runs a task again. Add the task again if you still need it.
+- To read the answer, select **Show result**. A model wrote this text, so check it before you use it. The app deletes the result after seven days. To change this, go to **Settings** → **Task queue**.
 
 ## What to know
 

@@ -468,6 +468,45 @@ fn a_reset_during_work_is_told_shortly_before() {
     assert!(shown.last().unwrap().contains("resets soon"));
 }
 
+/// A task that ran at 08:00 in Tokyo on the next day until the user came back.
+fn queued_task(desk: &Desk) -> mms_dispatch::Row {
+    use mms_storage::{Run, TaskInput, TaskJob, TaskKind};
+    let job = TaskJob {
+        kind: TaskKind::SummarizeReport,
+        provider: CODEX,
+        pool: desk.pool(),
+        minutes: 10,
+    };
+    let input = TaskInput {
+        file: "synthetic.txt".into(),
+        body: "synthetic".into(),
+    };
+    let now = clock_time("2026-01-03T23:00:00Z");
+    desk.app.store(|store| {
+        store.switch_queue(true).unwrap();
+        let task = store.add_task(&job, &input).unwrap();
+        store.approve_task(task, "digest").unwrap();
+        let run = Run {
+            task,
+            digest: "digest",
+            job,
+            reset: clock_time("2026-01-03T23:30:00Z"),
+            until: clock_time("2026-01-03T23:10:00Z"),
+            work_date: date!(2026 - 01 - 04),
+            zone: "Asia/Tokyo",
+        };
+        let id = store.claim_job(&run, now).unwrap().unwrap();
+        store.dispatch_job(id, &run, now).unwrap();
+        let (state, reason) = (State::Uncertain, Reason::UserReturned);
+        store
+            .finish_job(id, task, state, reason, now, None)
+            .unwrap();
+    });
+    let one = desk.app.schedules.activity(&Filter::default(), 1).unwrap();
+    assert!(one.rows[0].why.reason.starts_with("The computer was used"));
+    one.rows[0].clone()
+}
+
 /// One day of each kind, compared with the ledger.
 #[test]
 fn activity_is_what_the_ledger_says_in_local_time() {
@@ -519,7 +558,6 @@ fn activity_is_what_the_ledger_says_in_local_time() {
         .unwrap();
 
     let all = desk.app.schedules.activity(&Filter::default(), 50).unwrap();
-    fixture("activity-v1", &to_value(&all).unwrap());
     let rows: Vec<_> = all
         .rows
         .iter()
@@ -596,9 +634,15 @@ fn activity_is_what_the_ledger_says_in_local_time() {
     assert!(first.more && first.rows == all.rows[..1]);
     assert_eq!(list(&filter(None, Some("yesterday")), 50), None);
 
+    // The window's tests also have a queued task, in a list of its own.
+    let task = queued_task(&desk);
+    let rows = desk.app.schedules.activity(&Filter::default(), 50).unwrap();
+    assert!(rows.rows[1..] == all.rows && rows.rows[0] == task);
+    fixture("activity-v1", &json!({"starts": all, "tasks": [task]}));
+
     // Clearing history leaves what prevents a second request.
     assert!(desk.app.schedules.clear());
-    assert_eq!(list(&Filter::default(), 50).unwrap().rows.len(), 3);
+    assert_eq!(list(&Filter::default(), 50).unwrap().rows.len(), 4);
 }
 
 #[test]

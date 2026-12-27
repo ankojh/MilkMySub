@@ -28,6 +28,19 @@ pub enum Operation {
     /// Sends the user's message. Refused right before the CLI would run unless
     /// the provider is cleared. Anything that can send must use this.
     Start,
+    /// Sends the approved input of a queued task. Refused in the same place
+    /// unless the provider is cleared for starts and also for tasks.
+    Job,
+}
+
+impl Operation {
+    /// Whether it can reach a model.
+    fn sends(self) -> bool {
+        match self {
+            Self::Version | Self::ReadAccount => false,
+            Self::Start | Self::Job => true,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -35,7 +48,7 @@ pub enum Operation {
 pub enum Outcome {
     Succeeded,
     Failed,
-    /// The provider is not cleared for automatic starts.
+    /// The provider is not cleared for automatic starts, or not for tasks.
     NotCleared,
     Malformed,
     Unavailable,
@@ -151,7 +164,11 @@ impl Tree {
         operation: Operation,
         args: &[OsString],
     ) -> Result<Self, Outcome> {
-        if operation == Operation::Start && !executable.permission.allows(executable.provider) {
+        let provider = executable.provider;
+        if operation.sends() && !executable.permission.allows(provider) {
+            return Err(Outcome::NotCleared);
+        }
+        if operation == Operation::Job && !executable.job_permission.allows(provider) {
             return Err(Outcome::NotCleared);
         }
         Self::launch(executable, operation, args).ok_or(Outcome::Unavailable)
@@ -174,10 +191,10 @@ impl Tree {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if operation == Operation::Start && executable.provider == ProviderId::ClaudeCode {
+        if operation.sends() && executable.provider == ProviderId::ClaudeCode {
             command.envs(crate::claude::START_ENV.iter().copied());
         }
-        if operation == Operation::Start && executable.provider == ProviderId::OpenCode {
+        if operation.sends() && executable.provider == ProviderId::OpenCode {
             // XDG_CONFIG_HOME alone still loads ~/.opencode (including MCP).
             // Keep the CLI's existing data directory for its saved login.
             let data = env::var_os("XDG_DATA_HOME")

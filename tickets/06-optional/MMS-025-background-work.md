@@ -21,7 +21,7 @@ An approved task can use spare allowance without taking priority over the userâ€
 
 ## Acceptance tests
 
-- [ ] Advance an injected clock and idle signal across every boundary. Verify that only one eligible job runs in an already active period.
-- [ ] Return the user to active state during execution. Confirm cancellation, no further job, and no automatic retry.
-- [ ] Test unsupported Linux idle detection, a disappearing input, reserve exhaustion, a provider without cost controls, and an ambiguous timeout.
-- [ ] Verify the approved input digest, no unrelated file access, no shell or tool calls, and an unchanged test repository. An interrupted job must not restart after a reboot.
+- [x] Advance an injected clock and idle signal across every boundary. Verify that only one eligible job runs in an already active period.
+- [x] Return the user to active state during execution. Confirm cancellation, no further job, and no automatic retry.
+- [x] Test unsupported Linux idle detection, a disappearing input, reserve exhaustion, a provider without cost controls, and an ambiguous timeout.
+- [x] Verify the approved input digest, no unrelated file access, no shell or tool calls, and an unchanged test repository. An interrupted job must not restart after a reboot.

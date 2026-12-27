@@ -195,9 +195,11 @@ pub fn wake<R: Runtime>(app: &AppHandle<R>) {
     if let Some(reminders) = app.try_state::<Arc<Reminders>>() {
         reminders.wake();
     }
+    queue::wake(app);
 }
 
 pub fn stop<R: Runtime>(app: &AppHandle<R>) {
+    queue::stop(app);
     if let Some(dispatcher) = app.try_state::<Arc<Dispatcher>>() {
         dispatcher.stop();
     }

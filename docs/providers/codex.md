@@ -106,3 +106,4 @@ Asking for limits while signed out returns error `-32600`, "codex account authen
 | X6 | No option leaves out `AGENTS.md` in the Codex folder. The app refuses when it has text | A supported option |
 | X7 | Hooks and settings from an administrator were not tested. The app refuses when it sees any | A test on a managed computer |
 | X8 | A failure is explained only in text for people, so a refusal by OpenAI looks like any other failure and counts as sent | Error codes in the output |
+| X9 | No supported option limits what one [queued task](README.md#queued-tasks) can use. The token budget is under development and off by default | A supported token limit for `codex exec` |

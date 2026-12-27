@@ -34,6 +34,23 @@ fn count(db: &Store, table: &str) -> i64 {
     db.0.query_row(&sql, [], |r| r.get(0)).unwrap()
 }
 
+/// They were given while the app said that no task runs.
+#[test]
+fn an_upgrade_ends_the_approvals_of_the_preview() {
+    let mut db = Connection::open_in_memory().unwrap();
+    migrate(&mut db, &MIGRATIONS[..10]).unwrap();
+    db.execute_batch(
+        "INSERT INTO accounts VALUES('a','w','{}','{}'); INSERT INTO pools VALUES('p','a','w','l');
+         INSERT INTO queue_tasks(place,kind,provider,pool,minutes,approved)
+            VALUES(1,'\"review_diff\"','\"codex\"','p',10,'digest')",
+    )
+    .unwrap();
+    migrate(&mut db, MIGRATIONS).unwrap();
+    let sql = "SELECT count(*) FROM queue_tasks WHERE approved IS NULL AND outcome IS NULL";
+    let ended: i64 = db.query_row(sql, [], |r| r.get(0)).unwrap();
+    assert_eq!(ended, 1);
+}
+
 #[test]
 fn an_upgrade_has_an_empty_queue_that_is_off_whatever_a_schedule_allows() {
     let dir = tempdir().unwrap();
@@ -53,6 +70,7 @@ fn an_upgrade_has_an_empty_queue_that_is_off_whatever_a_schedule_allows() {
         short_left: 40,
         idle_minutes: 20,
         long_left: 30,
+        result_days: 7,
     };
     assert_eq!(thresholds, defaults);
     // Without the switch nothing can be approved.
@@ -152,7 +170,7 @@ fn the_order_changes_and_removal_and_reset_leave_no_input() {
     assert_eq!(order(&db), [one, two]);
     assert_eq!(approved(&db), [true, true]);
 
-    let add = "INSERT INTO queue_results VALUES(?,'SYNTHETIC')";
+    let add = "INSERT INTO queue_results(task,at,cut,body) VALUES(?,'2026-01-01T00:00:00.000000000Z',0,'SYNTHETIC')";
     db.0.execute(add, [one]).unwrap();
     assert!(db.queue_tasks().unwrap()[0].has_result);
     db.change_task(one, TaskChange::DeleteResult).unwrap();
@@ -173,4 +191,108 @@ fn the_order_changes_and_removal_and_reset_leave_no_input() {
         (count(&db, "queue_tasks"), count(&db, "queue_inputs")),
         (0, 0)
     );
+}
+
+fn run(slot: Slot, task: i64, digest: &str, reset: u8) -> Run<'_> {
+    Run {
+        task,
+        digest,
+        job: job(slot.pool),
+        reset: at(reset),
+        until: at(reset),
+        work_date: slot.work_date,
+        zone: "UTC",
+    }
+}
+
+#[test]
+fn a_run_is_claimed_once_per_period_and_never_again_after_a_restart() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot, [one, two]) = queue(dir.path());
+    let first = run(slot, one, "one", 11);
+    let second = run(slot, two, "two", 11);
+    let other = run(slot, one, "something else", 11);
+    assert_eq!(db.claim_job(&other, at(7)).unwrap(), None);
+    let id = db.claim_job(&first, at(7)).unwrap().unwrap();
+    // The pool has one lock, for another connection too.
+    let mut again = Store::open(dir.path()).unwrap();
+    assert_eq!(again.claim_job(&second, at(7)).unwrap(), None);
+    assert!(matches!(again.claim(slot, at(7)), Err(Error::Blocked)));
+    // A schedule never lets a task out.
+    let sent = db.transition(id, State::Dispatching, at(7), Reason::Approved);
+    assert!(matches!(sent, Err(Error::Blocked)));
+    db.dispatch_job(id, &first, at(7)).unwrap();
+    assert!(db.job_is_open(slot.pool).unwrap());
+
+    // The computer loses power while the CLI runs.
+    drop((db, again));
+    let mut db = Store::open(dir.path()).unwrap();
+    let closed = db.reconcile(at(8)).unwrap();
+    assert_eq!(closed, [(id, slot.pool, State::Uncertain)]);
+    let task = &db.queue_tasks().unwrap()[0];
+    assert_eq!(task.outcome, Some(TaskOutcome::Uncertain));
+    assert!(task.approved.is_none());
+    assert!(db.approve_task(one, "one").is_err());
+    assert!(db.edit_task(one, &job(slot.pool)).is_err());
+    for (run, now) in [(first, 8), (second, 8), (run(slot, one, "one", 16), 12)] {
+        assert_eq!(db.claim_job(&run, at(now)).unwrap(), None);
+    }
+    // The task is over, but the pool is free for the user's start.
+    let start = db.claim(slot, at(8)).unwrap().unwrap();
+    // While that works, no task gets in, also in a later period.
+    let second = run(slot, two, "two", 16);
+    assert_eq!(db.claim_job(&second, at(12)).unwrap(), None);
+    let ended = db.transition(start, State::Skipped, at(12), Reason::Expired);
+    ended.unwrap();
+    assert!(db.claim_job(&second, at(12)).unwrap().is_some());
+}
+
+#[test]
+fn a_result_is_kept_only_as_long_as_the_user_says() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot, [one, two]) = queue(dir.path());
+    let result = TaskResult {
+        at: at(7),
+        cut: false,
+        text: "SYNTHETIC".into(),
+    };
+    for (task, digest, now, reset) in [(one, "one", 7, 11), (two, "two", 12, 16)] {
+        let run = run(slot, task, digest, reset);
+        let id = db.claim_job(&run, at(now)).unwrap().unwrap();
+        db.dispatch_job(id, &run, at(now)).unwrap();
+        if task == two {
+            // Removed while it ran. Nothing of it comes back.
+            db.change_task(two, TaskChange::Remove).unwrap();
+        }
+        let (state, reason) = (State::Accepted, Reason::ProviderAccepted);
+        db.finish_job(id, task, state, reason, at(now), Some(&result))
+            .unwrap();
+    }
+    assert!(db.task_result(one).unwrap() == Some(result));
+    assert_eq!(count(&db, "queue_results"), 1);
+    let days = |days: u64| at(7).after(std::time::Duration::from_secs(days * 86_400));
+    db.cleanup(days(7)).unwrap();
+    assert_eq!(count(&db, "queue_results"), 1);
+    db.cleanup(days(8)).unwrap();
+    assert!(db.task_result(one).unwrap().is_none());
+    let task = &db.queue_tasks().unwrap()[0];
+    assert_eq!(task.outcome, Some(TaskOutcome::Accepted));
+}
+
+#[test]
+fn a_task_that_was_only_claimed_is_over_after_a_restart_too() {
+    let dir = tempdir().unwrap();
+    let (mut db, slot, [one, _]) = queue(dir.path());
+    let first = run(slot, one, "one", 11);
+    let id = db.claim_job(&first, at(7)).unwrap().unwrap();
+    drop(db);
+    let mut db = Store::open(dir.path()).unwrap();
+    let closed = db.reconcile(at(8)).unwrap();
+    assert_eq!(closed, [(id, slot.pool, State::Skipped)]);
+    let tasks = db.queue_tasks().unwrap();
+    assert_eq!(tasks[0].outcome, Some(TaskOutcome::Failed));
+    assert_eq!(approved(&db), [false, true]);
+    let later = run(slot, one, "one", 16);
+    assert!(db.approve_task(one, "one").is_err());
+    assert_eq!(db.claim_job(&later, at(12)).unwrap(), None);
 }

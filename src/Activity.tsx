@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { known } from "./checked";
 import type { ActivityV1, OutcomeV1, ProviderIdV1 } from "./contracts";
 import { onFocus, onScheduleChange, readActivity, type ActivityFilter } from "./desktop";
-import { names } from "./names";
+import { names, tasks } from "./names";
 import { nameOf, ReminderText, useSchedules } from "./Schedule";
 import { At, dateText, Why } from "./SchedulePreview";
 
@@ -45,10 +45,11 @@ function Next() {
 }
 
 function Entry({ row }: { row: ActivityV1["rows"][number] }) {
-  const { provider, uses, work_date, zone, planned, sent, reset, outcome, why } = row;
+  const { task, provider, uses, work_date, zone, planned, sent, reset, outcome, why } = row;
   const user = uses.find(user => user.provider === provider) ?? (provider ? undefined : uses[0]);
   return <li>
     <h3><time dateTime={planned.at}>{dateText(planned.date, "numeric")}, {planned.time}</time> <span className={outcome}>{outcomes[outcome]}</span></h3>
+    {task && <p>Queued task: {tasks[task]}</p>}
     <p>{provider ? names[provider] : "CLI not recorded"}, {(user && known(user.label)) ?? "account name not reported"}</p>
     <p><Why>{why}</Why></p>
     <dl>
@@ -57,7 +58,7 @@ function Entry({ row }: { row: ActivityV1["rows"][number] }) {
         <dt>{outcome === "uncertain" ? "May have been sent" : "Sent"}</dt>
         <dd>{sent ? <At moment={sent} day={planned.date} /> : "Time not known"}</dd>
       </>}
-      {["accepted", "confirmed"].includes(outcome) && <>
+      {!task && ["accepted", "confirmed"].includes(outcome) && <>
         <dt>Next reset</dt>
         <dd>{reset ? <><At moment={reset} day={planned.date} />, as reported by the provider</> : "Not observed"}</dd>
       </>}
@@ -100,7 +101,7 @@ export function Activity({ empty }: { empty: ReactNode }) {
     {found === undefined ? <p role="status">Reading activity…</p>
       : found && !found.rows.length && !filtered ? empty
       : <section className="activity" aria-labelledby="requests">
-        <h2 id="requests">Planned requests</h2>
+        <h2 id="requests">Requests</h2>
         <div className="pair" role="group" aria-label="Filter">
           <label>Provider <select value={filter.provider ?? ""}
             onChange={e => change({ provider: (e.target.value || null) as ProviderIdV1 | null })}>

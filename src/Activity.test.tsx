@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import activity from "../fixtures/activity-v1.json";
+import recorded from "../fixtures/activity-v1.json";
 import reminders from "../fixtures/reminders-v1.json";
 import fixtures from "../fixtures/schedules-v1.json";
 import { Activity } from "./Activity";
@@ -12,6 +12,8 @@ import { activityV1, noticesV1, reminderChoicesV1, schedulesV1, type ActivityV1,
 import { Notices } from "./Notices";
 import { History, Reminders, Report } from "./Reminders";
 import { Schedules } from "./Schedule";
+
+const activity = recorded.starts;
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(), TauriEvent: {} }));
@@ -59,7 +61,7 @@ it("reads what the host writes", () => {
 
 it("lists requests in local time and keeps an uncertain one apart", async () => {
   await openActivity();
-  const items = within(screen.getByRole("region", { name: "Planned requests" })).getAllByRole("listitem");
+  const items = within(screen.getByRole("region", { name: "Requests" })).getAllByRole("listitem");
   expect(items).toHaveLength(3);
   expect(items[0].textContent).toMatch(/Skipped/);
   expect(items[0].textContent).not.toMatch(/Sent|Next reset/);
@@ -72,6 +74,14 @@ it("lists requests in local time and keeps an uncertain one apart", async () => 
     expect(within(item).queryByRole("button")).toBeNull();
   }
   expect(commands()).toEqual(new Set(["schedules", "activity"]));
+});
+
+it("names a queued task and says that a stop gives nothing back", async () => {
+  answers.activity = () => ({ rows: recorded.tasks, more: false });
+  await openActivity();
+  const text = screen.getByRole("listitem").textContent;
+  expect(text).toMatch(/Queued task: Summarize a test report/);
+  expect(text).toMatch(/computer was used.*A stop does not give that back/);
 });
 
 it("never shows an unknown time or reset as a value", async () => {

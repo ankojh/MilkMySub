@@ -366,7 +366,10 @@ fn the_window_gets_the_recorded_payloads() {
 
 mod start {
     use super::*;
-    use mms_domain::{Permission, ProviderId, adapter::Receipt};
+    use mms_domain::{
+        JobPermission, Permission, ProviderId,
+        adapter::{JobAnswer, Receipt},
+    };
 
     const OK: &str = r#"{"type":"step_start","sessionID":"s","part":{"type":"step-start","sessionID":"s","messageID":"m"}}
 {"type":"text","sessionID":"s","part":{"type":"text","sessionID":"s","messageID":"m","text":"discard me"}}
@@ -581,6 +584,25 @@ mod start {
             include_str!("../../../docs/providers/opencode-live-start.md")
                 .contains(&format!("`opencode {args}`"))
         );
+    }
+
+    #[test]
+    fn a_queued_task_needs_its_own_permission_and_returns_the_answer() {
+        if common::ran_in_child() {
+            return;
+        }
+        let (mut fake, request) = setup(TESTED, Some(Billing::Subscription));
+        fs::write(fake.cli.with_extension("answer"), format!("0\n{OK}\n")).unwrap();
+        let refused = fake.open_code.run_job(Request { ..request });
+        assert!(refused == Err(AdapterError::Unsupported));
+        assert!(!fake.cli.with_extension("sent").exists());
+        let permission = JobPermission::fake(ProviderId::OpenCode);
+        fake.open_code = fake.open_code.with_job_permission(permission);
+        let text = JobAnswer::Text("discard me".into());
+        assert!(fake.open_code.run_job(Request { ..request }) == Ok(text));
+        let answer = OK.replace("stop", "tool-calls");
+        fs::write(fake.cli.with_extension("answer"), format!("0\n{answer}\n")).unwrap();
+        assert!(fake.open_code.run_job(request) == Ok(JobAnswer::Uncertain));
     }
 
     #[test]

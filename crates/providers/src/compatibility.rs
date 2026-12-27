@@ -168,6 +168,21 @@ pub fn start_evidence(provider: ProviderId, version: Option<&str>) -> StartEvide
     }
 }
 
+/// Whether documented options of the CLI limit what one queued task can use of a
+/// subscription. The app's own time limit does not count: it ends the CLI, and
+/// what the provider has already done stays used. Sources and what is missing
+/// for each one: `docs/providers/README.md#queued-tasks`.
+pub const fn job_bound(provider: ProviderId) -> bool {
+    match provider {
+        // The only token limit is under development and off (X9).
+        ProviderId::Codex => false,
+        // The budget is an estimate in dollars, and one answer can pass it (C7).
+        ProviderId::ClaudeCode => false,
+        // No option of `run` limits what it can use (O8).
+        ProviderId::OpenCode => false,
+    }
+}
+
 /// How a Codex period starts, where OpenAI documents it: the five-hour one on
 /// Plus. Source: `docs/providers/codex.md`.
 pub(crate) fn codex_rule(

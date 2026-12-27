@@ -1,6 +1,7 @@
 //! Fake CLIs and a fake clock. Nothing here waits for time to pass.
 mod queue;
 mod remind;
+mod run;
 mod schedules;
 mod suggest;
 
@@ -97,6 +98,9 @@ pub struct Cli {
     /// The fake clock time for each request that reached the adapter.
     invoked_at: Mutex<Vec<UtcInstant>>,
     messages: Mutex<Vec<String>>,
+    /// What a queued task gets back, and the texts that went out.
+    answered: Mutex<Outcome<JobAnswer>>,
+    jobs: Mutex<Vec<String>>,
     reading: Mutex<Option<Hook>>,
     sending: Mutex<Option<Hook>>,
     sent: Mutex<Option<Hook>>,
@@ -115,6 +119,8 @@ impl Cli {
             requests: AtomicUsize::new(0),
             invoked_at: Mutex::default(),
             messages: Mutex::default(),
+            answered: Mutex::new(Ok(JobAnswer::Text("synthetic answer".into()))),
+            jobs: Mutex::default(),
             reading: Mutex::default(),
             sending: Mutex::default(),
             sent: Mutex::default(),
@@ -203,6 +209,27 @@ impl Adapter for Cli {
         self.messages.lock().unwrap().push(request.message.into());
         call(&self.sent);
         Ok(receipt)
+    }
+    fn run_job(&self, request: Request<'_>) -> Outcome<JobAnswer> {
+        self.ledger_is_free();
+        call(&self.sending);
+        let stopped = || {
+            let late = self.clock.now().value() >= request.until.value();
+            late || (request.cancelled)()
+        };
+        if stopped() {
+            return Err(AdapterError::Cancelled);
+        }
+        assert_eq!(request.pool, self.pool());
+        let answered = self.answered.lock().unwrap().clone()?;
+        self.jobs.lock().unwrap().push(request.message.into());
+        call(&self.sent);
+        // A CLI that is stopped now has sent something already.
+        Ok(if stopped() {
+            JobAnswer::Uncertain
+        } else {
+            answered
+        })
     }
 }
 

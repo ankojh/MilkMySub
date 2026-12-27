@@ -43,9 +43,21 @@ macOS and Windows were not tested with real CLIs. Gaps are explained on each pro
 
 | Provider | Discover | Sign-in and plan | Limits | Automatic start, technically | Permission | Still missing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | Verified | Documented | Unavailable | Unavailable | Not cleared | C2, C3 |
-| Codex | Verified | Documented | Documented | Unknown | Not cleared | X1, X3, X5 to X8 |
-| OpenCode Go | Verified | Verified for the list of providers. The subscription and plan are not reported | Unavailable | Unavailable | Not cleared | O1, O2, O3 |
+| Claude Code | Verified | Documented | Unavailable | Unavailable | Not cleared | C2, C3, C7 for tasks |
+| Codex | Verified | Documented | Documented | Unknown | Not cleared | X1, X3, X5 to X8, X9 for tasks |
+| OpenCode Go | Verified | Verified for the list of providers. The subscription and plan are not reported | Unavailable | Unavailable | Not cleared | O1, O2, O3, O8 for tasks |
+
+## Queued tasks
+
+The app can run an approved [queued task](../../README.md#task-queue) only if documented options of the CLI limit what one task can use of the subscription. **No CLI has such a limit, so every task is blocked.** The time limit of the app does not count. It ends the CLI, but the provider can have used allowance before that. All sources were read on 2026-12-27.
+
+| CLI | Documented option | Why it is not sufficient | Gap |
+| --- | --- | --- | --- |
+| Codex | [`features.rollout_budget.limit_tokens`](https://developers.openai.com/codex/config-reference) | It is under development and off by default. The limits for repeated requests apply only to a custom provider. | X9 |
+| Claude Code | [`--max-budget-usd`](https://code.claude.com/docs/en/cli-reference), [`CLAUDE_CODE_MAX_OUTPUT_TOKENS`](https://code.claude.com/docs/en/env-vars) | The budget is an estimate in dollars on this computer. The CLI [checks it after each answer](https://code.claude.com/docs/en/agent-sdk/agent-loop#budget-headroom), so one answer can pass it. The token limit does not apply to all requests. | C7 |
+| OpenCode | [`steps`](https://opencode.ai/docs/config/) | It limits the number of steps, not their use. [`run`](https://opencode.ai/docs/cli/) has no option for tokens or cost. | O8 |
+
+A task also needs the permission for automatic requests and a [permission of its own](../../crates/domain/src/permission.rs). No provider has one of them.
 
 ## Repeat the check
 

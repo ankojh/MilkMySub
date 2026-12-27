@@ -6,7 +6,7 @@ use crate::{
 };
 use mms_domain::ProviderId;
 use mms_scheduler::decide::{Blocked, Explanation, Kind, Reason as Cause};
-use mms_storage::{Entry, Filter, Outcome, Reason};
+use mms_storage::{Entry, Filter, Outcome, Reason, TaskKind};
 use serde::Serialize;
 use time::Date;
 
@@ -15,6 +15,9 @@ const MOST: u32 = 5000;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Row {
+    /// The kind of a queued task, without its data or result. None for a
+    /// scheduled request.
+    pub task: Option<TaskKind>,
     /// None when an older version of the app did not save it.
     pub provider: Option<ProviderId>,
     /// Every CLI that has used this subscription.
@@ -56,7 +59,57 @@ pub(crate) fn cause(code: &str) -> Option<Cause> {
     serde_json::from_value(code.into()).ok()
 }
 
+/// What became of a queued task.
+fn why_task(entry: &Entry) -> Explanation {
+    let check = "Check the usage page of your provider. Add the task again if you still need it.";
+    let again = "Add the task again, or do it yourself in the CLI of the provider.";
+    let (reason, instead) = match (entry.outcome, entry.reason) {
+        (Outcome::Open, _) => (
+            "The app is working on this task.",
+            "To stop it, use the computer or cancel the task.",
+        ),
+        (Outcome::Accepted | Outcome::Confirmed, _) => (
+            "The provider answered. The result is in the task queue.",
+            "Read the result before the app deletes it.",
+        ),
+        (Outcome::Uncertain, Some(Reason::UserReturned)) => (
+            "The computer was used, so the app stopped this task. It can have used allowance. A stop does not give that back.",
+            check,
+        ),
+        (Outcome::Uncertain, Some(Reason::Expired)) => (
+            "The time for this task ended, so the app stopped it. It can have used allowance. A stop does not give that back.",
+            check,
+        ),
+        (Outcome::Uncertain, Some(Reason::Interrupted)) => (
+            "The app closed while this task ran. It can have used allowance. The app does not try again.",
+            check,
+        ),
+        (Outcome::Uncertain, Some(Reason::UnknownDelivery)) => (
+            "The CLI gave no clear answer. The task can have used allowance. The app does not try again.",
+            check,
+        ),
+        (Outcome::Uncertain, _) => (
+            "You stopped this task, or a check failed while it ran. It can have used allowance. A stop does not give that back.",
+            check,
+        ),
+        (Outcome::Skipped, Some(Reason::Interrupted)) => (
+            "The app closed before it sent this task. The app does not try again.",
+            again,
+        ),
+        // It ended before the CLI could send it.
+        (Outcome::Skipped, _) => (
+            "A check failed just before this task. The app sent nothing.",
+            "You do not need to do anything. The task is still in the queue.",
+        ),
+        _ => ("The app could not send this task.", again),
+    };
+    Explanation { reason, instead }
+}
+
 fn why(entry: &Entry) -> Explanation {
+    if entry.task.is_some() {
+        return why_task(entry);
+    }
     let cause = entry.block.as_deref().and_then(cause);
     let nothing = "You don't need to do anything.";
     let by_hand = "You can send the first message yourself.";
@@ -129,6 +182,7 @@ impl Schedules {
             let zone = entry.zone.clone().unwrap_or("UTC".into());
             let moment = |at| Moment::new(&zone, at);
             Some(Row {
+                task: entry.task,
                 planned: moment(entry.planned)?,
                 sent: entry.sent.and_then(moment),
                 reset: entry.reset.and_then(moment),

@@ -15,6 +15,7 @@ mod preview;
 mod queue;
 mod remind;
 mod report;
+mod run;
 mod schedules;
 mod send;
 mod suggest;
@@ -25,6 +26,7 @@ pub use learning::{Learning, Recommendation};
 pub use preview::{Check, Day, Estimate, Free, Moment, Preview, Stretch, Timeline};
 pub use queue::{Account, LimitsForm, Package, Queue, QueueView, Queued, Signals, TaskForm};
 pub use remind::{Access, Choices, Chosen, Notice, Notifier, Reminder, Reminders};
+pub use run::Runner;
 pub use schedules::{Current, Refused, Schedules, Sources, Subscription, Unplanned, Use, View};
 pub use suggest::{Available, Suggestions, Waiting};
 
@@ -380,6 +382,23 @@ impl Dispatcher {
 
     fn stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
+    }
+
+    /// Whether the attempts of the last run are closed. No task may start before.
+    pub(crate) fn recovered(&self) -> bool {
+        locked(&self.table).recovered
+    }
+
+    /// The next planned start for this allowance, or one that is running or
+    /// waits for another try. Queued tasks have to leave it enough time.
+    pub fn next_start(&self, pool: PoolId) -> Option<UtcInstant> {
+        let table = locked(&self.table);
+        let open = table
+            .entries
+            .iter()
+            .filter(|entry| entry.phase != Phase::Over && entry.job.setup.pool == pool);
+        open.map(|entry| entry.job.start)
+            .min_by_key(|start| start.value())
     }
 
     /// Returns when no start is being worked on.

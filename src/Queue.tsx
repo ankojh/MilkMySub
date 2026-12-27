@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { known } from "./checked";
-import type { QueueLimitsV1, QueuePackageV1, QueueTaskFormV1, QueueV1, ScheduleRefusedV1 } from "./contracts";
+import type { QueueLimitsV1, QueuePackageV1, QueueResultV1, QueueTaskFormV1, QueueV1, ScheduleRefusedV1 } from "./contracts";
 import {
-  addQueueTask, approveQueueTask, changeQueueTask, editQueueTask, onFocus, onScheduleChange, previewQueueTask, readQueue,
+  addQueueTask, approveQueueTask, changeQueueTask, editQueueTask, onFocus, onScheduleChange, previewQueueTask, readQueue, readQueueResult,
   replaceQueueInput, setQueueLimits, switchQueue, type QueueAction,
 } from "./desktop";
-import { names } from "./names";
+import { names, tasks as kinds } from "./names";
 import { Why } from "./SchedulePreview";
 import { localTime } from "./Usage";
 
@@ -14,15 +14,17 @@ type Account = QueueV1["accounts"][number];
 /** Null when it worked. */
 type Change = (work: () => Promise<QueueV1>) => Promise<ScheduleRefusedV1 | null>;
 
-const kinds: Record<Queued["kind"], string> = {
-  review_diff: "Review a diff", summarize_report: "Summarize a test report", draft_test_plan: "Draft a test plan",
+const ended: Record<NonNullable<Queued["outcome"]>, [state: string, text: string]> = {
+  accepted: ["Done", "The provider answered. The app never runs this task again."],
+  failed: ["Not sent", "The app could not send this task. It never runs this task again. Add it again if you still need it."],
+  uncertain: ["Uncertain, may have been sent", "The app stopped this task or got no clear answer. The task can have used allowance. A stop does not give that back. The app never runs this task again."],
 };
 const keyOf = ({ provider, pool }: Pick<Account, "provider" | "pool">) => JSON.stringify([provider, pool]);
 const nameOf = ({ provider, label, plan, model_groups }: Account) => `${names[provider]}: ${known(label) ?? "account name not reported"}, ${
   known(plan) ?? "plan not reported"}${model_groups.length ? ` (${model_groups.join(", ")})` : ""}`;
 const refusedOf = (error: unknown): ScheduleRefusedV1 => error instanceof Error ? "not_saved" : error as ScheduleRefusedV1;
 
-/** The dry run depends on the clock, so it is read again while the page is open. */
+/** What blocks a task depends on the clock, so it is read again while the page is open. */
 function useQueue() {
   const [view, setView] = useState<QueueV1 | null>();
   const turn = useRef(0);
@@ -88,6 +90,8 @@ function Limits({ saved, change }: { saved: QueueLimitsV1; change: Change }) {
     {input("short_left", "More than this percentage left of the short limit")}
     {input("idle_minutes", "At least this many minutes since you used the computer")}
     {input("long_left", "More than this percentage left of the weekly limit and each other long limit")}
+    <h3>Results</h3>
+    {input("result_days", "Delete a result after this many days")}
     <button aria-disabled={state === "busy"}>Save limits</button>
     <Refused why={why} />
     <p role="status">{state === "saved" ? "Saved." : ""}</p>
@@ -112,7 +116,7 @@ export function QueueSettings() {
   if (view === undefined) return null;
   return <section className="desktop reminders queue" aria-labelledby="queue-settings">
     <h2 id="queue-settings" ref={heading} tabIndex={-1}>Task queue</h2>
-    <p>The queue is for short, read-only tasks that use allowance before it resets. This version is a preview. It shows when a task could run. It runs no task and sends nothing.</p>
+    <p>The queue is for short, read-only tasks that use allowance before it resets. The app sends the data that you approve and shows the answer. In this version, the app is not cleared to run tasks with any provider. Thus it runs no task.</p>
     {view === null ? unreadable : <>
       <p className="status" role="status">{view.on ? "The task queue is on." : "The task queue is off."}</p>
       {view.on ? <>
@@ -123,6 +127,7 @@ export function QueueSettings() {
       </> : asking ? <div role="group" aria-label="Switch on the task queue" className="notice">
         <strong>Switch on the task queue?</strong>
         <p>A task uses your allowance. It also uses your weekly or monthly allowance, even if the short limit resets soon.</p>
+        <p>The app runs at most one task in each usage period, and only while you are away from the computer. It stops the task when you come back. A stopped task can have used allowance, and the app cannot give that back.</p>
         <p>This consent is only for the queue. It does not change a schedule, and a schedule does not switch on the queue.</p>
         <p>You select one file for each task. The app keeps a copy on this computer. You read the data and approve each task yourself.</p>
         <div className="actions">
@@ -180,7 +185,7 @@ function Data({ task, shown, busy, approve, close }: {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
   return <div role="group" aria-label="Data for this task" className="notice">
-    <h4 ref={heading} tabIndex={-1}>Approve this data for {names[task.provider]}?</h4>
+    <h4 ref={heading} tabIndex={-1}>{task.outcome ? `Data for ${names[task.provider]}` : `Approve this data for ${names[task.provider]}?`}</h4>
     <dl>
       <dt>Account</dt><dd>{task.account ? nameOf(task.account) : "Not shown by the CLI now"}</dd>
       <dt>Task</dt><dd>{kinds[task.kind]}, at most {task.minutes} minutes</dd>
@@ -192,9 +197,22 @@ function Data({ task, shown, busy, approve, close }: {
     <p>The app refuses files with known types of credentials and replaces private paths. It can miss some. Read all the text before you approve it.</p>
     <p>The approval ends if you change the file, the account or the task.</p>
     <div className="actions">
-      {!task.approved && <button aria-disabled={busy} onClick={approve}>Approve this task</button>}
+      {!task.approved && !task.outcome && <button aria-disabled={busy} onClick={approve}>Approve this task</button>}
       <button className="quiet" onClick={close}>Close</button>
     </div>
+  </div>;
+}
+
+/** Plain text only. A model wrote it, so nothing in it is a link or a style. */
+function Result({ shown, close }: { shown: QueueResultV1; close: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+  return <div role="group" aria-label="Result of this task" className="notice">
+    <h4 ref={heading} tabIndex={-1}>Result from <time dateTime={shown.at}>{localTime(shown.at)}</time></h4>
+    <p>A model wrote this text. It can be wrong. Check it before you use it.</p>
+    <pre tabIndex={0} aria-label="Result">{shown.text}</pre>
+    {shown.cut && <p>The result was too long. The app did not keep the end.</p>}
+    <div className="actions"><button className="quiet" onClick={close}>Close</button></div>
   </div>;
 }
 
@@ -203,6 +221,7 @@ function Task({ task, index, view, change, removed }: {
 }) {
   const id = useId();
   const [shown, setShown] = useState<QueuePackageV1 | null>(null);
+  const [result, setResult] = useState<QueueResultV1 | null>(null);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<ScheduleRefusedV1 | null>(null);
@@ -217,26 +236,30 @@ function Task({ task, index, view, change, removed }: {
     setShown(null);
     return !refused;
   }
-  async function look() {
+  async function look(work: () => Promise<void>) {
     if (busy) return;
     setWhy(null);
-    try { setShown(await previewQueueTask(task.id)); }
+    try { await work(); }
     catch (error) { setWhy(refusedOf(error)); }
   }
+  const lookAtData = () => look(async () => setShown(await previewQueueTask(task.id)));
+  const lookAtResult = () => look(async () => setResult(await readQueueResult(task.id)));
   const button = (action: QueueAction, name: string, off = false) => <button className="quiet" aria-disabled={busy || off}
     onClick={async () => {
       if (off) return;
       const done = await act(() => changeQueueTask(task.id, action));
       if (done && action === "remove") removed();
     }}>{name}</button>;
-  const close = () => { setShown(null); setEditing(false); heading.current?.focus(); };
-  const state = task.cancelled ? "Cancelled. Approve it to use it again." : !task.approved ? "Not approved"
+  const close = () => { setShown(null); setResult(null); setEditing(false); heading.current?.focus(); };
+  const over = task.outcome && ended[task.outcome];
+  const state = task.running ? "Running now" : over ? over[0] : task.cancelled ? "Cancelled. Approve it to use it again." : !task.approved ? "Not approved"
     : task.paused ? "Approved, paused" : "Approved";
   return <li aria-labelledby={id}>
     <h3 id={id} ref={heading} tabIndex={-1}>{index + 1}. {kinds[task.kind]}: {task.file}</h3>
     <p className="status">{state}</p>
     <p>{task.account ? nameOf(task.account) : `${names[task.provider]}: the CLI does not show this account now`}. Time limit: {task.minutes} min.</p>
-    {task.blocked.length ? <>
+    {task.running ? <p>The app stops this task when you use the computer. A stopped task can have used allowance.</p>
+      : over ? <p>{over[1]}</p> : task.blocked.length ? <>
       <h4>Why it cannot run now</h4>
       <ul>{task.blocked.map(why => <li key={why.reason}><Why>{why}</Why></li>)}</ul>
     </> : <p>Nothing blocks this task now.</p>}
@@ -246,15 +269,24 @@ function Task({ task, index, view, change, removed }: {
       return refused;
     }} /> : shown ? <Data task={task} shown={shown} busy={busy} close={close}
       approve={async () => { await act(() => approveQueueTask(task.id, shown.digest)); heading.current?.focus(); }} />
+    : result ? <Result shown={result} close={close} />
+    : task.running || over ? <div className="actions">
+      {task.running && !task.cancelled && button("cancel", "Stop task")}
+      {task.has_result && <>
+        <button aria-disabled={busy} onClick={lookAtResult}>Show result</button>
+        {button("delete_result", "Delete result")}
+      </>}
+      {!task.running && <button className="quiet" aria-disabled={busy} onClick={lookAtData}>Show the data</button>}
+      {button("remove", "Remove task and data")}
+    </div>
     : <div className="actions">
-      <button aria-disabled={busy} onClick={look}>{task.approved ? "Show the data" : "Read and approve…"}</button>
+      <button aria-disabled={busy} onClick={lookAtData}>{task.approved ? "Show the data" : "Read and approve…"}</button>
       {button("up", "Move up", index === 0)}
       {button("down", "Move down", index === view.tasks.length - 1)}
       {task.paused ? button("resume", "Resume") : button("pause", "Pause")}
       <button className="quiet" aria-disabled={busy} onClick={() => { setWhy(null); setEditing(true); }}>Edit</button>
       <button className="quiet" aria-disabled={busy} onClick={() => act(() => replaceQueueInput(task.id))}>Select another file…</button>
       {!task.cancelled && button("cancel", "Cancel task")}
-      {button("delete_result", task.has_result ? "Delete result" : "No result to delete", !task.has_result)}
       {button("remove", "Remove task and data")}
     </div>}
     <Refused why={why} />
@@ -269,13 +301,15 @@ export function Queue() {
   if (view === undefined) return null;
   if (view !== null && !view.on && !view.tasks.length) return null;
   const close = () => { setAdding(false); heading.current?.focus(); };
+  const running = view?.tasks.find(task => task.running);
   const first = view?.tasks.find(task => task.id === view.first);
   return <section className="subscription schedule queue" aria-labelledby="queue">
     <h2 id="queue" ref={heading} tabIndex={-1}>Task queue</h2>
     {view === null ? unreadable : <>
-      <p className="status" role="status">{first ? `Could run now: ${kinds[first.kind]}, ${first.file}`
+      <p className="status" role="status">{running ? `Running now: ${kinds[running.kind]}, ${running.file}`
+        : first ? `Next: ${kinds[first.kind]}, ${first.file}`
         : view.tasks.length ? "No task can run now" : "The queue is empty"}</p>
-      <p>This is a preview. It runs no task and sends nothing. The app checks the tasks from first to last and shows the first one that nothing blocks.</p>
+      <p>The app checks the tasks from first to last and takes the first one that nothing blocks. It runs at most one in each usage period. In this version, the app is not cleared to run tasks with any provider. Thus it runs no task.</p>
       <small>Checked <time dateTime={view.checked_at}>{localTime(view.checked_at)}</time>. Change the limits in <a href="#settings">Settings</a>.</small>
       <ol>{view.tasks.map((task, index) => <Task key={task.id} {...{ task, index, view, change }}
         removed={() => heading.current?.focus()} />)}</ol>

@@ -1,23 +1,45 @@
-//! The optional queue. No test here ends with a request.
+//! The optional queue: its tasks, their input and the approval.
 use super::*;
-use mms_dispatch::{Access, LimitsForm, Queue, QueueView, Refused, Signals, TaskForm};
+use mms_dispatch::{Access, LimitsForm, Queue, QueueView, Refused, Runner, Signals, TaskForm};
 use mms_storage::{Filter, TaskChange, TaskKind};
 use std::{cell::Cell, fs, path::PathBuf};
 
-const DIFF: &str = "synthetic marker diff";
+pub const DIFF: &str = "synthetic marker diff";
 
-struct Line {
-    dir: TempDir,
-    app: App,
-    codex: Arc<Cli>,
-    queue: Queue,
+pub struct Line {
+    pub dir: TempDir,
+    pub clock: Arc<FakeClock>,
+    pub app: App,
+    pub codex: Arc<Cli>,
+    pub queue: Arc<Queue>,
+    pub runner: Arc<Runner>,
+    /// How long the user is away.
+    pub idle: Arc<Mutex<Option<Duration>>>,
 }
 
+/// The permissions of the app that is released.
+pub const SHIPPED: Permissions = (Permission::of, JobPermission::of);
+pub type Permissions = (
+    fn(ProviderId) -> Permission,
+    fn(ProviderId) -> JobPermission,
+);
+
 /// Codex with half of a period left that ends in 30 minutes, and signals that
-/// this version does not have yet.
-fn line() -> Line {
-    let dir = tempfile::tempdir().unwrap();
+/// allow a task.
+pub fn line() -> Line {
     let clock = Arc::new(FakeClock::new(clock_time("05:50")));
+    let dir = tempfile::tempdir().unwrap();
+    line_in(dir, clock, (Permission::fake, JobPermission::fake), |_| {
+        true
+    })
+}
+
+pub fn line_in(
+    dir: TempDir,
+    clock: Arc<FakeClock>,
+    (permission, job_permission): Permissions,
+    bounded: fn(ProviderId) -> bool,
+) -> Line {
     let codex = Cli::new(CODEX, 0, &clock);
     codex.set(
         &format!("{SHORT}/reading/known"),
@@ -28,18 +50,45 @@ fn line() -> Line {
         &format!("{SHORT}/reset_at"),
         json!({"known": "2026-01-01T06:20:00Z"}),
     );
-    let app = app(dir.path(), &clock, &[&codex]);
+    let app = app_with(dir.path(), &clock, &[&codex], permission);
+    let idle = Arc::new(Mutex::new(Some(Duration::from_secs(20 * 60))));
     let signals = Signals {
-        idle: Box::new(|| Some(Duration::from_secs(20 * 60))),
-        bounded: |_| true,
+        idle: Box::new({
+            let idle = idle.clone();
+            move || *idle.lock().unwrap()
+        }),
+        bounded,
+        job_permission,
+        next_start: Box::new({
+            let dispatcher = app.dispatcher.clone();
+            move |pool| dispatcher.next_start(pool)
+        }),
     };
-    let queue = Queue::new(app.schedules.clone(), signals, None);
+    let queue = Arc::new(Queue::new(app.schedules.clone(), signals, None));
+    let events = app.events.clone();
+    let runner = Runner::new(queue.clone(), app.dispatcher.clone(), move |event| {
+        events.lock().unwrap().push(event)
+    });
     Line {
         dir,
+        clock,
         app,
         codex,
         queue,
+        runner,
+        idle,
     }
+}
+
+/// A queue that no idle time and no limit of a CLI ever lets run.
+fn no_signals(app: &App) -> Queue {
+    let signals = Signals {
+        idle: Box::new(|| None),
+        bounded: |_| false,
+        job_permission: JobPermission::fake,
+        next_start: Box::new(|_| None),
+    };
+    Queue::new(app.schedules.clone(), signals, None)
 }
 
 impl Line {
@@ -51,16 +100,16 @@ impl Line {
             minutes: "10".into(),
         }
     }
-    fn file(&self, name: &str, text: &str) -> PathBuf {
+    pub fn file(&self, name: &str, text: &str) -> PathBuf {
         let path = self.dir.path().join(name);
         fs::write(&path, text).unwrap();
         path
     }
-    fn view(&self) -> QueueView {
+    pub fn view(&self) -> QueueView {
         self.queue.view().unwrap()
     }
     /// Adds a task and approves what its preview shows.
-    fn add(&self, kind: TaskKind, name: &str) -> i64 {
+    pub fn add(&self, kind: TaskKind, name: &str) -> i64 {
         let path = self.file(name, DIFF);
         let form = self.form(kind);
         self.queue.add(&form, &|| Some(path.clone())).unwrap();
@@ -72,7 +121,12 @@ impl Line {
         let shown = self.queue.preview(id).ok().unwrap();
         self.queue.approve(id, &shown.digest).unwrap();
     }
-    fn reasons(&self, index: usize) -> Vec<&'static str> {
+    /// No scheduled start is planned, and the last run of the app is recovered.
+    pub fn free(&self) {
+        self.app.setups.lock().unwrap().clear();
+        self.app.tick();
+    }
+    pub fn reasons(&self, index: usize) -> Vec<&'static str> {
         let task = &self.view().tasks[index];
         task.blocked.iter().map(|why| why.reason).collect()
     }
@@ -88,7 +142,7 @@ fn a_fresh_install_has_no_task_and_scheduled_starts_do_not_switch_the_queue_on()
     });
     let desk = desk.confirmed();
     assert!(desk.current().enabled);
-    let queue = Queue::new(desk.app.schedules.clone(), Signals::missing(), None);
+    let queue = no_signals(&desk.app);
     let view = queue.view().unwrap();
     assert!(!view.on && view.tasks.is_empty() && view.first.is_none());
     // No dialog opens, so no file is read.
@@ -257,8 +311,8 @@ fn the_window_tests_use_real_queues() {
     line.add(TaskKind::SummarizeReport, "two.txt");
     let ready = to_value(line.view()).unwrap();
     let package = to_value(line.queue.preview(id).ok().unwrap()).unwrap();
-    // The same queue in this version.
-    let shipped = Queue::new(line.app.schedules.clone(), Signals::missing(), None);
+    // The same queue without a signal.
+    let shipped = no_signals(&line.app);
     let shipped = shipped.view().unwrap();
     assert_eq!(shipped.first, None);
     let missing: Vec<_> = shipped.tasks[0].blocked.iter().map(|w| w.reason).collect();
@@ -269,7 +323,18 @@ fn the_window_tests_use_real_queues() {
             "The CLI has no confirmed limit for how much one task can use.",
         ]
     );
+    // While the first one runs, and after that.
+    line.free();
+    let running = Arc::new(Mutex::new(Value::Null));
+    hook(&line.codex.sent, {
+        let (queue, running) = (line.queue.clone(), running.clone());
+        move || *running.lock().unwrap() = to_value(queue.view().unwrap()).unwrap()
+    });
+    line.runner.tick();
+    let running = running.lock().unwrap().take();
+    let result = to_value(line.queue.result(id).ok().unwrap()).unwrap();
     let all = json!({"off": off, "ready": ready, "shipped": to_value(shipped).unwrap(),
-        "package": package});
+        "package": package, "running": running, "ended": to_value(line.view()).unwrap(),
+        "result": result});
     fixture("queue-v1", &all);
 }

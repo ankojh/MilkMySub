@@ -338,6 +338,7 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         queue::edit_queue_task,
         queue::replace_queue_input,
         queue::preview_queue_task,
+        queue::read_queue_result,
         queue::approve_queue_task,
         queue::change_queue_task
     ])
@@ -391,11 +392,13 @@ fn main() {
             activity::manage(app, desktop, activity::save_as(app.handle().clone()));
             queue::manage(
                 app,
+                queue::signals(app),
                 queue::pick_file(app.handle().clone()),
                 dirs::home_dir(),
             );
             activity::start(app);
             schedule::start(app, schedule::zone, schedule::plans(app));
+            queue::start(app);
             keep_fresh(app.handle().clone(), instance);
             Ok(())
         })
@@ -462,6 +465,14 @@ mod tests {
         home: &Path,
         picked: Option<PathBuf>,
     ) -> (App<MockRuntime>, WebviewWindow<MockRuntime>, Arc<Catalog>) {
+        launch_with(home, picked, queue::signals)
+    }
+
+    fn launch_with(
+        home: &Path,
+        picked: Option<PathBuf>,
+        signals: fn(&App<MockRuntime>) -> mms_dispatch::Signals,
+    ) -> (App<MockRuntime>, WebviewWindow<MockRuntime>, Arc<Catalog>) {
         let app = configure(mock_builder()).build(context()).unwrap();
         open_ledger(&app, Ok(home.join("app")));
         let search = Search::in_home(home);
@@ -475,7 +486,7 @@ mod tests {
         );
         let input = home.join("input.txt");
         let pick = move || Some(input.clone());
-        queue::manage(&app, Box::new(pick), Some(home.into()));
+        queue::manage(&app, signals(&app), Box::new(pick), Some(home.into()));
         let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
             .build()
             .unwrap();
@@ -943,6 +954,66 @@ mod tests {
         assert!(view["first"].is_null());
         assert!(view["tasks"][0]["blocked"].as_array().unwrap().len() >= 3);
         assert_eq!(trace(), before);
+    }
+
+    /// As shipped, with an approved task, the queue and scheduling switched on, a
+    /// user who is away, and even a CLI with a limit for one task.
+    #[test]
+    fn an_approved_task_runs_no_cli_while_tasks_are_locked() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        fs::write(cli.with_extension("mode"), "codex-cli 0.180.0\n").unwrap();
+        let (app, window, _) = launch_with(home.path(), None, |app| mms_dispatch::Signals {
+            idle: Box::new(|| Some(Duration::from_secs(24 * 60 * 60))),
+            bounded: |_| true,
+            ..queue::signals(app)
+        });
+        let ask = |cmd, args| invoke(&window, cmd, args);
+        ask("codex_account", serde_json::json!({})).unwrap();
+        let ledger = app.state::<Ledger>().inner().clone();
+        let quiet = Box::new(|_| Some(false));
+        app.manage(controls::Controls::new(ledger, false, quiet));
+        let resume = serde_json::json!({ "action": "resume" });
+        ask("desktop_action", resume).unwrap();
+        schedule::start(&app, || Some("UTC".into()), schedule::plans(&app));
+        queue::start(&app);
+
+        let view = ask("switch_queue", serde_json::json!({ "on": true })).unwrap();
+        fs::write(home.path().join("input.txt"), "synthetic words").unwrap();
+        let form = serde_json::json!({
+            "kind": "review_diff", "provider": "codex",
+            "pool": view["accounts"][0]["pool"], "minutes": "1",
+        });
+        let trace = || {
+            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
+            (read("ran"), read("served"))
+        };
+        let before = trace();
+        let view = ask("add_queue_task", serde_json::json!({ "form": form })).unwrap();
+        let id = &view["tasks"][0]["id"];
+        let shown = ask("preview_queue_task", serde_json::json!({ "id": id })).unwrap();
+        let args = serde_json::json!({ "id": id, "digest": shown["digest"] });
+        let view = ask("approve_queue_task", args).unwrap();
+        let task = &view["tasks"][0];
+        assert_eq!(
+            (&task["approved"], &view["on"]),
+            (&true.into(), &true.into())
+        );
+        let blocked = task["blocked"].as_array().unwrap();
+        let locked = "Automatic sending isn't available yet.";
+        assert!(blocked.iter().any(|why| why["reason"] == locked));
+        // This look finds nothing that is worth waiting for.
+        app.state::<Arc<mms_dispatch::Dispatcher>>().tick();
+        let host = app.state::<Arc<queue::Host>>();
+        assert_eq!(host.runner.get().unwrap().tick(), None);
+        assert!(ask("read_queue_result", serde_json::json!({ "id": id })).is_err());
+        schedule::stop(app.handle());
+        assert_eq!(trace(), before);
+        let db = rusqlite::Connection::open(home.path().join("app/storage/usage.sqlite3"));
+        let count = "SELECT count(*) FROM attempts";
+        let attempts: i64 = db.unwrap().query_row(count, [], |row| row.get(0)).unwrap();
+        assert_eq!(attempts, 0);
     }
 
     /// Everything as shipped, with a start that is due and scheduling on.

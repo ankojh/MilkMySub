@@ -23,10 +23,12 @@ const PAUSE: Duration = Duration::from_secs(5);
 const LONGEST_PAUSE: Duration = Duration::from_secs(60);
 /// How long the provider's CLI may take to answer.
 const TIMEOUT_MS: NonZeroU32 = NonZeroU32::new(2 * 60 * 1000).unwrap();
-const MAX_OUTPUT: NonZeroU32 = NonZeroU32::new(1024 * 1024).unwrap();
+pub(crate) const MAX_OUTPUT: NonZeroU32 = NonZeroU32::new(1024 * 1024).unwrap();
 /// While a CLI runs it asks many times a second whether to stop. The store and
 /// the plans are read only this often.
-const LOOK: Duration = Duration::from_millis(250);
+pub(crate) const LOOK: Duration = Duration::from_millis(250);
+/// The pause before a start looks again whether a queued task has stopped.
+const STEP_ASIDE: Duration = Duration::from_millis(50);
 
 pub(crate) fn meters(snapshot: &Snapshot, pool: PoolId) -> Option<&Field<Vec<Meter>>> {
     let Field::Known(pools) = &snapshot.pools else {
@@ -47,10 +49,20 @@ impl Dispatcher {
             Some(claim) => claim,
             // The clock was set back before the first check.
             None if !job.passed(self.now()) => return Phase::Waiting,
-            None => match self.claim(job, adapter) {
-                Some(claim) => claim,
-                None => return Phase::Over,
-            },
+            None => {
+                // A start goes first. The task sees it, stops, and the next look
+                // tries again. A late start ends like any other.
+                let busy = self.store(|store| store.job_is_open(pool));
+                let in_time = self.now().value() < job.planned().deadline.value();
+                if in_time && busy.is_ok_and(|busy| busy) {
+                    std::thread::sleep(STEP_ASIDE);
+                    return Phase::Waiting;
+                }
+                match self.claim(job, adapter) {
+                    Ok(claim) => claim,
+                    Err(next) => return next,
+                }
+            }
         };
         let id = claim.id;
         let over = |reason| {
@@ -118,12 +130,13 @@ impl Dispatcher {
     }
 
     /// Checks everything that needs no new reading, and only then reserves the
-    /// slot. Without permission it ends here, and no provider is called.
-    fn claim(&self, job: &Job, adapter: &dyn Adapter) -> Option<Claim> {
+    /// slot. Without permission it ends here, and no provider is called. An error
+    /// says how the entry goes on.
+    fn claim(&self, job: &Job, adapter: &dyn Adapter) -> Result<Claim, Phase> {
         let pool = job.setup.pool;
         if !self.host.refresher.is_on(job.setup.provider) {
             self.publish(pool, None, Change::Withdrawn);
-            return None;
+            return Err(Phase::Over);
         }
         // The last reading is too old to end a start, so it does not count.
         let unread = Err(AdapterError::Offline);
@@ -140,14 +153,14 @@ impl Dispatcher {
                 _ => blocked,
             };
             self.blocked(job, None, blocked);
-            return None;
+            return Err(Phase::Over);
         }
         let now = self.now();
         match self.store(|store| store.claim(job.slot(), now)) {
             Ok(Some(id)) => {
                 let (state, reason) = (State::Claimed, Reason::Reserved);
                 self.publish(pool, Some(id), Change::Saved { state, reason });
-                Some(Claim {
+                Ok(Claim {
                     id,
                     tries: 0,
                     at: Duration::ZERO,
@@ -159,11 +172,13 @@ impl Dispatcher {
                     reasons: vec![decide::Reason::AlreadyTried],
                 };
                 self.publish(pool, None, Change::Blocked(blocked));
-                None
+                Err(Phase::Over)
             }
+            // A task took the pool just now.
+            Err(Error::Blocked) => Err(Phase::Waiting),
             Err(_) => {
                 self.publish(pool, None, Change::StorageError);
-                None
+                Err(Phase::Over)
             }
         }
     }

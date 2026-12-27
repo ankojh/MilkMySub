@@ -10,6 +10,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 mms-dispatch = { path = "../crates/dispatch" }
 mms-domain = { path = "../crates/domain" }
+mms-idle = { path = "../crates/idle" }
 mms-providers = { path = "../crates/providers" }
 mms-refresh = { path = "../crates/refresh" }
 mms-scheduler = { path = "../crates/scheduler" }

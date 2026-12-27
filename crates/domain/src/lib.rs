@@ -5,7 +5,7 @@ mod permission;
 pub mod testing;
 
 pub use message::{BadMessage, MAX_MESSAGE, Message};
-pub use permission::Permission;
+pub use permission::{JobPermission, Permission};
 
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
@@ -94,6 +94,13 @@ impl UtcInstant {
         let wait = wait.try_into().unwrap_or(time::Duration::MAX);
         Self(self.0.saturating_sub(wait))
     }
+}
+
+/// Whether two reported resets, `last` first, can be of one usage period. The
+/// shortest period is five hours, and a provider can report one reset with
+/// small differences, so less than an hour later is still the same one.
+pub fn same_period(last: UtcInstant, reset: UtcInstant) -> bool {
+    reset.value() < last.after(std::time::Duration::from_secs(60 * 60)).value()
 }
 impl TryFrom<String> for UtcInstant {
     type Error = &'static str;

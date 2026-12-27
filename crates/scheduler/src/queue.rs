@@ -1,7 +1,7 @@
-//! Decides which queued task could run right now, and what stops the others.
+//! Decides which queued task may run right now, and what stops the others.
 //!
-//! Pure, like [`decide`](crate::decide), and only a dry run: no answer here
-//! permits a request. It reads the limits with the same rules as a scheduled
+//! Pure, like [`decide`](crate::decide). The dry run, the check before a run and
+//! the check during a run are the same. It reads the limits with the same rules as a scheduled
 //! start. Only the usage period is different: a start needs that none runs,
 //! and a task needs one that does. What is missing or unknown always blocks.
 use crate::decide::{
@@ -9,8 +9,8 @@ use crate::decide::{
     general, limits, unread,
 };
 use mms_domain::{
-    Field, Meter, Missing, Period, Permission, PoolId, ProviderId, Snapshot, StartEvidence,
-    UtcInstant, Window, adapter::AdapterError,
+    Field, JobPermission, Meter, Missing, Period, Permission, PoolId, ProviderId, Snapshot,
+    StartEvidence, UtcInstant, Window, adapter::AdapterError, same_period,
 };
 use std::time::Duration;
 
@@ -49,8 +49,12 @@ pub struct Task<'a> {
     /// Whether the user approved exactly what would be sent now.
     pub approved: bool,
     pub paused: bool,
+    /// Whether it ran already, or may have.
+    pub over: bool,
     pub time_limit: Duration,
     pub permission: Permission,
+    /// Apart from `permission`. A task needs both.
+    pub job_permission: JobPermission,
     pub evidence: StartEvidence,
     /// Whether the CLI enforces a limit on what one task can use.
     pub bounded: bool,
@@ -61,10 +65,18 @@ pub struct Task<'a> {
     pub used_elsewhere: bool,
     /// What the schedule of this allowance keeps of every limit.
     pub reserve: Reserve,
+    /// The next scheduled start for this allowance, or one that is running.
+    pub next_start: Option<UtcInstant>,
+    /// The reset of the last period in which a task used this allowance.
+    pub last_run: Option<UtcInstant>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Reason {
+    AlreadyRun,
+    JobNotCleared,
+    StartFirst,
+    PeriodUsed,
     QueueOff,
     NotApproved,
     TaskPaused,
@@ -88,6 +100,22 @@ impl Reason {
         use Reason::*;
         const BY_USER: &str = "Do this task yourself in the CLI of the provider.";
         let (reason, instead) = match self {
+            AlreadyRun => (
+                "This task has ended. The app never runs a task again.",
+                "Add the task again if you still need it.",
+            ),
+            JobNotCleared => (
+                "This app is not cleared to run tasks with this provider.",
+                BY_USER,
+            ),
+            StartFirst => (
+                "A scheduled request comes first.",
+                "Wait until after the scheduled request.",
+            ),
+            PeriodUsed => (
+                "A task has already used this usage period. Each period has at most one.",
+                "Wait for the next period, or do this task yourself in the CLI of the provider.",
+            ),
             QueueOff => ("The task queue is off.", "Switch it on in Settings."),
             NotApproved => (
                 "You have not approved this task as it is now.",
@@ -142,6 +170,25 @@ impl Reason {
         };
         Explanation { reason, instead }
     }
+
+    /// Whether a new reading can take this away, so that it is worth one. False
+    /// for what only the user, the clock or another version can change.
+    pub fn from_reading(self) -> bool {
+        use Reason::*;
+        match self {
+            NoActivePeriod | PeriodRule | ResetUnknown | ResetTooFar | ResetTooNear | ShortLow
+            | LongLow | PeriodUsed => true,
+            Start(cause) => !matches!(
+                cause,
+                Cause::NotCleared
+                    | Cause::Paused
+                    | Cause::IncompleteEvidence
+                    | Cause::UntestedVersion
+            ),
+            AlreadyRun | JobNotCleared | StartFirst | QueueOff | NotApproved | TaskPaused
+            | NotConnected | IdleUnknown | NotIdle | CostUnknown => false,
+        }
+    }
 }
 
 /// The first task in the order of the queue that nothing blocks, and all that
@@ -162,6 +209,10 @@ pub fn dry_run(conditions: &Conditions, tasks: &[Task<'_>]) -> DryRun {
 
 /// Everything that stops one task, each reason once.
 pub fn judge(conditions: &Conditions, task: &Task<'_>) -> Vec<Reason> {
+    if task.over {
+        // Nothing else matters any more.
+        return vec![Reason::AlreadyRun];
+    }
     let mut found = vec![];
     let mut add = |yes: bool, reason: Reason| {
         if yes && !found.contains(&reason) {
@@ -170,6 +221,9 @@ pub fn judge(conditions: &Conditions, task: &Task<'_>) -> Vec<Reason> {
     };
     let allowed = task.permission.allows(task.provider);
     add(!allowed, Reason::Start(Cause::NotCleared));
+    // One reason about the permission is enough for the user.
+    let job_allowed = task.job_permission.allows(task.provider);
+    add(allowed && !job_allowed, Reason::JobNotCleared);
     add(!conditions.on, Reason::QueueOff);
     add(!task.approved, Reason::NotApproved);
     add(task.paused, Reason::TaskPaused);
@@ -178,6 +232,9 @@ pub fn judge(conditions: &Conditions, task: &Task<'_>) -> Vec<Reason> {
         None => add(true, Reason::IdleUnknown),
         Some(idle) => add(idle < conditions.thresholds.idle, Reason::NotIdle),
     }
+    let end = conditions.now.after(task.time_limit + MARGIN).value();
+    let start = task.next_start.is_some_and(|start| start.value() <= end);
+    add(start, Reason::StartFirst);
     add(!task.bounded, Reason::CostUnknown);
     match task.evidence {
         StartEvidence::Verified => {}
@@ -269,11 +326,13 @@ fn read(conditions: &Conditions, task: &Task<'_>, snapshot: &Snapshot) -> Vec<Re
         return found;
     }
     let resets: Option<Vec<_>> = resets.into_iter().collect();
-    let next = resets.and_then(|all| all.into_iter().min_by_key(|at| at.value()));
-    let Some(reset) = next else {
+    let Some(reset) = resets.and_then(first) else {
         found.push(Reason::ResetUnknown);
         return found;
     };
+    if task.last_run.is_some_and(|last| same_period(last, reset)) {
+        found.push(Reason::PeriodUsed);
+    }
     let left = Duration::try_from(reset.value() - now).unwrap_or_default();
     if left >= conditions.thresholds.reset {
         found.push(Reason::ResetTooFar);
@@ -282,6 +341,28 @@ fn read(conditions: &Conditions, task: &Task<'_>, snapshot: &Snapshot) -> Vec<Re
         found.push(Reason::ResetTooNear);
     }
     found
+}
+
+fn first(resets: Vec<UtcInstant>) -> Option<UtcInstant> {
+    resets.into_iter().min_by_key(|at| at.value())
+}
+
+/// The reset of the period that a task would use, for a reading that
+/// [`judge`] has accepted. `None` when any limit does not name one.
+pub fn reset_of(snapshot: &Snapshot, pool: PoolId) -> Option<UtcInstant> {
+    let Field::Known(pools) = &snapshot.pools else {
+        return None;
+    };
+    let resets = limits(pools, pool.allowance)
+        .filter(|(own, meter)| {
+            let applies = meter.reading != Field::Missing(Missing::NotApplicable);
+            *own && applies && meter.period == Field::Known(Period::Short)
+        })
+        .map(|(_, meter)| match meter.reset_at {
+            Field::Known(at) => Some(at),
+            Field::Missing(_) => None,
+        });
+    first(resets.collect::<Option<_>>()?)
 }
 
 /// The rule of a schedule's reserve: exactly at it is too little. A limit that

@@ -14,11 +14,12 @@ use crate::{
     values::{local_id, plain},
 };
 use mms_domain::{
-    AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Installation, InstallationId, Meter,
-    MeterId, Missing, Percentage, Period, Permission, PoolId, ProviderId, Reading, Rule, Scope,
-    Snapshot, Source, StartEvidence, Usage, UtcInstant, Version, Window,
+    AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Installation, InstallationId,
+    JobPermission, Meter, MeterId, Missing, Percentage, Period, Permission, PoolId, ProviderId,
+    Reading, Rule, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant, Version, Window,
     adapter::{
-        Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
+        Adapter, AdapterError, Capabilities, Inspection, JobAnswer, Outcome, Receipt, Request,
+        WallClock,
     },
 };
 use serde::Serialize;
@@ -80,6 +81,8 @@ struct Eligibility {
 }
 
 pub struct OpenCode {
+    /// `JobPermission::of`, except for a fake CLI.
+    job_permission: JobPermission,
     #[cfg(debug_assertions)]
     fixture: Option<(Permission, Option<Eligibility>)>,
     catalog: Arc<Catalog>,
@@ -89,11 +92,19 @@ pub struct OpenCode {
 impl OpenCode {
     pub fn new(catalog: Arc<Catalog>, clock: Arc<dyn WallClock>) -> Self {
         Self {
+            job_permission: JobPermission::of(OPEN_CODE),
             catalog,
             clock,
             #[cfg(debug_assertions)]
             fixture: None,
         }
+    }
+
+    /// For tests with a fake CLI. The app itself has no permission to pass
+    /// that would allow anything.
+    pub fn with_job_permission(mut self, permission: JobPermission) -> Self {
+        self.job_permission = permission;
+        self
     }
 
     #[cfg(debug_assertions)]
@@ -176,35 +187,18 @@ fn providers(
     Ok(listed)
 }
 
-impl Adapter for OpenCode {
-    fn capabilities(&self) -> Capabilities {
-        let report = compatibility(OPEN_CODE, self.catalog.known_version(OPEN_CODE).as_deref());
-        Capabilities {
-            discover: true,
-            inspect: report.inspect.may_read(),
-            refresh: report.refresh.may_read(),
-            execute: false,
-            link: false,
-        }
-    }
-
-    /// The installation in use. The catalog lists the others.
-    fn discover(&self) -> Outcome<Vec<Installation>> {
-        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
-        Ok(vec![self.catalog.installation(OPEN_CODE)?.1])
-    }
-
-    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
-        Ok(self.read(Some(installation))?.0.into())
-    }
-
-    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
-        Err(AdapterError::Unsupported)
-    }
-
-    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+impl OpenCode {
+    /// One run of the CLI, for a start or for a queued task. None when it may
+    /// have sent and did not end clearly.
+    fn once<T>(
+        &self,
+        operation: Operation,
+        request: &Request<'_>,
+        read: fn(&Output) -> Option<T>,
+    ) -> Outcome<Option<T>> {
         let (permission, proof) = self.start_checks();
-        if !permission.allows(OPEN_CODE) {
+        let job = operation == Operation::Job;
+        if !permission.allows(OPEN_CODE) || (job && !self.job_permission.allows(OPEN_CODE)) {
             return Err(AdapterError::Unsupported);
         }
         if env::vars_os().any(|(name, _)| {
@@ -250,13 +244,59 @@ impl Adapter for OpenCode {
         }
         let args: Vec<_> = RUN.iter().map(Into::into).collect();
         start::send(
-            &cli.with_permission(permission),
+            &cli.with_permission(permission)
+                .with_job_permission(self.job_permission),
+            operation,
             &args,
-            &request,
+            request,
             &*self.clock,
             &cancelled,
-            accepted,
+            read,
         )
+    }
+}
+
+impl Adapter for OpenCode {
+    fn capabilities(&self) -> Capabilities {
+        let report = compatibility(OPEN_CODE, self.catalog.known_version(OPEN_CODE).as_deref());
+        Capabilities {
+            discover: true,
+            inspect: report.inspect.may_read(),
+            refresh: report.refresh.may_read(),
+            execute: false,
+            link: false,
+        }
+    }
+
+    /// The installation in use. The catalog lists the others.
+    fn discover(&self) -> Outcome<Vec<Installation>> {
+        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
+        Ok(vec![self.catalog.installation(OPEN_CODE)?.1])
+    }
+
+    fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
+        Ok(self.read(Some(installation))?.0.into())
+    }
+
+    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
+        Err(AdapterError::Unsupported)
+    }
+
+    fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
+        let read = |output: &Output| accepted(output).then_some(());
+        Ok(start::receipt(self.once(
+            Operation::Start,
+            &request,
+            read,
+        )?))
+    }
+
+    fn run_job(&self, request: Request<'_>) -> Outcome<JobAnswer> {
+        Ok(start::answer(self.once(
+            Operation::Job,
+            &request,
+            text_of,
+        )?))
     }
 }
 
@@ -474,4 +514,12 @@ fn accepted(output: &Output) -> bool {
         }
     }
     lines.next().is_none()
+}
+
+/// The answer to a queued task. `accepted` has checked that it is on the second
+/// line and that nothing else happened.
+fn text_of(output: &Output) -> Option<String> {
+    let line = accepted(output).then(|| output.stdout.split(|b| *b == b'\n').nth(1))??;
+    let value: Value = serde_json::from_slice(line).ok()?;
+    value["part"]["text"].as_str().map(Into::into)
 }

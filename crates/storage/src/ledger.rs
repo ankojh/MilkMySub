@@ -8,6 +8,8 @@ use time::Date;
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Start,
+    /// A queued task. Only [`Store::claim_job`] makes one.
+    Job,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
@@ -34,6 +36,8 @@ pub enum Reason {
     NotSent,
     Interrupted,
     UnknownDelivery,
+    /// Someone used the computer, or nobody can tell. Only for a queued task.
+    UserReturned,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -50,6 +54,15 @@ pub struct Slot {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct AttemptId(i64);
 
+impl AttemptId {
+    pub(crate) fn last(db: &Connection) -> Self {
+        Self(db.last_insert_rowid())
+    }
+    pub(crate) fn number(self) -> i64 {
+        self.0
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub struct Transition {
     pub state: State,
@@ -57,7 +70,7 @@ pub struct Transition {
     pub reason: Reason,
 }
 
-fn append(
+pub(crate) fn append(
     db: &Connection,
     id: AttemptId,
     state: State,
@@ -105,6 +118,39 @@ fn conflicts(
     )?)
 }
 
+/// Whether an attempt of this kind has not ended yet.
+pub(crate) fn open(db: &Connection, pool: PoolId, kind: Action) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM attempts a WHERE pool=? AND kind=?
+         AND (SELECT state FROM transitions WHERE attempt=a.id ORDER BY id DESC LIMIT 1)
+            IN ('claimed','dispatching'))",
+        params![key(pool), encode(&kind)?],
+        |r| r.get(0),
+    )?)
+}
+
+/// Terminal outcomes cannot be reopened, even by another process.
+pub(crate) fn advance(
+    tx: &Connection,
+    id: AttemptId,
+    next: State,
+    at: UtcInstant,
+    reason: Reason,
+) -> Result<()> {
+    use State::*;
+    let current = tx.query_row(
+        "SELECT json_quote(state) FROM transitions WHERE attempt=? ORDER BY id DESC LIMIT 1",
+        [id.0],
+        |r| r.get(0),
+    )?;
+    match (decode(current)?, next) {
+        (Claimed, Dispatching | Skipped | Failed)
+        | (Dispatching, Accepted | Failed | Uncertain) => {}
+        _ => return Err(Error::Blocked),
+    }
+    append(tx, id, next, at, reason)
+}
+
 /// How far a provider's clock and rounding may differ from ours.
 const TOLERANCE: time::Duration = time::Duration::minutes(1);
 
@@ -146,7 +192,7 @@ pub(super) fn confirm_reading(
          SELECT a.id,?1 FROM attempts a
          JOIN transitions sent ON sent.attempt=a.id AND sent.state='dispatching'
          JOIN transitions done ON done.attempt=a.id AND done.state='accepted'
-         WHERE a.pool=?2 AND done.at<=?3 AND sent.at<=?4 AND done.at>=?5
+         WHERE a.kind='\"start\"' AND a.pool=?2 AND done.at<=?3 AND sent.at<=?4 AND done.at>=?5
          ON CONFLICT DO NOTHING",
         params![
             timestamp(reset.value()),
@@ -183,8 +229,17 @@ impl Store {
                 State::Uncertain
             };
             append(&tx, AttemptId(id), state, now, Reason::Interrupted)?;
+            // A queued task is over also when it was only claimed. One that was
+            // dispatched has its outcome since then.
+            tx.execute(
+                "UPDATE queue_tasks SET outcome='failed' WHERE outcome IS NULL
+                 AND id=(SELECT task FROM job_attempts WHERE attempt=?)",
+                [id],
+            )?;
             closed.push((AttemptId(id), decode_pool(pool)?, state));
         }
+        let sql = "UPDATE queue_tasks SET approved=NULL WHERE outcome IS NOT NULL";
+        tx.execute(sql, [])?;
         tx.commit()?;
         Ok(closed)
     }
@@ -214,9 +269,13 @@ impl Store {
     }
 
     /// Only Ok(Some(id)) represents a new, committed reservation. A duplicate
-    /// or error must stop the caller before any provider operation.
+    /// or error must stop the caller before any provider operation. `Blocked`
+    /// means that a queued task still uses this pool, and nothing was saved.
     pub fn claim(&mut self, slot: Slot, now: UtcInstant) -> Result<Option<AttemptId>> {
         let tx = self.write()?;
+        if slot.kind != Action::Start || open(&tx, slot.pool, Action::Job)? {
+            return Err(Error::Blocked);
+        }
         if conflicts(&tx, slot, false, None)? {
             return Ok(None);
         }
@@ -270,12 +329,12 @@ impl Store {
         Ok(same || conflicts(&self.0, slot, false, own)?)
     }
 
-    /// Recover attempts for the intended local workday, including after a restart.
+    /// Recover the starts for the intended local workday, including after a restart.
     pub fn attempts(&self, pool: PoolId, day: Date) -> Result<Vec<AttemptId>> {
         check_version(&self.0)?;
-        let mut stmt = self
-            .0
-            .prepare("SELECT id FROM attempts WHERE pool=? AND work_date=? ORDER BY id")?;
+        let mut stmt = self.0.prepare(
+            "SELECT id FROM attempts WHERE kind='\"start\"' AND pool=? AND work_date=? ORDER BY id",
+        )?;
         Ok(stmt
             .query_map(params![key(pool), day.to_string()], |row| {
                 Ok(AttemptId(row.get(0)?))
@@ -301,8 +360,8 @@ impl Store {
             .collect()
     }
 
-    /// Only a successful commit of Dispatching may precede a send. Terminal
-    /// outcomes cannot be reopened, even by another process.
+    /// Only a successful commit of Dispatching may precede a send. A queued task
+    /// gets there only with [`Store::dispatch_job`].
     pub fn transition(
         &mut self,
         id: AttemptId,
@@ -310,30 +369,20 @@ impl Store {
         at: UtcInstant,
         reason: Reason,
     ) -> Result<()> {
-        use State::*;
         let tx = self.write()?;
-        let current = tx.query_row(
-            "SELECT json_quote(state) FROM transitions WHERE attempt=? ORDER BY id DESC LIMIT 1",
-            [id.0],
-            |r| r.get(0),
-        )?;
-        match (decode(current)?, next) {
-            (Claimed, Dispatching) => {
-                let enabled = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM attempts a
-                    JOIN schedules s ON s.pool=a.pool AND a.revision=s.revision
-                    JOIN preferences p ON p.scheduling=1 WHERE a.id=?)",
-                    [id.0],
-                    |r| r.get::<_, bool>(0),
-                )?;
-                if !enabled {
-                    return Err(Error::Blocked);
-                }
+        if next == State::Dispatching {
+            let enabled = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM attempts a
+                JOIN schedules s ON s.pool=a.pool AND a.revision=s.revision
+                JOIN preferences p ON p.scheduling=1 WHERE a.kind='\"start\"' AND a.id=?)",
+                [id.0],
+                |r| r.get::<_, bool>(0),
+            )?;
+            if !enabled {
+                return Err(Error::Blocked);
             }
-            (Claimed, Skipped | Failed) | (Dispatching, Accepted | Failed | Uncertain) => {}
-            _ => return Err(Error::Blocked),
         }
-        append(&tx, id, next, at, reason)?;
+        advance(&tx, id, next, at, reason)?;
         tx.commit()?;
         Ok(())
     }

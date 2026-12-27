@@ -2,7 +2,7 @@
 mod common;
 use common::{Home, starts};
 use mms_domain::{
-    Permission,
+    JobPermission, Permission,
     ProviderId::{ClaudeCode, Codex, OpenCode},
 };
 use mms_providers::{
@@ -118,9 +118,29 @@ fn a_start_is_refused_before_the_cli_runs_unless_that_provider_is_cleared() {
         }
         assert_eq!(starts(&cli), 0, "{name}");
 
-        let cleared = shipped.with_permission(Permission::fake(provider));
+        let cleared = shipped.clone().with_permission(Permission::fake(provider));
         assert!(run(&cleared, &call, &|| false).0.is_ok());
         assert_eq!(starts(&cli), 1, "{name}");
+
+        // A queued task needs both permissions, for this provider.
+        let job = Call {
+            operation: Operation::Job,
+            ..call
+        };
+        let both = |start, job| {
+            let cleared = shipped.clone().with_permission(Permission::fake(start));
+            cleared.with_job_permission(JobPermission::fake(job))
+        };
+        let only = shipped
+            .clone()
+            .with_job_permission(JobPermission::fake(provider));
+        for locked in [&shipped, &cleared, &only, &both(provider, other)] {
+            let refused = run(locked, &job, &|| false).0.unwrap_err();
+            assert_eq!(refused.outcome, Outcome::NotCleared);
+        }
+        assert_eq!(starts(&cli), 1, "{name}");
+        assert!(run(&both(provider, provider), &job, &|| false).0.is_ok());
+        assert_eq!(starts(&cli), 2, "{name}");
     }
 }
 

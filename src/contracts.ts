@@ -238,9 +238,9 @@ const queueAccount = z.strictObject({
 });
 /** What the user typed. The host checks it. */
 const queueLimitsV1 = z.strictObject({
-  reset_minutes: z.string(), short_left: z.string(), idle_minutes: z.string(), long_left: z.string(),
+  reset_minutes: z.string(), short_left: z.string(), idle_minutes: z.string(), long_left: z.string(), result_days: z.string(),
 });
-/** The queued tasks in order, and a dry run. It holds none of the data that a task would send. */
+/** The queued tasks in order, and what blocks each one. It holds no data that a task sends or gets. */
 export const queueV1 = z.strictObject({
   on: z.boolean(), limits: queueLimitsV1,
   margin_minutes: z.int().nonnegative(), most_minutes: z.int().positive(), most_bytes: z.int().positive(),
@@ -249,6 +249,7 @@ export const queueV1 = z.strictObject({
     id: z.int().positive(), kind: taskKind, provider: providerId, pool: poolId, account: queueAccount.nullable(),
     minutes: z.int().positive(), file: z.string(),
     approved: z.boolean(), paused: z.boolean(), cancelled: z.boolean(), has_result: z.boolean(),
+    running: z.boolean(), outcome: z.enum(["accepted", "failed", "uncertain"]).nullable(),
     blocked: z.array(explanation),
   })),
   first: z.int().positive().nullable(), checked_at: utc,
@@ -257,11 +258,15 @@ export const queueV1 = z.strictObject({
 export const queuePackageV1 = z.strictObject({
   digest: z.string().regex(/^[0-9a-f]{64}$/), text: z.string(), bytes: z.int().positive(), replaced: z.int().nonnegative(),
 });
+/** What a model wrote. Show it only as plain text. */
+export const queueResultV1 = z.strictObject({ at: utc, cut: z.boolean(), text: z.string() });
 
 const outcome = z.enum(["open", "accepted", "confirmed", "uncertain", "skipped", "failed", "blocked"]);
 /** Requests that ran or did not, the newest first. The clock is that of the schedule’s zone at that time. */
 export const activityV1 = z.strictObject({
   rows: z.array(z.strictObject({
+    /** Only for a queued task. */
+    task: taskKind.nullable(),
     provider: providerId.nullable(), uses, work_date: z.iso.date(), zone: z.string(),
     planned: moment, sent: moment.nullable(), reset: moment.nullable(),
     outcome, why: explanation,
@@ -309,5 +314,7 @@ export type AccountRefV1 = z.infer<typeof account>;
 export type QueueV1 = z.infer<typeof queueV1>;
 export type QueueLimitsV1 = z.infer<typeof queueLimitsV1>;
 export type QueuePackageV1 = z.infer<typeof queuePackageV1>;
+export type QueueResultV1 = z.infer<typeof queueResultV1>;
+export type TaskKindV1 = z.infer<typeof taskKind>;
 export type QueueTaskFormV1 = { kind: z.infer<typeof taskKind>; provider: ProviderIdV1; pool: PoolIdV1; minutes: string };
 export type PoolIdV1 = { account: AccountRefV1; allowance: string };

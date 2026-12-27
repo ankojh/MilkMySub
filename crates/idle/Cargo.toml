@@ -1,0 +1,15 @@
+[package]
+name = "mms-idle"
+version.workspace = true
+edition.workspace = true
+
+# Only system calls that other dependencies of the app use already.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["CGEventSource", "CGEventTypes"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The same features that `notify-rust` uses.
+zbus = { version = "6.9", default-features = false, features = ["default-rt", "proxy"] }

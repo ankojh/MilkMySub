@@ -73,6 +73,7 @@ Status 401 means no valid key. Status 403 with `EntitlementError` means no activ
 | O5 | One CLI run can make hundreds of model requests | A supported one-request limit covering retries, tools and background work |
 | O6 | Remote and managed policy, package installation and sign-in under isolation | Proof that isolation holds without changing accounts or running other code |
 | O7 | Session storage and output on a real subscription | A supported persistence guarantee and stable result schema |
+| O8 | No option of `run` limits what one [queued task](README.md#queued-tasks) can use | A supported limit for tokens or cost |
 
 ## Local isolation check
 

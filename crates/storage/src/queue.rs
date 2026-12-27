@@ -16,6 +16,17 @@ pub enum TaskKind {
     DraftTestPlan,
 }
 
+/// How a task has ended. It never runs again.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskOutcome {
+    Accepted,
+    /// It was given up before the CLI could send it.
+    Failed,
+    /// It may have been sent. Also while it runs.
+    Uncertain,
+}
+
 /// When a task may use an allowance. Percentages are what has to be left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thresholds {
@@ -27,6 +38,8 @@ pub struct Thresholds {
     pub idle_minutes: u16,
     /// More than this of the weekly limit, and of every other longer one.
     pub long_left: u8,
+    /// How long the app keeps a result.
+    pub result_days: u8,
 }
 
 /// A task without its input. A change of any of this ends the approval.
@@ -55,6 +68,7 @@ pub struct QueueTask {
     pub approved: Option<String>,
     pub paused: bool,
     pub cancelled: bool,
+    pub outcome: Option<TaskOutcome>,
     pub has_result: bool,
 }
 
@@ -108,7 +122,8 @@ impl Store {
     pub fn queue_settings(&self) -> Result<(bool, Thresholds)> {
         check_version(&self.0)?;
         Ok(self.0.query_row(
-            "SELECT enabled,reset_minutes,short_left,idle_minutes,long_left FROM queue_settings",
+            "SELECT enabled,reset_minutes,short_left,idle_minutes,long_left,result_days
+             FROM queue_settings",
             [],
             |r| {
                 let thresholds = Thresholds {
@@ -116,6 +131,7 @@ impl Store {
                     short_left: r.get(2)?,
                     idle_minutes: r.get(3)?,
                     long_left: r.get(4)?,
+                    result_days: r.get(5)?,
                 };
                 Ok((r.get(0)?, thresholds))
             },
@@ -135,8 +151,15 @@ impl Store {
     pub fn set_thresholds(&mut self, t: &Thresholds) -> Result<()> {
         let tx = self.write()?;
         one(tx.execute(
-            "UPDATE queue_settings SET reset_minutes=?,short_left=?,idle_minutes=?,long_left=?",
-            params![t.reset_minutes, t.short_left, t.idle_minutes, t.long_left],
+            "UPDATE queue_settings SET reset_minutes=?,short_left=?,idle_minutes=?,long_left=?,
+             result_days=?",
+            params![
+                t.reset_minutes,
+                t.short_left,
+                t.idle_minutes,
+                t.long_left,
+                t.result_days
+            ],
         )?)?;
         Ok(tx.commit()?)
     }
@@ -146,7 +169,8 @@ impl Store {
         check_version(&self.0)?;
         let mut query = self.0.prepare(&format!(
             "SELECT {},t.id,t.kind,t.provider,t.minutes,i.file,i.body,t.approved,t.paused,
-                    t.cancelled,EXISTS(SELECT 1 FROM queue_results WHERE task=t.id)
+                    t.cancelled,EXISTS(SELECT 1 FROM queue_results WHERE task=t.id),
+                    CASE WHEN t.outcome IS NOT NULL THEN json_quote(t.outcome) END
              FROM queue_tasks t JOIN pools p ON p.id=t.pool JOIN queue_inputs i ON i.task=t.id
              ORDER BY t.place,t.id",
             links::POOL
@@ -158,11 +182,12 @@ impl Store {
                 body: r.get(8)?,
             };
             let state = (r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?);
+            let outcome: Option<String> = r.get(13)?;
             let job = (kind, provider, r.get(6)?);
-            Ok((links::pool(r, 0)?, r.get(3)?, job, input, state))
+            Ok((links::pool(r, 0)?, r.get(3)?, job, input, state, outcome))
         })?;
         rows.map(|row| {
-            let (pool, id, (kind, provider, minutes), input, state) = row?;
+            let (pool, id, (kind, provider, minutes), input, state, outcome) = row?;
             let (approved, paused, cancelled, has_result) = state;
             Ok(QueueTask {
                 id,
@@ -176,6 +201,7 @@ impl Store {
                 approved,
                 paused,
                 cancelled,
+                outcome: outcome.map(decode).transpose()?,
                 has_result,
             })
         })
@@ -204,11 +230,13 @@ impl Store {
         Ok(id)
     }
 
-    /// Ends the approval, also when nothing is different.
+    /// Ends the approval, also when nothing is different. A task that has run
+    /// stays as it was.
     pub fn edit_task(&mut self, id: i64, job: &TaskJob) -> Result<()> {
         let tx = self.write()?;
         one(tx.execute(
-            "UPDATE queue_tasks SET kind=?,provider=?,pool=?,minutes=?,approved=NULL WHERE id=?",
+            "UPDATE queue_tasks SET kind=?,provider=?,pool=?,minutes=?,approved=NULL
+             WHERE id=? AND outcome IS NULL",
             params![
                 encode(&job.kind)?,
                 encode(&job.provider)?,
@@ -227,16 +255,17 @@ impl Store {
             "UPDATE queue_inputs SET file=?,body=? WHERE task=?",
             params![input.file, input.body, id],
         )?)?;
-        one(tx.execute("UPDATE queue_tasks SET approved=NULL WHERE id=?", [id])?)?;
+        let sql = "UPDATE queue_tasks SET approved=NULL WHERE id=? AND outcome IS NULL";
+        one(tx.execute(sql, [id])?)?;
         Ok(tx.commit()?)
     }
 
     /// The caller has checked that the digest is that of the task now. Nothing
-    /// is approved while the queue is off.
+    /// is approved while the queue is off, and no task that has run.
     pub fn approve_task(&mut self, id: i64, digest: &str) -> Result<()> {
         let tx = self.write()?;
         one(tx.execute(
-            "UPDATE queue_tasks SET approved=?,cancelled=0 WHERE id=?
+            "UPDATE queue_tasks SET approved=?,cancelled=0 WHERE id=? AND outcome IS NULL
              AND (SELECT enabled FROM queue_settings)=1",
             params![digest, id],
         )?)?;

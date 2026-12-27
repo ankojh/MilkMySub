@@ -15,7 +15,7 @@ function host(version: () => Promise<unknown>, storage: () => Promise<unknown> =
     if (cmd === "app_version") return version();
     if (cmd === "subscriptions") return { version: "v1", revision: 0, subscriptions: [] };
     if (cmd === "schedules") return { readable: true, unsaved: false, zone: "UTC", grace_minutes: 10, subscriptions: [], unplanned: [] };
-    if (cmd === "queue") return { on: false, limits: { reset_minutes: "45", short_left: "40", idle_minutes: "20", long_left: "30" },
+    if (cmd === "queue") return { on: false, limits: { reset_minutes: "45", short_left: "40", idle_minutes: "20", long_left: "30", result_days: "7" },
       margin_minutes: 5, most_minutes: 30, most_bytes: 65536, accounts: [], tasks: [], first: null, checked_at: "2026-01-01T00:00:00Z" };
     if (cmd === "activity") return { rows: [], more: false };
     if (cmd === "notices") return [];

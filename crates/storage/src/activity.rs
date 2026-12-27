@@ -49,6 +49,8 @@ pub struct Entry {
     /// A code that the caller gave to [`Store::block`].
     pub block: Option<String>,
     pub reset: Option<UtcInstant>,
+    /// The kind of a queued task. None for a scheduled start.
+    pub task: Option<TaskKind>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,6 +95,7 @@ type Row = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 impl Store {
@@ -108,21 +111,24 @@ impl Store {
                          ELSE t.state END AS outcome,
                     t.reason AS reason,
                     CASE WHEN t.state='skipped' THEN b.reason END AS block,
-                    c.reset_at AS reset,a.id AS id
+                    c.reset_at AS reset,a.id AS id,j.kind AS task
                 FROM attempts a
                 JOIN transitions t ON t.id=
                     (SELECT id FROM transitions WHERE attempt=a.id ORDER BY id DESC LIMIT 1)
                 LEFT JOIN confirmations c ON c.attempt=a.id
-                LEFT JOIN blocks b ON b.pool=a.pool AND b.work_date=a.work_date
+                LEFT JOIN job_attempts j ON j.attempt=a.id
+                LEFT JOIN blocks b ON a.kind='\"start\"' AND b.pool=a.pool
+                    AND b.work_date=a.work_date
                     AND b.planned=a.slot
                 UNION ALL
-                SELECT pool,work_date,provider,zone,planned,NULL,'blocked',NULL,reason,NULL,0
+                SELECT pool,work_date,provider,zone,planned,NULL,'blocked',NULL,reason,NULL,0,NULL
                 FROM blocks b WHERE NOT EXISTS
-                    (SELECT 1 FROM attempts a WHERE a.pool=b.pool AND a.work_date=b.work_date)
+                    (SELECT 1 FROM attempts a WHERE a.kind='\"start\"' AND a.pool=b.pool
+                     AND a.work_date=b.work_date)
              )
              SELECT {POOL},e.work_date,e.provider,e.zone,json_quote(e.planned),
                 CASE WHEN e.sent IS NOT NULL THEN json_quote(e.sent) END,json_quote(e.outcome),
-                e.reason,e.block,CASE WHEN e.reset IS NOT NULL THEN json_quote(e.reset) END
+                e.reason,e.block,CASE WHEN e.reset IS NOT NULL THEN json_quote(e.reset) END,e.task
              FROM entries e JOIN pools p ON p.id=e.pool
              WHERE (?1 IS NULL OR e.provider=?1) AND (?2 IS NULL OR e.work_date>=?2)
                 AND (?3 IS NULL OR e.work_date<=?3)
@@ -147,13 +153,15 @@ impl Store {
                         r.get(9)?,
                         r.get(10)?,
                         r.get(11)?,
+                        r.get(12)?,
                     ))
                 },
             )?
             .collect::<rusqlite::Result<Vec<Row>>>()?;
         let more = rows.len() > limit as usize;
         let entries = rows.into_iter().take(limit as usize).map(|row| {
-            let (pool, day, provider, zone, planned, sent, outcome, reason, block, reset) = row;
+            let (pool, day, provider, zone, planned, sent, outcome, reason, block, reset, task) =
+                row;
             Ok(Entry {
                 pool: decode_pool(pool)?,
                 work_date: plans::date(&day)?,
@@ -165,6 +173,7 @@ impl Store {
                 reason: reason.map(decode).transpose()?,
                 block,
                 reset: reset.map(decode).transpose()?,
+                task: task.map(decode).transpose()?,
             })
         });
         Ok((entries.collect::<Result<_>>()?, more))

@@ -1,6 +1,6 @@
-//! The optional queue, as a preview. It shows what each task would send and
-//! which one could run now. Nothing here sends anything, and no other part of
-//! the app runs a task.
+//! The optional queue. It shows what each task would send and which one could
+//! run now. Nothing here sends anything. Only [`crate::Runner`] runs a task, and
+//! it asks here first.
 //!
 //! Consent has two parts. The switch is for the whole queue, and scheduled
 //! starts cannot turn it on. An approval is for one task: it is the digest of
@@ -8,50 +8,84 @@
 use crate::{
     form::{Problem, whole},
     input::{self, PRIVATE_PATH},
+    locked,
     schedules::{Refused, Schedules, model_groups},
     send,
     suggest::in_the_way,
 };
 use mms_domain::{
-    Field, PoolId, ProviderId, Snapshot, StartEvidence, UtcInstant, adapter::AdapterError,
+    Field, JobPermission, PoolId, ProviderId, Snapshot, StartEvidence, UtcInstant,
+    adapter::AdapterError,
 };
 use mms_refresh::Subscription as Source;
 use mms_scheduler::{
     decide::{Explanation, Pause, Reserve},
-    queue::{Conditions, MARGIN, Reason, Task, Thresholds as Limits, dry_run},
+    queue::{Conditions, MARGIN, Reason, Task, Thresholds as Limits, judge},
 };
 use mms_storage::{
-    Error, MAX_INPUT, MAX_TASK_MINUTES, QueueTask, TaskChange, TaskJob, TaskKind, Thresholds,
+    Error, MAX_INPUT, MAX_TASK_MINUTES, QueueTask, TaskChange, TaskJob, TaskKind, TaskOutcome,
+    TaskResult, Thresholds,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{fmt::Write, path::PathBuf, sync::Arc, time::Duration};
+use std::{
+    fmt::Write,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 /// More would not be read before an approval.
 const MOST_TASKS: usize = 20;
 
-/// What the system and the CLIs can tell. Unknown always blocks.
+/// What a task needs apart from everything that a scheduled start needs. Unknown
+/// always blocks.
 pub struct Signals {
     /// How long the user is away. Only elapsed time, never what they do.
     pub idle: Box<dyn Fn() -> Option<Duration> + Send + Sync>,
     /// Whether the CLI enforces a limit on what one task can use.
     pub bounded: fn(ProviderId) -> bool,
+    /// `JobPermission::of`. A release build has no other.
+    pub job_permission: fn(ProviderId) -> JobPermission,
+    /// See [`crate::Dispatcher::next_start`].
+    pub next_start: Box<dyn Fn(PoolId) -> Option<UtcInstant> + Send + Sync>,
 }
 
-impl Signals {
-    /// For this version. No dependency has an idle signal for every system,
-    /// and no CLI has a confirmed limit for one task.
-    pub fn missing() -> Self {
-        Self {
-            idle: Box::new(|| None),
-            bounded: |_| false,
-        }
-    }
+/// What one look at the queue assumes.
+pub(crate) struct Look {
+    pub idle: Option<Duration>,
+    /// How old a reading may be. None for what the window calls fresh.
+    pub max_age: Option<Duration>,
+    /// Looks only at this task, and asks whether it may go on.
+    pub running: Option<i64>,
+}
+
+/// One task with its judgement.
+pub(crate) struct Found {
+    pub task: QueueTask,
+    pub package: Package,
+    pub approved: bool,
+    pub blocked: Vec<Reason>,
+}
+
+pub(crate) struct Seen {
+    pub on: bool,
+    limits: Thresholds,
+    /// In the order of the queue.
+    pub tasks: Vec<Found>,
+    pub sources: Vec<Source>,
+    pub now: UtcInstant,
+}
+
+fn minutes(minutes: u16) -> Duration {
+    Duration::from_secs(u64::from(minutes) * 60)
 }
 
 pub struct Queue {
-    schedules: Arc<Schedules>,
-    signals: Signals,
+    pub(crate) schedules: Arc<Schedules>,
+    pub(crate) signals: Signals,
+    /// The task that [`crate::Runner`] works on.
+    pub(crate) running: Mutex<Option<i64>>,
     /// The home folder of the user, to keep it out of the data.
     home: Option<PathBuf>,
 }
@@ -81,12 +115,16 @@ pub struct Queued {
     pub approved: bool,
     pub paused: bool,
     pub cancelled: bool,
+    pub running: bool,
+    /// How it ended. It never runs again.
+    pub outcome: Option<TaskOutcome>,
     pub has_result: bool,
     /// Everything that stops it now. Empty if it could run.
     pub blocked: Vec<Explanation>,
 }
 
-/// It holds no input. Only [`Queue::preview`] shows that.
+/// It holds no input and no result. Only [`Queue::preview`] and
+/// [`Queue::result`] show those.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct QueueView {
     pub on: bool,
@@ -111,6 +149,7 @@ pub struct LimitsForm {
     pub short_left: String,
     pub idle_minutes: String,
     pub long_left: String,
+    pub result_days: String,
 }
 
 /// A task without its input. The window cannot name a file.
@@ -151,6 +190,7 @@ impl LimitsForm {
             short_left: limits.short_left.to_string(),
             idle_minutes: limits.idle_minutes.to_string(),
             long_left: limits.long_left.to_string(),
+            result_days: limits.result_days.to_string(),
         }
     }
 
@@ -175,6 +215,11 @@ impl LimitsForm {
         };
         let short_left = percent("short_left", &self.short_left);
         let long_left = percent("long_left", &self.long_left);
+        let days = whole(&self.result_days).filter(|days| (1..=90).contains(days));
+        let result_days = days.and_then(|days| u8::try_from(days).ok());
+        if result_days.is_none() {
+            problems.push(problem("result_days", "Enter whole days, from 1 to 90."));
+        }
         if !problems.is_empty() {
             return Err(Refused::Problems(problems));
         }
@@ -183,6 +228,7 @@ impl LimitsForm {
             short_left,
             idle_minutes,
             long_left,
+            result_days: result_days.unwrap_or(1),
         })
     }
 }
@@ -201,7 +247,7 @@ fn instruction(kind: TaskKind) -> &'static str {
     }
 }
 
-fn package(task: &QueueTask) -> Package {
+pub(crate) fn package(task: &QueueTask) -> Package {
     let instruction = instruction(task.job.kind);
     let body = &task.input.body;
     let text = format!(
@@ -224,7 +270,7 @@ fn package(task: &QueueTask) -> Package {
     }
 }
 
-fn find(tasks: Vec<QueueTask>, id: i64) -> Result<QueueTask, Error> {
+pub(crate) fn find(tasks: Vec<QueueTask>, id: i64) -> Result<QueueTask, Error> {
     let mut tasks = tasks.into_iter();
     tasks.find(|task| task.id == id).ok_or(Error::Outdated)
 }
@@ -256,6 +302,7 @@ impl Queue {
         Self {
             schedules,
             signals,
+            running: Mutex::default(),
             home,
         }
     }
@@ -268,27 +315,90 @@ impl Queue {
     /// The queue and its dry run. It reads no provider and no file. `None`
     /// when the store gives no answer.
     pub fn view(&self) -> Option<QueueView> {
+        let look = Look {
+            idle: (self.signals.idle)(),
+            max_age: None,
+            running: None,
+        };
+        let seen = self.look(&look)?;
+        let accounts = accounts(&seen.sources);
+        let running = *locked(&self.running);
+        let first = seen.tasks.iter().find(|found| found.blocked.is_empty());
+        let first = first.map(|found| found.task.id);
+        let tasks = seen.tasks.into_iter().map(|found| {
+            let Found {
+                task,
+                approved,
+                blocked,
+                ..
+            } = found;
+            let running = running == Some(task.id);
+            let job = task.job;
+            Queued {
+                id: task.id,
+                kind: job.kind,
+                provider: job.provider,
+                pool: job.pool,
+                account: accounts
+                    .iter()
+                    .find(|a| (a.provider, a.pool) == (job.provider, job.pool))
+                    .cloned(),
+                minutes: job.minutes,
+                file: task.input.file,
+                approved,
+                paused: task.paused,
+                cancelled: task.cancelled,
+                running,
+                // While it runs, the store already has the worst one.
+                outcome: task.outcome.filter(|_| !running),
+                has_result: task.has_result,
+                blocked: if running {
+                    vec![]
+                } else {
+                    blocked.into_iter().map(Reason::explain).collect()
+                },
+            }
+        });
+        Some(QueueView {
+            on: seen.on,
+            limits: LimitsForm::of(&seen.limits),
+            margin_minutes: MARGIN.as_secs() / 60,
+            most_minutes: MAX_TASK_MINUTES,
+            most_bytes: MAX_INPUT,
+            tasks: tasks.collect(),
+            accounts,
+            first,
+            checked_at: seen.now,
+        })
+    }
+
+    /// Judges the tasks with what is known now. The view, the check before a run
+    /// and the check during a run all use it. It reads no provider.
+    pub(crate) fn look(&self, look: &Look) -> Option<Seen> {
         let host = &self.schedules.sources;
         let app_paused = (host.paused)();
         let read = self.schedules.store(|store| {
-            let paused = !store.preferences()?.scheduling;
+            let mut tasks = store.queue_tasks()?;
+            tasks.retain(|task| look.running.is_none_or(|id| id == task.id));
+            let mut last = vec![];
+            for task in &tasks {
+                last.push(store.last_job_reset(task.job.pool)?);
+            }
             Ok((
                 store.queue_settings()?,
-                store.queue_tasks()?,
+                tasks.into_iter().zip(last).collect::<Vec<_>>(),
                 store.plans()?,
-                paused,
+                !store.preferences()?.scheduling,
             ))
         });
         let ((on, limits), tasks, plans, paused) = read.ok()?;
         let sources = self.sources();
-        let accounts = accounts(&sources);
         let now = host.clock.now();
-        let minutes = |minutes: u16| Duration::from_secs(u64::from(minutes) * 60);
         let conditions = Conditions {
             now,
             on,
             pause: Pause::combined(app_paused, Some(paused)),
-            idle: (self.signals.idle)(),
+            idle: look.idle,
             thresholds: Limits {
                 reset: minutes(limits.reset_minutes),
                 short: Reserve::new(limits.short_left)?,
@@ -296,62 +406,62 @@ impl Queue {
                 long: Reserve::new(limits.long_left)?,
             },
         };
-        let approved: Vec<_> = tasks
-            .iter()
-            .map(|task| task.approved.as_ref() == Some(&package(task).digest))
-            .collect();
-        let judged = tasks.iter().zip(&approved).map(|(task, approved)| {
+        let mut found = vec![];
+        for (task, last_run) in tasks {
             let TaskJob { provider, pool, .. } = task.job;
+            let package = package(&task);
+            let approved = task.approved.as_ref() == Some(&package.digest);
             let source = sources.iter().find(|source| source.provider == provider);
             let kept = plans.iter().find(|saved| saved.pool == pool);
             let kept = kept.and_then(|saved| saved.plan.as_ref());
-            Some(Task {
+            let runs = look.running.is_some();
+            let judged = Task {
                 provider,
                 pool,
-                approved: *approved,
+                approved,
                 paused: task.paused,
-                time_limit: minutes(task.job.minutes),
+                // The run itself is no reason to stop it.
+                over: task.outcome.is_some() && !runs,
+                last_run: last_run.filter(|_| !runs),
+                time_limit: if runs {
+                    Duration::ZERO
+                } else {
+                    minutes(task.job.minutes)
+                },
                 permission: (host.permission)(provider),
+                job_permission: (self.signals.job_permission)(provider),
                 evidence: self.evidence(provider, source),
                 bounded: (self.signals.bounded)(provider),
                 reading: source.map(|source| source.snapshot.as_ref().ok_or(AdapterError::Offline)),
-                max_age: source.map_or(Duration::ZERO, Source::max_age),
+                max_age: look
+                    .max_age
+                    .unwrap_or(source.map_or(Duration::ZERO, Source::max_age)),
                 used_elsewhere: source.is_some_and(|source| used_up(&sources, source, pool, now)),
                 reserve: Reserve::new(kept.map_or(0, |plan| plan.reserve))?,
-            })
-        });
-        let judged: Vec<_> = judged.collect::<Option<_>>()?;
-        let run = dry_run(&conditions, &judged);
-        let first = run.first.map(|index| tasks[index].id);
-        let shown = tasks.into_iter().zip(approved).zip(run.blocked);
-        let tasks = shown.map(|((task, approved), blocked)| Queued {
-            id: task.id,
-            kind: task.job.kind,
-            provider: task.job.provider,
-            pool: task.job.pool,
-            account: accounts
-                .iter()
-                .find(|a| (a.provider, a.pool) == (task.job.provider, task.job.pool))
-                .cloned(),
-            minutes: task.job.minutes,
-            file: task.input.file,
-            approved,
-            paused: task.paused,
-            cancelled: task.cancelled,
-            has_result: task.has_result,
-            blocked: blocked.into_iter().map(Reason::explain).collect(),
-        });
-        Some(QueueView {
+                next_start: (self.signals.next_start)(pool),
+            };
+            let blocked = judge(&conditions, &judged);
+            found.push(Found {
+                task,
+                package,
+                approved,
+                blocked,
+            });
+        }
+        Some(Seen {
             on,
-            limits: LimitsForm::of(&limits),
-            margin_minutes: MARGIN.as_secs() / 60,
-            most_minutes: MAX_TASK_MINUTES,
-            most_bytes: MAX_INPUT,
-            tasks: tasks.collect(),
-            accounts,
-            first,
-            checked_at: now,
+            limits,
+            tasks: found,
+            sources,
+            now,
         })
+    }
+
+    /// What a model wrote for this task. Only the window that asks gets it.
+    pub fn result(&self, id: i64) -> Result<TaskResult, Refused> {
+        self.schedules
+            .store(|store| store.task_result(id))?
+            .ok_or(Refused::Outdated)
     }
 
     fn evidence(&self, provider: ProviderId, source: Option<&Source>) -> StartEvidence {
@@ -373,9 +483,12 @@ impl Queue {
 
     pub fn set_limits(&self, form: &LimitsForm) -> Result<(), Refused> {
         let limits = form.check()?;
-        Ok(self
-            .schedules
-            .store(|store| store.set_thresholds(&limits))?)
+        let now = self.schedules.sources.clock.now();
+        self.schedules
+            .store(|store| store.set_thresholds(&limits))?;
+        // Older results go at once. The next cleanup tries again.
+        let _ = self.schedules.store(|store| store.cleanup(now));
+        Ok(())
     }
 
     fn check(&self, form: &TaskForm) -> Result<TaskJob, Refused> {

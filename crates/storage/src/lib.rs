@@ -1,6 +1,7 @@
 //! Local storage. Errors never grant permission to dispatch.
 mod activity;
 mod history;
+mod jobs;
 mod ledger;
 mod links;
 mod plans;
@@ -8,6 +9,7 @@ mod queue;
 mod setup;
 pub use activity::*;
 pub use history::History;
+pub use jobs::{MAX_RESULT, Run, TaskResult};
 pub use ledger::*;
 pub use links::PoolUse;
 pub use mms_domain::Schedule;
@@ -84,6 +86,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("008.sql"),
     include_str!("009.sql"),
     include_str!("010.sql"),
+    include_str!("011.sql"),
 ];
 
 fn migrate(db: &mut Connection, migrations: &[&str]) -> Result<()> {
@@ -331,12 +334,20 @@ impl Store {
             [timestamp(cutoff)],
         )?;
         let blocks = tx.execute("DELETE FROM blocks WHERE at < ?", [timestamp(cutoff)])?;
+        // The user chooses another time for these.
+        let days: i64 = tx.query_row("SELECT result_days FROM queue_settings", [], |r| r.get(0))?;
+        let cutoff = now.saturating_sub(time::Duration::days(days));
+        let results = tx.execute(
+            "DELETE FROM queue_results WHERE at < ?",
+            [timestamp(cutoff)],
+        )?;
         tx.commit()?;
-        Ok(removed + blocks)
+        Ok(removed + blocks + results)
     }
     /// Clears readings and reasons for blocked starts. Requests and reminders
     /// stay: they are what prevents a second one for the same workday. Queued
-    /// tasks and their input are not history. The user removes those.
+    /// tasks, their input and their results are not history. The user removes
+    /// those.
     pub fn clear_history(&mut self, provider: ProviderId) -> Result<usize> {
         let tx = self.write()?;
         let removed = tx.execute(

@@ -1935,6 +1935,7 @@ dependencies = [
  "libloading",
  "mms-dispatch",
  "mms-domain",
+ "mms-idle",
  "mms-providers",
  "mms-refresh",
  "mms-scheduler",
@@ -2016,6 +2017,15 @@ dependencies = [
  "thiserror 2.0.24",
  "time",
  "uuid",
+]
+
+[[package]]
+name = "mms-idle"
+version = "0.1.0"
+dependencies = [
+ "objc2-core-graphics",
+ "windows-sys 0.61.2",
+ "zbus 6.9.0",
 ]
 
 [[package]]

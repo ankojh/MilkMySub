@@ -1,10 +1,14 @@
-//! Connects the optional queue to the window. It is a preview: nothing here
-//! starts a CLI, reads a provider or sends a request.
+//! Connects the optional queue to the desktop app. The window can only change
+//! the queue and read it. No command runs a task: [`Runner`] does that by itself,
+//! and only with a [`JobPermission`], which no provider has in this version.
 use super::*;
 use mms_dispatch::{
-    LimitsForm, Package, Queue, QueueView, Refused as NotSaved, Schedules, Signals, TaskForm,
+    Dispatcher, LimitsForm, Package, Queue, QueueView, Refused as NotSaved, Runner, Schedules,
+    Signals, TaskForm,
 };
-use mms_storage::TaskChange;
+use mms_domain::JobPermission;
+use mms_storage::{TaskChange, TaskResult};
+use std::sync::OnceLock;
 
 /// The native dialog for the input of a task. None when the user cancels it.
 pub type Pick = Box<dyn Fn() -> Option<PathBuf> + Send + Sync>;
@@ -21,15 +25,66 @@ pub fn pick_file(app: AppHandle) -> Pick {
 }
 
 pub struct Host {
-    queue: Queue,
+    queue: Arc<Queue>,
     pick: Pick,
+    /// Empty until [`start`].
+    pub runner: OnceLock<Arc<Runner>>,
+}
+
+/// What the app that is released goes by.
+pub fn signals<R: Runtime>(app: &App<R>) -> Signals {
+    let handle = app.handle().clone();
+    Signals {
+        idle: Box::new(mms_idle::elapsed),
+        bounded: mms_providers::job_bound,
+        job_permission: JobPermission::of,
+        next_start: Box::new(move |pool| handle.try_state::<Arc<Dispatcher>>()?.next_start(pool)),
+    }
 }
 
 /// After [`schedule::manage`].
-pub fn manage<R: Runtime>(app: &App<R>, pick: Pick, home: Option<PathBuf>) {
+pub fn manage<R: Runtime>(app: &App<R>, signals: Signals, pick: Pick, home: Option<PathBuf>) {
     let schedules = app.state::<Arc<Schedules>>().inner().clone();
-    let queue = Queue::new(schedules, Signals::missing(), home);
-    app.manage(Arc::new(Host { queue, pick }));
+    app.manage(Arc::new(Host {
+        queue: Arc::new(Queue::new(schedules, signals, home)),
+        pick,
+        runner: OnceLock::new(),
+    }));
+}
+
+/// After [`schedule::start`]. The event `scheduler` tells about tasks too.
+pub fn start<R: Runtime>(app: &App<R>) {
+    let host = app.state::<Arc<Host>>();
+    let dispatcher = app.state::<Arc<Dispatcher>>().inner().clone();
+    let window = app.handle().clone();
+    let runner = Runner::new(host.queue.clone(), dispatcher, move |event| {
+        // Without a window nobody has to know. The ledger has the result.
+        let _ = window.emit("scheduler", event);
+    });
+    // Without its thread no task ever runs.
+    let _ = runner.start();
+    let _ = host.runner.set(runner);
+}
+
+impl Host {
+    fn wake(&self) {
+        if let Some(runner) = self.runner.get() {
+            runner.wake();
+        }
+    }
+}
+
+pub fn wake<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(host) = app.try_state::<Arc<Host>>() {
+        host.wake();
+    }
+}
+
+pub fn stop<R: Runtime>(app: &AppHandle<R>) {
+    let host = app.try_state::<Arc<Host>>();
+    if let Some(runner) = host.as_ref().and_then(|host| host.runner.get()) {
+        runner.stop();
+    }
 }
 
 type Shared<'a> = State<'a, Arc<Host>>;
@@ -49,7 +104,9 @@ async fn change(
     work: impl FnOnce(&Host) -> Result<(), NotSaved> + Send + 'static,
 ) -> Result<QueueView, NotSaved> {
     off_main(host, |host| {
-        work(host)?;
+        let done = work(host);
+        host.wake();
+        done?;
         host.queue.view().ok_or(NotSaved::NotSaved)
     })
     .await
@@ -58,7 +115,14 @@ async fn change(
 /// The tasks and the dry run.
 #[tauri::command]
 pub async fn queue(host: Shared<'_>) -> Result<QueueView, NotSaved> {
-    change(host, |_| Ok(())).await
+    off_main(host, |host| host.queue.view().ok_or(NotSaved::NotSaved)).await
+}
+
+/// The only command that shows what a model wrote. The window shows it as plain
+/// text.
+#[tauri::command]
+pub async fn read_queue_result(id: i64, host: Shared<'_>) -> Result<TaskResult, NotSaved> {
+    off_main(host, move |host| host.queue.result(id)).await
 }
 
 #[tauri::command]

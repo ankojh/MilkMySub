@@ -29,6 +29,10 @@ struct Case {
     held: bool,
     bounded: bool,
     permission: Permission,
+    job_permission: JobPermission,
+    over: bool,
+    next_start: Option<UtcInstant>,
+    last_run: Option<UtcInstant>,
     evidence: StartEvidence,
     failed: Option<AdapterError>,
     connected: bool,
@@ -50,6 +54,10 @@ fn case() -> Case {
         held: false,
         bounded: true,
         permission: Permission::fake(CODEX),
+        job_permission: JobPermission::fake(CODEX),
+        over: false,
+        next_start: None,
+        last_run: None,
         evidence: StartEvidence::Verified,
         failed: None,
         connected: true,
@@ -100,6 +108,10 @@ impl Case {
             paused: self.held,
             time_limit: minutes(10),
             permission: self.permission,
+            job_permission: self.job_permission,
+            over: self.over,
+            next_start: self.next_start,
+            last_run: self.last_run,
             evidence: self.evidence,
             bounded: self.bounded,
             reading: self
@@ -149,6 +161,11 @@ fn every_threshold_is_exact() {
     let idle = |idle| with(|case| case.idle = idle);
     assert_eq!(idle(Some(minutes(20) - Duration::from_nanos(1))), [NotIdle]);
     assert_eq!(idle(None), [IdleUnknown]);
+    // A scheduled start after the task, and a task in the last period.
+    let start = |at| with(|case| case.next_start = Some(instant(at)));
+    assert_eq!(start("2026-01-01T00:15:31Z"), []);
+    let last = |at| with(|case| case.last_run = Some(instant(at)));
+    assert_eq!(last("2025-12-31T19:30:30Z"), []);
     // The reserve of a schedule can be stricter than the queue.
     let kept = with(|case| case.reserve = 50);
     assert_eq!(kept, [Start(Cause::ReserveReached)]);
@@ -193,6 +210,22 @@ fn what_is_missing_or_not_allowed_blocks() {
         (
             with(|c| c.permission = Permission::of(CODEX)),
             Start(Cause::NotCleared),
+        ),
+        // A cleared start does not clear a task.
+        (
+            with(|c| c.job_permission = JobPermission::of(CODEX)),
+            JobNotCleared,
+        ),
+        (with(|c| c.over = true), AlreadyRun),
+        // Its reset is at 00:30:30. The first is the same period, with drift.
+        (
+            with(|c| c.last_run = Some(instant("2026-01-01T00:20:00Z"))),
+            PeriodUsed,
+        ),
+        // Ten minutes and the margin after now.
+        (
+            with(|c| c.next_start = Some(instant("2026-01-01T00:15:30Z"))),
+            StartFirst,
         ),
         (
             with(|c| c.evidence = StartEvidence::UntestedVersion),

@@ -78,6 +78,16 @@ pub enum Receipt {
     Uncertain,
 }
 
+/// What came of one queued task. It has no debug output, because the text is
+/// what a model wrote about the user's data. Nothing may trust that text.
+#[derive(Clone, PartialEq)]
+pub enum JobAnswer {
+    /// The provider answered completely.
+    Text(String),
+    /// It may have been sent. It must never be sent again.
+    Uncertain,
+}
+
 pub trait Adapter: Send + Sync {
     fn capabilities(&self) -> Capabilities;
     fn discover(&self) -> Outcome<Vec<Installation>>;
@@ -90,6 +100,12 @@ pub trait Adapter: Send + Sync {
     /// may have occurred and the outcome is unknown (including timeout or
     /// cancellation), return Ok(Receipt::Uncertain) to prevent a second send.
     fn execute(&self, request: Request<'_>) -> Outcome<Receipt>;
+    /// One request without tools for a queued task, with the same promises as
+    /// [`Adapter::execute`]. Permission to start never permits this.
+    fn run_job(&self, request: Request<'_>) -> Outcome<JobAnswer> {
+        let _ = request;
+        Err(AdapterError::Unsupported)
+    }
 }
 
 pub trait WallClock: Send + Sync {

@@ -573,8 +573,8 @@ fn the_window_gets_the_recorded_payloads() {
 mod start {
     use super::*;
     use mms_domain::{
-        AccountId, AccountRef, AllowanceId, Permission, PoolId, WorkspaceId,
-        adapter::{Receipt, Request},
+        AccountId, AccountRef, AllowanceId, JobPermission, Permission, PoolId, WorkspaceId,
+        adapter::{JobAnswer, Receipt, Request},
     };
     use uuid::Uuid;
 
@@ -690,6 +690,25 @@ mod start {
             expected[k] = json!(v);
         }
         assert_eq!(sent[0]["controls"], expected);
+    }
+
+    #[test]
+    fn a_queued_task_needs_its_own_permission_and_returns_the_answer() {
+        if common::ran_in_child() {
+            return;
+        }
+        let mut f = Fake::ready(TESTED).cleared(Billing::Subscription);
+        fs::write(f.cli.with_extension("answer"), format!("0\n{OK}")).unwrap();
+        assert!(f.claude.run_job(f.request()) == Err(AdapterError::Unsupported));
+        assert!(f.sent().is_empty());
+        let permission = JobPermission::fake(ProviderId::ClaudeCode);
+        f.claude = f.claude.with_job_permission(permission);
+        let text = JobAnswer::Text("discard this".into());
+        assert!(f.claude.run_job(f.request()) == Ok(text));
+        assert_eq!((f.sent().len(), &f.sent()[0]["files"]), (1, &json!(0)));
+        let answer = OK.replace("end_turn", "tool_use");
+        fs::write(f.cli.with_extension("answer"), format!("0\n{answer}")).unwrap();
+        assert!(f.claude.run_job(f.request()) == Ok(JobAnswer::Uncertain));
     }
 
     #[test]

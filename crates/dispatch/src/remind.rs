@@ -400,7 +400,9 @@ impl Schedules {
             ..Filter::default()
         };
         let (entries, _) = self.store(|store| store.activity(&filter, MANY)).ok()?;
-        let last = entries.into_iter().find(|entry| entry.pool == pool)?;
+        let last = entries
+            .into_iter()
+            .find(|e| e.pool == pool && e.task.is_none())?;
         use Outcome::{Blocked, Failed, Skipped};
         matches!(last.outcome, Blocked | Failed | Skipped).then_some(last.planned)
     }

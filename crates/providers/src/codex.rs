@@ -3,7 +3,8 @@
 //! Each reading starts its own server, so it uses the current sign-in and
 //! leaves nothing running. Only [`METHODS`] are ever requested.
 //!
-//! A start is one `codex exec`. It is locked, see [`Permission::of`].
+//! A start is one `codex exec`, and so is a queued task. Both are locked, see
+//! [`Permission::of`] and [`JobPermission::of`].
 use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
@@ -11,16 +12,17 @@ use crate::{
     compatibility::{codex_rule, compatibility},
     launch::Executable,
     process::{Operation, Outcome as Ended, Output, Session},
-    start::send,
+    start::{answer, receipt, send},
     values::text,
 };
 use mms_domain::{
     AccountId, AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
-    InstallationId, Meter, MeterId, Missing, Percentage, Period, Permission, Pool, ProviderId,
-    Reading, Rule, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant, Version, Window,
-    WorkspaceId,
+    InstallationId, JobPermission, Meter, MeterId, Missing, Percentage, Period, Permission, Pool,
+    ProviderId, Reading, Rule, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant, Version,
+    Window, WorkspaceId,
     adapter::{
-        Adapter, AdapterError, Capabilities, Inspection, Outcome, Receipt, Request, WallClock,
+        Adapter, AdapterError, Capabilities, Inspection, JobAnswer, Outcome, Receipt, Request,
+        WallClock,
     },
 };
 use serde_json::{Map, Value, json};
@@ -129,6 +131,8 @@ pub struct Codex {
     timeout: Duration,
     /// For a fake CLI, whose evidence can't be complete.
     fake: Option<Permission>,
+    /// `JobPermission::of`, except for a fake CLI.
+    job_permission: JobPermission,
 }
 
 impl Codex {
@@ -138,6 +142,7 @@ impl Codex {
             clock,
             timeout: Duration::from_secs(30),
             fake: None,
+            job_permission: JobPermission::of(ProviderId::Codex),
         }
     }
 
@@ -145,6 +150,12 @@ impl Codex {
     /// that would allow anything.
     pub fn with_permission(mut self, permission: Permission) -> Self {
         self.fake = Some(permission);
+        self
+    }
+
+    /// The same for queued tasks, which need both.
+    pub fn with_job_permission(mut self, permission: JobPermission) -> Self {
+        self.job_permission = permission;
         self
     }
 
@@ -228,6 +239,82 @@ impl Codex {
     }
 }
 
+impl Codex {
+    /// One run of the CLI, for a start or for a queued task. None when it may
+    /// have sent and did not end clearly. After a start it also reads the reset
+    /// of the new period.
+    fn once<T>(
+        &self,
+        operation: Operation,
+        request: &Request<'_>,
+        text: fn(&Output) -> Option<T>,
+    ) -> Outcome<(Option<T>, Option<UtcInstant>)> {
+        let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
+        // Before anything runs, also a check. `Tree::spawn` asks again.
+        let job = operation == Operation::Job;
+        if !permission.allows(ProviderId::Codex)
+            || (job && !self.job_permission.allows(ProviderId::Codex))
+        {
+            return Err(AdapterError::Unsupported);
+        }
+        if OTHER_ROUTES.iter().any(|name| env::var_os(name).is_some()) {
+            return Err(AdapterError::NotASubscription);
+        }
+        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
+        let cancelled = || self.catalog.closing() || (request.cancelled)();
+        let (executable, installation) = self.catalog.installation(ProviderId::Codex)?;
+        if request.installation != installation.id || !self.may_start(executable.version()) {
+            return Err(AdapterError::IncompatibleCli);
+        }
+        let executable = executable
+            .with_permission(permission)
+            .with_job_permission(self.job_permission);
+        let read = |route: bool| -> Outcome<Snapshot> {
+            let deadline = Instant::now() + self.timeout;
+            let mut server = Server::start(&executable, deadline, &cancelled)?;
+            if route && !server.uses_subscription()? {
+                return Err(AdapterError::NotASubscription);
+            }
+            let (account, limits) = server.answers()?;
+            let limits = limits.transpose().map_err(AdapterError::from)?.map(Ok);
+            let now = self.clock.now();
+            Ok(snapshot(installation.clone(), account, limits, now))
+        };
+        let before = read(true)?;
+        match before.auth {
+            Field::Known(Auth::ChatGpt) => {}
+            Field::Known(Auth::SignedOut) => return Err(AdapterError::ExpiredLogin),
+            _ => return Err(AdapterError::NotASubscription),
+        }
+        if before.confirmed_pool(0) != Some(request.pool) {
+            return Err(AdapterError::AccountChanged);
+        }
+        if before.billing != Field::Known(Billing::Subscription) {
+            return Err(AdapterError::NotASubscription);
+        }
+        let mut args: Vec<OsString> = EXEC.iter().map(Into::into).collect();
+        args.extend(OFF.iter().map(|name| format!("--disable={name}").into()));
+        args.push("-".into());
+        let clock = &*self.clock;
+        let answer = send(
+            &executable,
+            operation,
+            &args,
+            request,
+            clock,
+            &cancelled,
+            text,
+        )?;
+        let after = || began(&before, &read(false).ok()?);
+        let reset = if job || answer.is_none() {
+            None
+        } else {
+            after()
+        };
+        Ok((answer, reset))
+    }
+}
+
 impl Adapter for Codex {
     fn capabilities(&self) -> Capabilities {
         let version = self.catalog.known_version(ProviderId::Codex);
@@ -263,55 +350,16 @@ impl Adapter for Codex {
     }
 
     fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
-        let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
-        // Before anything runs, also a check. `Tree::spawn` asks again.
-        if !permission.allows(ProviderId::Codex) {
-            return Err(AdapterError::Unsupported);
-        }
-        if OTHER_ROUTES.iter().any(|name| env::var_os(name).is_some()) {
-            return Err(AdapterError::NotASubscription);
-        }
-        let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
-        let cancelled = || self.catalog.closing() || (request.cancelled)();
-        let (executable, installation) = self.catalog.installation(ProviderId::Codex)?;
-        if request.installation != installation.id || !self.may_start(executable.version()) {
-            return Err(AdapterError::IncompatibleCli);
-        }
-        let executable = executable.with_permission(permission);
-        let read = |route: bool| -> Outcome<Snapshot> {
-            let deadline = Instant::now() + self.timeout;
-            let mut server = Server::start(&executable, deadline, &cancelled)?;
-            if route && !server.uses_subscription()? {
-                return Err(AdapterError::NotASubscription);
-            }
-            let (account, limits) = server.answers()?;
-            let limits = limits.transpose().map_err(AdapterError::from)?.map(Ok);
-            let now = self.clock.now();
-            Ok(snapshot(installation.clone(), account, limits, now))
-        };
-        let before = read(true)?;
-        match before.auth {
-            Field::Known(Auth::ChatGpt) => {}
-            Field::Known(Auth::SignedOut) => return Err(AdapterError::ExpiredLogin),
-            _ => return Err(AdapterError::NotASubscription),
-        }
-        if before.confirmed_pool(0) != Some(request.pool) {
-            return Err(AdapterError::AccountChanged);
-        }
-        if before.billing != Field::Known(Billing::Subscription) {
-            return Err(AdapterError::NotASubscription);
-        }
-        let mut args: Vec<OsString> = EXEC.iter().map(Into::into).collect();
-        args.extend(OFF.iter().map(|name| format!("--disable={name}").into()));
-        args.push("-".into());
-        let clock = &*self.clock;
-        let receipt = send(&executable, &args, &request, clock, &cancelled, completed)?;
-        Ok(match receipt {
-            Receipt::Accepted { .. } => Receipt::Accepted {
-                reset_at: read(false).ok().and_then(|after| began(&before, &after)),
-            },
+        let read = |output: &Output| completed(output).then_some(());
+        let (accepted, reset_at) = self.once(Operation::Start, &request, read)?;
+        Ok(match receipt(accepted) {
+            Receipt::Accepted { .. } => Receipt::Accepted { reset_at },
             other => other,
         })
+    }
+
+    fn run_job(&self, request: Request<'_>) -> Outcome<JobAnswer> {
+        Ok(answer(self.once(Operation::Job, &request, text_of)?.0))
     }
 }
 
@@ -329,6 +377,30 @@ fn completed(output: &Output) -> bool {
     let has = |events: &[Event], name| events.iter().any(|event| event.r#type == name);
     output.code == Some(0)
         && events.is_ok_and(|all| has(&all, "turn.completed") && !has(&all, "turn.failed"))
+}
+
+/// The answer to a queued task. A step that is not an answer, such as a command,
+/// means that the CLI did more than it was asked to, so the end is not clear.
+fn text_of(output: &Output) -> Option<String> {
+    let events: Vec<Value> = serde_json::Deserializer::from_slice(&output.stdout)
+        .into_iter()
+        .collect::<Result<_, _>>()
+        .ok()
+        .filter(|_| completed(output))?;
+    let mut text = vec![];
+    for event in events {
+        if event["item"].is_null() {
+            continue;
+        }
+        match event["item"]["type"].as_str()? {
+            "agent_message" if event["type"] == "item.completed" => {
+                text.push(event["item"]["text"].as_str()?.to_owned());
+            }
+            "agent_message" | "reasoning" | "error" => {}
+            _ => return None,
+        }
+    }
+    Some(text.join("\n\n"))
 }
 
 /// The end of a five-hour period that did not run before and runs now. With a
