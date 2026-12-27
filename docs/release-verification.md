@@ -28,12 +28,12 @@ On 27 December 2026, `npm run package` built an unsigned arm64 DMG on the Mac li
 
 | Package | Build | Install and open | Signature |
 | --- | --- | --- | --- |
-| macOS arm64 | Passed locally | Open | Ad hoc only. Developer ID and notarization are open. |
-| macOS Intel | Open | Open | Open |
-| Windows x64 | Open | The release workflow installs, upgrades and uninstalls it. It has not run yet. | Open |
-| Linux x64 deb and AppImage | Open | Open | None planned. Use the checksums. |
+| macOS arm64 | Passed locally and in CI | Open | Ad hoc only. Developer ID and notarization are open. |
+| macOS Intel | Passed in CI | Open | Ad hoc only. Developer ID and notarization are open. |
+| Windows x64 | Passed in CI | CI installed, reinstalled and uninstalled it. The login entry stayed during the upgrade steps and was removed at the end. Nobody has opened the app. | None. Signing is open. |
+| Linux x64 deb and AppImage | Passed in CI | Open | None planned. Use the checksums. |
 
-The [release workflows](releasing.md) have not run. Synthetic files showed that the package check refuses a changed file, another commit and an unsigned set. A [storage test](../crates/storage/src/tests.rs) upgrades a paused version 7 database with one pending and one uncertain request. Neither request repeats. The Linux test in [login.rs](../src-tauri/src/login.rs) replaces an old login entry in a temporary home. CI must run it.
+The [unsigned release build](https://github.com/ankojh/MilkMySub/actions/runs/52045520767) passed on 27 December 2026 for `e483a30`, including the check of the complete set. A signed build and the publication workflow have not run. Synthetic files showed that the package check refuses a changed file, another commit and an unsigned set. A [storage test](../crates/storage/src/tests.rs) upgrades a paused version 7 database with one pending and one uncertain request. Neither request repeats. The Linux test in [login.rs](../src-tauri/src/login.rs) replaces an old login entry in a temporary home. It passed in the Linux job of the [CI run for MMS-021](https://github.com/ankojh/MilkMySub/actions/runs/52044769436).
 
 ## Repeat the automated checks
 
