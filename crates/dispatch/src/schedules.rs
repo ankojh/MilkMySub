@@ -176,6 +176,11 @@ const NOT_SHOWN: Explanation = why(
     "The CLI does not show this subscription right now.",
     "Sign in with it to plan and send. The schedule is kept.",
 );
+/// Go is set up in OpenCode, so a hint to sign in would be wrong.
+const GO: Explanation = why(
+    "OpenCode does not report your Go plan or its limits.",
+    "Check them in the OpenCode console.",
+);
 const INCOMPLETE: Explanation = why(
     "This schedule is not complete.",
     "Edit it, check every value and save it.",
@@ -206,6 +211,10 @@ fn unplanned(source: &Source) -> Vec<Explanation> {
     let Some(snapshot) = &source.snapshot else {
         return vec![NOT_READ];
     };
+    let unsupported = snapshot.pools == Field::Missing(Missing::Unsupported);
+    if source.provider == ProviderId::OpenCode && unsupported {
+        return vec![GO];
+    }
     let cause = match (&snapshot.pools, &snapshot.auth, &snapshot.account) {
         (Field::Known(pools), _, Field::Known(_)) if !pools.is_empty() => {
             let open = |pool: &mms_domain::Pool| pool.identity == Identity::Unresolved;

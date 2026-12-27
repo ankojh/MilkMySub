@@ -134,7 +134,10 @@ impl Cli {
         let mut answer = self.answer.lock().unwrap().clone();
         let now = json!({"known": String::from(self.clock.now())});
         for path in ["", SHORT, WEEKLY, "/pools/known/1/meters/known/0"] {
-            *answer.pointer_mut(&format!("{path}/observed_at")).unwrap() = now.clone();
+            // A CLI that reports no limits has none to date.
+            if let Some(at) = answer.pointer_mut(&format!("{path}/observed_at")) {
+                *at = now.clone();
+            }
         }
         from_value(answer).unwrap()
     }

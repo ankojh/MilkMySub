@@ -842,6 +842,29 @@ fn a_shared_pool_has_one_schedule() {
 }
 
 #[test]
+fn go_without_reported_limits_does_not_ask_for_a_sign_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(FakeClock::new(clock_time("05:50")));
+    let open = Cli::new(ProviderId::OpenCode, 0, &clock);
+    let app = app(dir.path(), &clock, &[&open]);
+    let why = |missing: &str| {
+        for field in ["account", "label", "plan", "pools"] {
+            open.set(&format!("/{field}"), json!({ "missing": missing }));
+        }
+        open.set("/auth", json!({"known": "other"}));
+        app.refresher.refresh(ProviderId::OpenCode).unwrap().wait();
+        let unplanned = app.schedules.view().unplanned;
+        assert_eq!(unplanned.len(), 1);
+        unplanned[0].why.reason
+    };
+    let go = why("unsupported");
+    assert_eq!(go, "OpenCode does not report your Go plan or its limits.");
+    // Only other providers are saved in OpenCode.
+    let others = why("not_applicable");
+    assert_eq!(others, "The CLI is not signed in with a subscription.");
+}
+
+#[test]
 fn every_mistake_is_named_and_nothing_is_saved() {
     let desk = desk().on();
     let before = desk.app.subscription(desk.pool());
