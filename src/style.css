@@ -75,7 +75,7 @@ body { margin: 0; }
   -webkit-mask: url("./edge.svg") repeat-y; mask: url("./edge.svg") repeat-y;
 }
 header { font: 1.9rem/1 Caprasimo, serif; letter-spacing: -.01em; }
-.mark { display: block; margin-bottom: 18px; padding: 12px 12px 0; background: var(--stall); border-radius: 26px; overflow: hidden; }
+.mark { display: block; margin-bottom: 18px; padding: 14px; background: var(--stall); border-radius: 26px; overflow: hidden; }
 .mark svg { display: block; width: 100%; }
 nav { display: grid; gap: 4px; margin: 30px 0 auto; }
 nav a { display: block; padding: 11px 18px; color: #fff; font-size: 1.1rem; font-weight: 650; text-decoration: none; border-radius: 14px; }
@@ -166,7 +166,7 @@ p.status { margin: 14px 0 0; color: var(--ink); font-size: 1.1rem; font-weight: 
 .notice :is(p, small, dt, li) { color: inherit; }
 .notice :is(h3, h4) { margin-top: 0; }
 .intro { display: grid; grid-template-columns: minmax(200px, 340px) minmax(0, 1fr); align-items: center; gap: 12px clamp(28px, 4vw, 64px); padding: 0 44px 0 0; overflow: hidden; }
-.intro .stall { align-self: stretch; display: grid; place-items: end center; padding: 20px 20px 0; background: var(--stall); border-right: 2px solid var(--edge); }
+.intro .stall { align-self: stretch; display: grid; place-items: center; padding: 20px; background: var(--stall); border-right: 2px solid var(--edge); }
 .intro .stall svg { display: block; width: 100%; }
 .intro > div:last-child { padding: 36px 0; }
 .intro h2 { font-size: clamp(1.7rem, 2.6vw, 2.3rem); }
@@ -285,19 +285,22 @@ fieldset small { margin-top: 6px; }
 .queue ol h3 { margin: 0; color: var(--ink); }
 .queue pre { max-height: 24em; overflow: auto; }
 
-/* The cow takes a few sips when the page opens, and more under the pointer. */
+/* The kitten milks a few times when the page opens, and again under the pointer. */
 @media (prefers-reduced-motion: no-preference) {
-  .cow :where(.head, .ear, .eye, .milk) { animation: 2.4s ease-in-out 2; transform-box: fill-box; }
-  .cow:hover :is(.head, .ear, .eye, .milk) { animation-iteration-count: infinite; }
-  .cow .head { animation-name: sip; }
-  .cow .ear { animation-name: twitch; transform-origin: right; }
-  .cow .eye { animation-name: blink; transform-origin: center; }
-  .cow .milk { animation-name: drink; transform-origin: bottom; }
+  .cow :where(.paw, .jet, .udder, .splash, .tail) { animation: .6s ease-in-out 6; transform-box: fill-box; }
+  .cow:hover :is(.paw, .jet, .udder, .splash, .tail) { animation-iteration-count: infinite; }
+  .cow .paw { animation-name: tug; }
+  .cow .jet { animation-name: jet; transform-origin: top; }
+  .cow :is(.paw, .jet):nth-of-type(even) { animation-delay: .3s; }
+  .cow .udder { animation-name: jiggle; transform-origin: top; }
+  .cow .splash { animation-name: splash; }
+  .cow .tail { animation-name: swish; animation-duration: 1.8s; animation-iteration-count: 2; transform-origin: left top; }
 }
-@keyframes sip { 30%, 60% { transform: translateY(2px); } }
-@keyframes twitch { 0%, 66%, 82%, 100% { transform: none; } 74% { transform: rotate(9deg); } }
-@keyframes blink { 0%, 74%, 82%, 100% { transform: none; } 78% { transform: scaleY(.1); } }
-@keyframes drink { 25% { transform: none; } 65%, 75% { transform: scaleY(.6); } }
+@keyframes tug { 50% { transform: translateY(4px); } }
+@keyframes jet { 0%, 60%, 100% { transform: none; } 80% { transform: scaleY(.3); } }
+@keyframes jiggle { 50% { transform: scale(1.03, .95); } }
+@keyframes splash { 50% { transform: translateY(-4px); } }
+@keyframes swish { 50% { transform: rotate(-12deg); } }
 
 /* Smaller windows */
 @media (max-width: 1100px) {
@@ -311,7 +314,7 @@ fieldset small { margin-top: 6px; }
   .side { position: relative; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 14px 20px; }
   .side::after { display: none; }
   header { display: flex; align-items: center; gap: 12px; font-size: 1.5rem; }
-  .mark { width: 54px; margin: 0; padding: 5px 5px 0; border-radius: 14px; }
+  .mark { width: 54px; margin: 0; padding: 5px; border-radius: 14px; }
   nav { display: flex; flex-wrap: wrap; margin: 0; }
   nav a { padding: 7px 13px; font-size: 1rem; }
   footer { margin-left: auto; padding: 0; }
@@ -326,7 +329,7 @@ fieldset small { margin-top: 6px; }
 }
 @media (min-width: 861px) and (max-height: 660px) {
   .side { padding-top: 18px; }
-  .mark { width: 84px; margin-bottom: 10px; padding: 7px 7px 0; border-radius: 18px; }
+  .mark { width: 84px; margin-bottom: 10px; padding: 7px; border-radius: 18px; }
   nav { margin-top: 14px; }
   nav a { padding: 6px 18px; }
 }

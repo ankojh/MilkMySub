@@ -11,9 +11,9 @@ import { Schedules } from "./Schedule";
 import { Providers, Setup } from "./Setup";
 
 const pages = [
-  ["Overview", "You paid for the whole carton. Finish it.", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
-  ["Schedule", "Rise and moo.", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
-  ["Activity", "All the moos that are fit to print.", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
+  ["Overview", "Somebody has to milk it.", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
+  ["Schedule", "The early kitten gets the fresh milk.", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
+  ["Activity", "Who milked what, when, and how it went.", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
   ["Settings", "Keep the barn tidy.", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
 ];
 
