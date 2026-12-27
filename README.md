@@ -62,6 +62,20 @@ cargo fetch --locked
 
 Start the desktop app with **`npm run dev`**. It can run offline after installation. Allow local loopback on 127.0.0.1 port 1420 and close any previous development server using that port. Use Tab and Enter to switch pages. If the footer cannot read the Rust version, refocus the window to retry or restart the app. `npm run dev` does not build the status line helper. Run `cargo build --workspace` once to try its setup.
 
+## Run one prompt
+
+`scripts/milk.sh` runs one prompt with the subscription of Codex, Claude Code or OpenCode Go. You start it yourself. The app does not use it, and it does not check what is left of your allowance.
+
+```sh
+scripts/milk.sh codex ~/Projects/app "Add a CSV export and test it"
+scripts/milk.sh claude ~/Projects/app - --minutes 20 < task.md
+scripts/milk.sh opencode ~/Data/sales "Join the files into all.csv" --model opencode-go/kimi-k3
+```
+
+It needs macOS or Linux and a CLI that is signed in. In a Git repository the work happens in a new worktree that starts from the last commit. Any other folder is changed directly. It stops after 40 minutes, or after `--minutes`. It ignores OpenAI and Anthropic API keys in your environment, because those cost extra. It cannot see whether paid credits, extra usage or Use balance are on, so switch them off with the provider first.
+
+**Nobody approves commands while it runs.** Codex can write only in the working folder and in temporary folders. Claude Code decides with its auto mode. OpenCode has no sandbox here and approves everything that your settings do not deny.
+
 ## Verify
 
 Run **`npm run verify`** for Rust formatting, TypeScript, Vite, UI tests, Clippy, Rust tests and a debug desktop build with embedded assets. This produces an executable under `target/debug` without bundling an installer. [GitHub Actions](https://github.com/ankojh/MilkMySub/actions/workflows/verify.yml) runs the same command for pull requests and pushes to main on Linux, macOS and Windows.
