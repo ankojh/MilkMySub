@@ -241,6 +241,71 @@ fn an_unknown_layout_is_not_guessed() {
     }
 }
 
+/// The answers of 2.2.7, signed in with a Go key and with keys from the
+/// environment. The credential's ID is made up.
+#[test]
+fn version_2_is_read_as_json() {
+    let go = json!([{ "id": "opencode-go", "name": "OpenCode Go", "connections": [
+        { "type": "credential", "id": "cred_private", "label": "OpenCode Go", "method": "key" }
+    ] }]);
+    let environment = json!([
+        { "id": "opencode-go", "name": "OpenCode Go",
+          "connections": [{ "type": "env", "name": "OPENCODE_API_KEY" }] },
+        { "id": "openai", "name": "OpenAI",
+          "connections": [{ "type": "env", "name": "OPENAI_API_KEY" }] },
+        { "id": "opencode", "name": "OpenCode Console", "connections": [{
+            "type": "env", "name": "OPENCODE_API_KEY",
+            "status": { "status": "needs_auth", "message": "Reconnect OpenCode Console to continue" }
+        }] },
+    ]);
+    let fake = Fake::new("opencode v2.2.7");
+    let listed = |go, zen, others: &[&str]| {
+        let others = others.iter().map(|&name| name.into()).collect();
+        Some(Listed { go, zen, others })
+    };
+    for (answer, expected) in [
+        (json!([]), None),
+        (go.clone(), listed(true, false, &[])),
+        (environment, listed(true, true, &["OpenAI"])),
+        (json!([{ "id": "x", "name": "X", "connections": [] }]), None),
+    ] {
+        fake.answer(0, &answer.to_string());
+        let (snapshot, seen) = fake.read();
+        assert_eq!(seen, expected);
+        let signed_out = snapshot.auth == Field::Known(Auth::SignedOut);
+        assert_eq!(signed_out, expected.is_none());
+        let checked = fake.open_code.check();
+        assert_eq!(checked.version.as_deref(), Some("2.2.7"));
+        let text = to_string(&checked).unwrap();
+        assert!(
+            !text.contains("private") && !text.contains("_KEY"),
+            "{text}"
+        );
+    }
+    for (code, output) in [
+        (1, go.to_string()),
+        (0, String::new()),
+        (0, "{}".into()),
+        (
+            0,
+            "OpenCode Go  OpenCode Go                 stored\n".into(),
+        ),
+        (0, list(&[GO], &[])),
+        (
+            0,
+            json!([{ "id": "opencode-go", "name": "OpenCode Go" }]).to_string(),
+        ),
+        (
+            0,
+            json!([{ "name": "OpenCode Go", "connections": [{}] }]).to_string(),
+        ),
+    ] {
+        fake.answer(code, &output);
+        let failed = Answer::Failed(AdapterError::IncompatibleCli);
+        assert_eq!(fake.open_code.check().answer, failed, "{output:?}");
+    }
+}
+
 #[test]
 fn a_moving_reset_is_no_reason_to_start() {
     let read = |now: UtcInstant, reset: UtcInstant, percent: Value, status: &str| {
@@ -347,7 +412,8 @@ fn the_window_gets_the_recorded_payloads() {
     record("missing", missing);
 
     let fake = Fake::new("9.9.9");
-    fake.answer(0, &list(&[GO], &[]));
+    let go = json!([{ "id": "opencode-go", "name": "OpenCode Go", "connections": [{}] }]);
+    fake.answer(0, &go.to_string());
     let untested = fake.open_code.check();
     assert_eq!(untested.sign_in.evidence, Evidence::Untested);
     record("untested", untested);

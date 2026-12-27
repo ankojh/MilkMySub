@@ -117,6 +117,38 @@ fn a_node_script_runs_with_the_node_beside_it() {
     assert_eq!(found.version.as_deref(), Some("1.2.3"));
 }
 
+/// A shim of mise links to mise itself, which would answer as the CLI.
+#[cfg(unix)]
+#[test]
+fn a_shim_that_needs_its_name_is_passed_over_for_the_real_cli() {
+    use std::os::unix::fs::symlink;
+    let home = Home::new();
+    let mise = home.install(".local/bin/mise");
+    let shim = home.path.join(".local/share/mise/shims/opencode");
+    fs::create_dir_all(shim.parent().unwrap()).unwrap();
+    symlink(&mise, &shim).unwrap();
+    let catalog = home.catalog();
+    let broken = Unusable::Broken(Problem::UnknownWrapper);
+    assert_eq!(catalog.executable(OpenCode).unwrap_err(), broken);
+    assert_eq!(catalog.locate(OpenCode, &shim).unwrap_err(), broken);
+
+    // A newer Node without the CLI, and a link to the version that has it.
+    let node = home.path.join(".local/share/mise/installs/node");
+    let real = home.install(".local/share/mise/installs/node/22.21.1/bin/opencode");
+    fs::create_dir_all(node.join("24.22.0/bin")).unwrap();
+    symlink(node.join("22.21.1"), node.join("22")).unwrap();
+    // Versions are listed once, when the app starts.
+    let catalog = home.catalog();
+    let ready: Vec<_> = discover(&catalog, &|| false)
+        .into_iter()
+        .filter(|found| found.status == Status::Ready)
+        .collect();
+    assert_eq!(ready.len(), 1);
+    assert!(ready[0].in_use && ready[0].resolved == real);
+    assert_eq!(starts(&real), 1);
+    assert_eq!(starts(&mise), 0);
+}
+
 /// Runs everywhere, because the wrapper is read as text and never executed.
 #[test]
 fn a_windows_wrapper_runs_its_script_and_an_altered_one_is_refused() {

@@ -234,7 +234,7 @@ The tests use a fake clock and fake CLIs. One runs the app's own loop with a due
 The [providers crate](crates/providers/src/lib.rs) finds `codex`, `claude` and `opencode` in PATH and in known install folders, so a desktop session with a short PATH still finds them. It never reads shell startup files. Known folders are listed in [search.rs](crates/providers/src/search.rs).
 
 - A CLI in the current folder, a project folder or a place anyone can write to never runs, even when chosen explicitly. Any other CLI outside the known folders runs only after the user confirms its resolved path.
-- No shell is involved. Links are resolved. On Windows, npm and pnpm `.cmd` wrappers are read as text and replaced by the program and script they name. A wrapper that differs from the known forms is refused.
+- No shell is involved. Links are resolved. A shim of mise, Volta or snap links to the manager itself, so it is refused. CLIs installed with npm under a Node version of mise are found directly. On Windows, npm and pnpm `.cmd` wrappers are read as text and replaced by the program and script they name. A wrapper that differs from the known forms is refused.
 - Only `--version` runs during discovery, with a deadline. The version is remembered until the file changes. If a chosen CLI disappears, the app reports it and does not switch to another one.
 - Each run gets an empty working folder, a short list of environment variables without API keys, an output limit and a deadline. Timeout, cancellation and exit end the whole process tree through a process group on Unix and a job object on Windows. On Unix, a descendant that starts its own session can escape.
 - Diagnostics hold only provider, operation, outcome, elapsed time and version. Raw output stays in memory.
@@ -245,7 +245,7 @@ Reading Codex starts `codex app-server`. Reading never starts a thread, a turn o
 
 Reading Claude Code runs `claude auth status --json`. Limits come from `milkmysub-status-line`, a small program next to the app that Claude Code runs with its status line once the user has confirmed a preview. It keeps two limits in `status-line` inside the application data directory and drops the rest of its input. [How it works, and how to remove it](docs/providers/claude-code.md#how-the-app-reads-it).
 
-Reading OpenCode runs `opencode auth list`. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
+Reading OpenCode runs `opencode auth list`, from version 2 as JSON. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 
 Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts, and the function that starts a CLI [refuses to send](#send-decision) with one that is not.
 

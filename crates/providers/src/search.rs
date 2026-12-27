@@ -124,6 +124,7 @@ impl Search {
         );
         for (parent, bin) in [
             (".nvm/versions/node", "bin"),
+            (".local/share/mise/installs/node", "bin"),
             (".local/share/fnm/node-versions", "installation/bin"),
             (".fnm/node-versions", "installation/bin"),
             (

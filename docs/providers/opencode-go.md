@@ -36,8 +36,10 @@ Unless disconnected, this provider is checked when you open setup or Settings an
 
 The app lists providers with `opencode auth list`. It never opens the credential file.
 
+From version 2 it runs `opencode auth list --format json --standalone`. Seen with 2.2.7 on macOS, signed in with a Go key: the plain list has another layout, and without `--standalone` the command leaves a background server running. The app uses the ID and name of each provider and whether it has a connection. It drops the credential's ID, label and method. Version 2 can only be read. A start still needs the tested version.
+
 - **Shown:** the names of saved providers, with Go, OpenCode Zen (listed as "OpenCode") and other providers kept apart. The file's location and the kind of login are dropped.
-- **Checked:** each block of the list ends with a count. The login kind must follow each name in another text style, so that it is never taken for part of the name. If the count or the layout does not match, the app says that it cannot read the answer.
+- **Checked in version 1:** each block of the list ends with a count. The login kind must follow each name in another text style, so that it is never taken for part of the name. If the count or the layout does not match, the app says that it cannot read the answer.
 - **Not seen:** keys set only as environment variables. The app starts every CLI without them.
 - **Not reported:** subscription, plan, limits and Use balance. The app shows them as unavailable and never estimates them from `opencode stats`.
 

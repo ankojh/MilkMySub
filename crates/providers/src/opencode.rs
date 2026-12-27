@@ -171,9 +171,24 @@ fn providers(
     for_start: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Outcome<Listed> {
+    // Version 2 prints another layout and has JSON, which version 1 rejects.
+    // Without `--standalone` it leaves a server running after the answer.
+    let major = executable.version().and_then(|v| v.split('.').next());
+    let json = major
+        .and_then(|n| n.parse().ok())
+        .is_some_and(|n: u32| n >= 2);
+    if json && for_start {
+        return Err(AdapterError::IncompatibleCli);
+    }
+    let args: &[&str] = if json {
+        &["auth", "list", "--format", "json", "--standalone"]
+    } else {
+        &["auth", "list"]
+    };
+    let args: Vec<_> = args.iter().map(Into::into).collect();
     let call = Call {
         operation: Operation::ReadAccount,
-        args: &["auth".into(), "list".into()],
+        args: &args,
         input: b"",
         timeout: Duration::from_secs(10),
         max_output: 256 * 1024,
@@ -182,7 +197,12 @@ fn providers(
     let output = result.map_err(|error| unanswered(error.outcome))?;
     let listed = Some(output)
         .filter(|output| output.code == Some(0))
-        .and_then(|output| listed(std::str::from_utf8(&output.stdout).ok()?, for_start))
+        .and_then(|output| {
+            if json {
+                return listed_json(&output.stdout);
+            }
+            listed(std::str::from_utf8(&output.stdout).ok()?, for_start)
+        })
         .ok_or(AdapterError::IncompatibleCli)?;
     Ok(listed)
 }
@@ -348,6 +368,25 @@ fn listed(output: &str, for_start: bool) -> Option<Listed> {
         }
     }
     (stored && names == 0).then_some(listed)
+}
+
+/// Reads the list of version 2. IDs tell OpenCode's own services apart, because
+/// their names have changed. Of the connections only their presence counts.
+fn listed_json(output: &[u8]) -> Option<Listed> {
+    let mut listed = Listed::default();
+    for item in serde_json::from_slice::<Vec<Value>>(output).ok()? {
+        let name = plain(item["name"].as_str()?)?;
+        if item["connections"].as_array()?.is_empty() {
+            continue;
+        }
+        match item["id"].as_str()? {
+            "opencode-go" => listed.go = true,
+            "opencode" => listed.zen = true,
+            _ if listed.others.contains(&name) => {}
+            _ => listed.others.push(name),
+        }
+    }
+    Some(listed)
 }
 
 /// The texts between the style codes, without the empty ones.

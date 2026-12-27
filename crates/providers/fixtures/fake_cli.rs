@@ -108,7 +108,11 @@ fn main() {
             Err(_) => println!("fake-cli 1.2.3"),
         },
         Some("app-server") => serve(&me),
-        Some("auth") if args[1..] == ["status", "--json"] || args[1..] == ["list"] => {
+        Some("auth")
+            if args[1..] == ["status", "--json"]
+                || args[1..] == ["list"]
+                || args[1..] == ["list", "--format", "json", "--standalone"] =>
+        {
             let script = fs::read_to_string(me.with_extension("auth")).unwrap();
             let (code, answer) = script.split_once('\n').unwrap();
             print!("{answer}");

@@ -255,6 +255,14 @@ impl Inspected {
     }
 }
 
+/// One program behind the commands of many tools. It picks the tool by the name
+/// it is started with, which is lost once the link is resolved: it would then
+/// answer in place of the CLI.
+fn dispatches(file: &Path) -> bool {
+    let name = file.file_stem().and_then(|name| name.to_str());
+    matches!(name, Some("mise" | "volta-shim" | "snap"))
+}
+
 /// Resolve one file without running it.
 pub(crate) fn inspect(search: &Search, provider: ProviderId, found: &Path) -> Inspected {
     resolve(search, provider, found).unwrap_or(Inspected::Absent)
@@ -267,7 +275,7 @@ fn resolve(search: &Search, provider: ProviderId, found: &Path) -> Option<Inspec
     if trust == Trust::Unsafe {
         return Some(Inspected::Unsafe);
     }
-    let Some(target) = target(&file) else {
+    let Some(target) = target(&file).filter(|_| !dispatches(&file)) else {
         return Some(Inspected::Broken(file, Problem::UnknownWrapper));
     };
     let (kind, resolved) = match target {
