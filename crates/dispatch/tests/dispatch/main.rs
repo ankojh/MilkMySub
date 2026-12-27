@@ -92,6 +92,8 @@ pub struct Cli {
     reads: AtomicUsize,
     /// Requests that went out.
     requests: AtomicUsize,
+    /// The fake clock time for each request that reached the adapter.
+    invoked_at: Mutex<Vec<UtcInstant>>,
     messages: Mutex<Vec<String>>,
     reading: Mutex<Option<Hook>>,
     sending: Mutex<Option<Hook>>,
@@ -109,6 +111,7 @@ impl Cli {
             execute: true,
             reads: AtomicUsize::new(0),
             requests: AtomicUsize::new(0),
+            invoked_at: Mutex::default(),
             messages: Mutex::default(),
             reading: Mutex::default(),
             sending: Mutex::default(),
@@ -194,6 +197,7 @@ impl Adapter for Cli {
         assert_eq!(request.pool, self.pool());
         let receipt = (*self.receipt.lock().unwrap())?;
         self.requests.fetch_add(1, SeqCst);
+        self.invoked_at.lock().unwrap().push(self.clock.now());
         self.messages.lock().unwrap().push(request.message.into());
         call(&self.sent);
         Ok(receipt)
@@ -493,6 +497,29 @@ fn the_loop_wakes_and_stops() {
     bench.app.dispatcher.stop();
     bench.app.dispatcher.settle();
     bench.app.at("2026-01-02T06:00:00Z");
+    assert_eq!(bench.codex.requests(), 1);
+}
+
+#[test]
+fn a_paused_loop_waits_without_reads_then_wakes_and_stops() {
+    let bench = bench();
+    bench.app.pause();
+    let reads = bench.codex.reads();
+    let (sent, wait) = mpsc::channel();
+    let sent = Mutex::new(sent);
+    hook(&bench.codex.sent, move || {
+        sent.lock().unwrap().send(()).unwrap()
+    });
+    bench.app.dispatcher.start().unwrap();
+    assert!(wait.recv_timeout(Duration::from_millis(100)).is_err());
+    assert_eq!((bench.codex.reads(), bench.codex.requests()), (reads, 0));
+
+    *bench.app.paused.lock().unwrap() = Box::new(|| Some(false));
+    bench.clock.set_wall(clock_time("06:00"));
+    bench.app.dispatcher.wake();
+    wait.recv_timeout(Duration::from_secs(10)).unwrap();
+    bench.app.dispatcher.stop();
+    bench.app.dispatcher.settle();
     assert_eq!(bench.codex.requests(), 1);
 }
 

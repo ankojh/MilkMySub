@@ -22,7 +22,7 @@ A supported Codex subscription can receive one short message without opening a p
 
 - [x] Capture the fake CLI arguments, environment names, and working directory. Assert a single invocation, no project access, no key injection, and no shell interpretation.
 - [x] Test API credentials in the environment, a conflicting profile, unsupported flags, interaction prompts, throttling, and timeout after transmission.
-- [ ] Simulate a successful CLI exit with no new meter. Show an unconfirmed start and do not retry. *Tested: one request, reported as accepted without a new reset. Open: no screen shows a start yet (MMS-018, MMS-019).*
+- [x] Simulate a successful CLI exit with no new meter. Show an unconfirmed start and do not retry. The [Codex test](../../crates/providers/tests/codex.rs) checks one send. The [Activity test](../../src/Activity.test.tsx) checks that the reset shows “Not observed”.
 - [x] Provide an opt-in live smoke procedure with the required subscription controls and a check for a reported reset. Keep it out of automatic CI. *[Written](../../docs/providers/codex-live-start.md), never run.*
 
 ## Reference

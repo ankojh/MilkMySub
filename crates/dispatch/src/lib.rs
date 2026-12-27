@@ -283,6 +283,18 @@ struct Table {
     woken: bool,
 }
 
+impl Table {
+    fn wait_for_wake(&self, paused: Option<bool>) -> bool {
+        self.recovered
+            && self.workers == 0
+            && paused == Some(true)
+            && !self
+                .entries
+                .iter()
+                .any(|entry| matches!(entry.phase, Phase::Again(_)))
+    }
+}
+
 pub struct Dispatcher {
     host: Host,
     table: Mutex<Table>,
@@ -323,11 +335,21 @@ impl Dispatcher {
         let work = move || {
             while !this.stopped() {
                 let delay = this.tick();
+                // Host callbacks can take other locks. A wake during this
+                // check stays recorded in the table until we consume it.
+                let paused = (this.host.paused)();
                 let idle = |table: &mut Table| !table.woken && !this.stopped();
-                let waited = this
-                    .changed
-                    .wait_timeout_while(locked(&this.table), delay, idle);
-                waited.unwrap_or_else(|e| e.into_inner()).0.woken = false;
+                let table = locked(&this.table);
+                // A pending retry still has a claim to close on pause.
+                let mut table = if table.wait_for_wake(paused) {
+                    this.changed
+                        .wait_while(table, idle)
+                        .unwrap_or_else(|e| e.into_inner())
+                } else {
+                    let waited = this.changed.wait_timeout_while(table, delay, idle);
+                    waited.unwrap_or_else(|e| e.into_inner()).0
+                };
+                table.woken = false;
             }
         };
         thread::Builder::new().spawn(work).map(drop)
@@ -550,5 +572,22 @@ impl Dispatcher {
     /// For a claim that was never sent.
     fn close(&self, pool: PoolId, id: AttemptId, reason: Reason) {
         self.save(pool, id, State::Skipped, reason);
+    }
+}
+
+#[cfg(test)]
+mod wait_tests {
+    use super::Table;
+
+    #[test]
+    fn only_a_recovered_idle_and_confirmed_pause_waits_without_a_timeout() {
+        let mut table = Table::default();
+        assert!(!table.wait_for_wake(Some(true)), "retry recovery");
+        table.recovered = true;
+        assert!(!table.wait_for_wake(None), "check unknown state again");
+        assert!(!table.wait_for_wake(Some(false)), "check active deadlines");
+        assert!(table.wait_for_wake(Some(true)), "no timer while paused");
+        table.workers = 1;
+        assert!(!table.wait_for_wake(Some(true)), "finish active work");
     }
 }

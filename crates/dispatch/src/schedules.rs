@@ -280,7 +280,7 @@ impl Schedules {
 
     /// For [`crate::Host::plans`]: complete, confirmed and not switched off.
     pub fn plans(&self) -> Vec<Setup> {
-        self.settle();
+        self.retry_disables();
         let saved = self.store(|store| store.plans()).unwrap_or_default();
         let off = locked(&self.off);
         saved
@@ -295,7 +295,9 @@ impl Schedules {
     }
 
     /// Saves what was switched off while the store did not take it.
-    fn settle(&self) {
+    /// Desktop maintenance calls this even when dispatch is paused and the
+    /// window is hidden. With no pending change it never opens the store.
+    pub fn retry_disables(&self) {
         let mut off = locked(&self.off);
         if off.all && self.store(|store| store.disable_plans(None)).is_ok() {
             *off = Off::default();
@@ -307,7 +309,7 @@ impl Schedules {
     }
 
     pub fn view(&self) -> View {
-        self.settle();
+        self.retry_disables();
         let sources = self.sources.refresher.subscriptions().subscriptions;
         let zone = (self.sources.zone)().and_then(|zone| find_zone(&zone));
         let read = self.store(|store| {
@@ -573,7 +575,7 @@ impl Schedules {
 
     /// Everything that is needed to change one saved schedule.
     fn saved(&self, pool: PoolId, base: u32) -> Result<(Saved, Current), Refused> {
-        self.settle();
+        self.retry_disables();
         let all = self.store(|store| store.plans())?;
         let saved = all.into_iter().find(|saved| saved.pool == pool);
         let saved = saved.filter(|saved| saved.schedule.revision == base);
@@ -610,7 +612,7 @@ impl Schedules {
                 None => off.all = true,
             }
         }
-        self.settle();
+        self.retry_disables();
     }
 
     /// Skips the request of the workday that comes next.

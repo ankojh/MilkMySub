@@ -21,7 +21,7 @@ The release has a repeatable test that covers the complete path from installatio
 
 ## Acceptance tests
 
-- [ ] A virtual workweek runs without waiting in real time. Verify dates, estimated wait, actual invocation times, and attempts per pool.
+- [x] A virtual workweek runs without waiting in real time. Verify dates, estimated wait, actual invocation times, and attempts per pool.
 - [ ] Run the matrix on all three OS families. A failing provider must leave healthy providers usable. A blocked case must launch zero model calls.
 - [ ] Test a build with no CLI installed. Test first launch offline, a fresh sign-in, a crash after sending, and recovery without a duplicate.
-- [ ] Supply a manual release checklist for a consenting test account. Only advertise automatic starts for combinations with evidence. If no real provider can start safely, report the scheduler milestone as blocked.
+- [x] Supply a [manual release checklist](../../docs/release-verification.md#manual-release-checklist) for a consenting test account. Only advertise automatic starts for combinations with evidence. If no real provider can start safely, report the scheduler milestone as blocked.

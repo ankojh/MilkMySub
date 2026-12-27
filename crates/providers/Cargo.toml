@@ -16,6 +16,10 @@ uuid = { version = "1", features = ["serde", "v5"] }
 
 [dev-dependencies]
 mms-domain = { path = "../domain", features = ["fake-permission"] }
+mms-dispatch = { path = "../dispatch" }
+mms-refresh = { path = "../refresh" }
+mms-scheduler = { path = "../scheduler" }
+mms-storage = { path = "../storage" }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"

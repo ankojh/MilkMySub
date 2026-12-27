@@ -2022,7 +2022,11 @@ name = "mms-providers"
 version = "0.1.0"
 dependencies = [
  "dunce",
+ "mms-dispatch",
  "mms-domain",
+ "mms-refresh",
+ "mms-scheduler",
+ "mms-storage",
  "process-wrap",
  "serde",
  "serde_json",

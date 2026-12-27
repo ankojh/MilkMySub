@@ -147,6 +147,71 @@ fn a_three_hour_estimate_gives_seven_and_saves_an_hour() {
 }
 
 #[test]
+fn a_virtual_workweek_keeps_healthy_providers_running_when_one_cli_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(FakeClock::new(instant("2026-01-05T05:50:00Z")));
+    let codex = Cli::new(CODEX, 0, &clock);
+    let claude = Cli::new(ProviderId::ClaudeCode, 1, &clock);
+    for cli in [&codex, &claude] {
+        cli.set(
+            &format!("{WEEKLY}/reset_at"),
+            json!({"known": "2026-01-12T00:00:00Z"}),
+        );
+    }
+    let app = app(dir.path(), &clock, &[&codex, &claude]);
+    app.saved.store(true, SeqCst);
+    for cli in [&codex, &claude] {
+        let pool = cli.pool();
+        let mut form = app.subscription(pool).form;
+        form.weekdays = [true, true, true, true, true, false, false];
+        form.end = "18:00".into();
+        form.active_minutes = "180".into();
+        app.save(pool, &form);
+        app.enable(pool).unwrap();
+    }
+    let preview = app.current(codex.pool()).preview.unwrap();
+    *claude.error.lock().unwrap() = Some(AdapterError::Offline);
+    app.tick();
+    let mut expected = vec![];
+    for (offset, day) in preview.days.iter().take(5).enumerate() {
+        let date = date!(2026 - 01 - 05) + time::Duration::days(offset as i64);
+        assert_eq!(day.date, date.to_string());
+        let estimate = day.estimate.as_ref().unwrap();
+        assert_eq!(estimate.regular.wait_minutes, 180);
+        assert_eq!(estimate.scheduled.wait_minutes, 120);
+        assert_eq!(estimate.saved_minutes, 60);
+        let start = format!("{date}T07:00:00Z");
+        assert_eq!(day.request.as_ref().unwrap().at, instant(&start));
+        expected.push(instant(&start));
+        let reset = instant(&format!("{date}T12:00:00Z"));
+        *codex.receipt.lock().unwrap() = Ok(Receipt::Accepted {
+            reset_at: Some(reset),
+        });
+        let reads = claude.reads();
+        app.at(&start).at(&format!("{date}T07:11:00Z"));
+        assert!(claude.reads() > reads, "no offline check on {date}");
+        app.store(|store| {
+            for (cli, state) in [(&codex, State::Accepted), (&claude, State::Skipped)] {
+                let attempts = store.attempts(cli.pool(), date).unwrap();
+                assert_eq!(attempts.len(), 1);
+                let history = store.history(attempts[0]).unwrap();
+                assert_eq!(history.last().unwrap().state, state);
+                let observed = store.confirmed_reset(attempts[0]).unwrap();
+                if state == State::Accepted {
+                    assert_eq!(observed, Some(reset));
+                } else {
+                    assert_eq!(observed, None);
+                    assert!(history.iter().all(|step| step.state != State::Dispatching));
+                }
+            }
+        });
+    }
+    assert_eq!(expected.len(), 5);
+    assert_eq!(*codex.invoked_at.lock().unwrap(), expected);
+    assert_eq!((codex.requests(), claude.requests()), (5, 0));
+}
+
+#[test]
 fn a_schedule_from_before_is_incomplete_and_starts_nothing() {
     let desk = desk();
     let shown = desk.current();
@@ -431,10 +496,13 @@ fn switched_off_holds_without_the_store() {
     desk.app.at("07:00");
     assert_eq!(desk.codex.requests(), 0);
 
+    // The window stays closed and the dispatcher has no timer.
+    desk.app.pause();
     desk.sql("DROP TRIGGER full");
-    assert!(!desk.app.schedules.view().unsaved);
-    let saved = desk.app.store(|store| store.plans().unwrap());
-    assert!(!saved[0].enabled());
+    assert!(desk.app.store(|store| store.plans().unwrap()[0].enabled()));
+    desk.app.schedules.retry_disables();
+    assert!(!desk.app.store(|store| store.plans().unwrap()[0].enabled()));
+    *desk.app.paused.lock().unwrap() = Box::new(|| Some(false));
 
     // Without any store at all.
     desk.app.enable(desk.pool()).unwrap();

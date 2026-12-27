@@ -269,6 +269,7 @@ fn keep_fresh<R: Runtime>(app: AppHandle<R>, instance: instance::Instance) {
                 continue;
             }
             ticks = 0;
+            app.state::<Arc<mms_dispatch::Schedules>>().retry_disables();
             let active = app.get_webview_window("main").is_some_and(|window| {
                 window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(true)
             });

@@ -157,7 +157,7 @@ The window's tests use `fixtures/activity-v1.json` and `fixtures/reminders-v1.js
 
 The [loop](crates/dispatch/src/lib.rs) runs in the desktop app and starts nothing today. Without permission it stops before the claim, so there is no extra reading, no CLI and no ledger entry. Its plans are the complete schedules that the user confirmed, and none can be confirmed while sending is locked.
 
-- **When it wakes.** At the next start, after a change of settings, pause, sign-in or limits, and at least every 30 seconds to notice sleep, a changed clock or another time zone.
+- **When it wakes.** At the next start, after a change of settings, pause, sign-in or limits, and at least every 30 seconds to notice sleep, a changed clock or another time zone. When paused, the loop waits without a timer after recovery and after workers and pending retries finish. Resume wakes it to check the time and plans again. A failed recovery or an unknown pause state keeps the timed retry.
 - **Order.** Decide on what is known, claim the workday in the ledger, read the provider again, decide again, save "dispatching", ask for a pause once more, then send. If that save fails, nothing is sent. No database transaction is open while a CLI runs.
 - **Late starts.** A start may go out up to ten minutes late, and never after work begins. It is checked again in full. An older day is never caught up. After a restart beyond the ten minutes, a new plan may still choose a later time on the same day.
 - **Retries.** Only a reading that failed before anything was sent is tried again, after 5 seconds and then up to every minute, until the start is too late. A send is never repeated, whatever its result.
@@ -186,3 +186,5 @@ Reading Claude Code runs `claude auth status --json`. Limits come from `milkmysu
 Reading OpenCode runs `opencode auth list`. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 
 Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts, and the function that starts a CLI [refuses to send](#send-decision) with one that is not.
+
+The [release verification record](docs/release-verification.md) lists the three-OS evidence, open workflow tests and manual release checks.
