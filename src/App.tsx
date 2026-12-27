@@ -1,8 +1,8 @@
 import { Activity } from "./Activity";
+import { Cow } from "./Cow";
 import { DesktopControls } from "./DesktopControls";
 import { useEffect, useRef, useState } from "react";
 import { finishSetup, onFocus, readSetup, readStorageProblem, readVersion, type StorageProblem } from "./desktop";
-import { Milking } from "./Milking";
 import { Notices } from "./Notices";
 import { Overview } from "./Overview";
 import { Queue, QueueSettings } from "./Queue";
@@ -11,9 +11,9 @@ import { Schedules } from "./Schedule";
 import { Providers, Setup } from "./Setup";
 
 const pages = [
-  ["Overview", "Squeeze every drop you already pay for.", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
-  ["Schedule", "The early hand gets the fresh milk.", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
-  ["Activity", "Who got milked, when, and how it went.", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
+  ["Overview", "You paid for the whole carton. Finish it.", "No subscriptions connected", "Usage and reset times appear here once you connect a provider. You can explore the app without signing in."],
+  ["Schedule", "Rise and moo.", "No schedule set", "Connect a provider first. Then you can plan its requests here. Opening this app won’t use your allowance."],
+  ["Activity", "All the moos that are fit to print.", "No activity yet", "Planned requests appear here with their time and result, and with the reason if one didn’t run."],
   ["Settings", "Keep the barn tidy.", "Providers", "MilkMySub reads the providers that are connected here when it opens and when your computer wakes up. While this window is visible, it also reads Codex every five minutes. It never signs you in or out."],
 ];
 
@@ -99,7 +99,7 @@ export function App() {
     <h2>{heading}</h2>
     <p>{description}</p>
   </section> : <section className="intro">
-    <div className="stall"><Milking close /></div>
+    <div className="stall"><Cow /></div>
     <div>
       <h2>{heading}</h2>
       <p>{description}</p>
@@ -109,7 +109,7 @@ export function App() {
   const controls = <DesktopControls page={title} />;
   return <>
     <div className="side">
-      <header><span className="mark"><Milking /></span>MilkMySub</header>
+      <header><span className="mark"><Cow /></span>MilkMySub</header>
       <nav aria-label="Main">
         {pages.map(([name]) => <a key={name} href={"#" + name.toLowerCase()}
           aria-current={title === name ? "page" : undefined}>{name}</a>)}

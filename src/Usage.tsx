@@ -48,7 +48,7 @@ const number = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 15 }
 
 /** How it stands in one or two words. The number beside it is the reading. */
 function moodOf(used: number, blocked: boolean) {
-  return blocked ? "Milked dry" : used < 25 ? "Full udder" : used < 75 ? "Flowing" : "Nearly dry";
+  return blocked ? "All gone" : used < 25 ? "Full glass" : used < 75 ? "Sipping" : "Last sips";
 }
 
 export function Usage({ meter, now, refresh, passive, resets }: {

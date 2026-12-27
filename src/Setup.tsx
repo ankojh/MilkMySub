@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Claude } from "./Claude";
 import { Codex } from "./Codex";
 import type { ProviderIdV1, SetupStateV1 } from "./contracts";
+import { Cow } from "./Cow";
 import { readSetup } from "./desktop";
-import { Milking } from "./Milking";
 import { OpenCode } from "./OpenCode";
 import { signedIn, useSubscriptions } from "./useSubscriptions";
 
@@ -32,7 +32,7 @@ export function Setup({ finish }: { finish: () => void }) {
   const any = useSubscriptions().subscriptions.some(signedIn);
   return <>
     <section className="intro">
-      <div className="stall"><Milking close /></div>
+      <div className="stall"><Cow /></div>
       <div>
       <h2>Connect your subscriptions</h2>
       <p>MilkMySub looks for Codex, Claude Code and OpenCode on this computer and uses the sign-in they already have. It sends no message and never asks for a password or key.</p>
