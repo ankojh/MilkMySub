@@ -20,7 +20,7 @@ The app can suggest a start time from past usage and explain the evidence behind
 
 ## Acceptance tests
 
-- [ ] Backtest synthetic regular, irregular, sparse, and interrupted weeks. Avoid using later observations to predict an earlier day.
-- [ ] A new provider or changed plan must fall back to a manual estimate. A single unusually heavy day must not dominate the result.
-- [ ] Verify that the model excludes auxiliary tasks and that clearing observations removes the estimate.
-- [ ] Show the sample count and the reason for each recommendation. Suppress a recommendation with no expected benefit.
+- [x] Backtest synthetic regular, irregular, sparse, and interrupted weeks. Avoid using later observations to predict an earlier day.
+- [x] A new provider or changed plan must fall back to a manual estimate. A single unusually heavy day must not dominate the result.
+- [x] Verify that the model excludes auxiliary tasks and that clearing observations removes the estimate.
+- [x] Show the sample count and the reason for each recommendation. Suppress a recommendation with no expected benefit.
