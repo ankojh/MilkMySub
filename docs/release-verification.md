@@ -8,11 +8,11 @@ CI runs `npm run verify` with synthetic data. It does not sign in or send a real
 
 | Platform | Automated evidence | Native and live evidence | Gap |
 | --- | --- | --- | --- |
-| Linux, Ubuntu 24.04 | [Verify run 52024790294](https://github.com/ankojh/MilkMySub/actions/runs/52024790294) passed at `31fe14f`. Signed-out CLI checks are in the [provider report](providers/README.md). | No signed-in provider trial recorded. | Native release walkthrough and idle measurement remain open. |
-| Windows | The same Verify run passed at `31fe14f`. | No native walkthrough or signed-in provider trial recorded. | First run, tray, permissions, idle measurement and live provider behavior remain open. |
-| macOS 26.7.3, arm64, Apple M5 Pro | Local `npm run verify` passed at `31fe14f` with Rust/Cargo 1.101.0, Node 24.22.0 and npm 11.19.1: 149 UI tests, 270 Rust tests, format, Clippy and Tauri debug build. The same CI run did not acquire a macOS runner. | No native walkthrough or signed-in provider trial recorded. | CI, first run, tray, permissions and live provider behavior remain open. See the idle measurement below. |
+| Linux, Ubuntu 24.04 | [Verify run 52051374154](https://github.com/ankojh/MilkMySub/actions/runs/52051374154) passed at `313d57c`: 161 UI tests and 321 Rust tests. Signed-out CLI checks are in the [provider report](providers/README.md). | No signed-in provider trial recorded. | Native release walkthrough and idle measurement remain open. |
+| Windows Server 2025, x64 | The same Verify run passed at `313d57c`: 161 UI tests and 314 Rust tests. | No native walkthrough or signed-in provider trial recorded. | First run, tray, permissions, idle measurement and live provider behavior remain open. |
+| macOS 26.7.3, arm64, Apple M5 Pro | The same checks passed locally on the code of `a0a3ae7` with Rust/Cargo 1.101.0, Node 24.22.0 and npm 11.19.1: 162 UI tests, 321 Rust tests, format, Clippy and Tauri debug build. The same Verify run passed at `313d57c` on the macOS 26 arm64 runner: 161 UI tests and 319 Rust tests. | No native walkthrough or signed-in provider trial recorded. | First run, tray, permissions and live provider behavior remain open. See the idle measurement below. |
 
-The CI result above predates changes made for MMS-020. Run the matrix again for the release revision. Record the run URL, revision, OS version and result here. A passed test with fake data is not a live provider result.
+These results are from 27 December 2026. The CI run includes all changes to the app up to MMS-025. MMS-026 added only documents, tests and a test helper. Run the matrix again for the release revision. Record the run URL, revision, OS version and result here. A passed test with fake data is not a live provider result.
 
 ## macOS idle measurement
 
@@ -33,7 +33,7 @@ On 27 December 2026, `npm run package` built an unsigned arm64 DMG on the Mac li
 | Windows x64 | Passed in CI | CI installed, reinstalled and uninstalled it. The login entry stayed during the upgrade steps and was removed at the end. Nobody has opened the app. | None. Signing is open. |
 | Linux x64 deb and AppImage | Passed in CI | Open | None planned. Use the checksums. |
 
-The [unsigned release build](https://github.com/ankojh/MilkMySub/actions/runs/52045520767) passed on 27 December 2026 for `e483a30`, including the check of the complete set. A signed build and the publication workflow have not run. Synthetic files showed that the package check refuses a changed file, another commit and an unsigned set. A [storage test](../crates/storage/src/tests.rs) upgrades a paused version 7 database with one pending and one uncertain request. Neither request repeats. The Linux test in [login.rs](../src-tauri/src/login.rs) replaces an old login entry in a temporary home. It passed in the Linux job of the [CI run for MMS-021](https://github.com/ankojh/MilkMySub/actions/runs/52044769436).
+The [unsigned release build](https://github.com/ankojh/MilkMySub/actions/runs/52045520767) passed on 27 December 2026 for `e483a30`, including the check of the complete set. These packages do not include MMS-022 to MMS-025. Build them again before a release. A signed build and the publication workflow have not run. Synthetic files showed that the package check refuses a changed file, another commit and an unsigned set. A [storage test](../crates/storage/src/tests.rs) upgrades a paused version 7 database with one pending and one uncertain request. Neither request repeats. The Linux test in [login.rs](../src-tauri/src/login.rs) replaces an old login entry in a temporary home. It passed in the Linux job of the [CI run for MMS-021](https://github.com/ankojh/MilkMySub/actions/runs/52044769436).
 
 ## Repeat the automated checks
 
