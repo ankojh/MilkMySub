@@ -19,6 +19,6 @@ A user can see another available subscription without sending any prompt or proj
 
 ## Acceptance tests
 
-- [ ] Test an available alternative, an account with stale data, a paid fallback, two aliases, and no remaining subscription.
-- [ ] A provider at its weekly limit must remain excluded even if the short period is full.
-- [ ] Inspect fake processes and network logs. Displaying recommendations must make zero generation requests and share no prompt data.
+- [x] Test an available alternative, an account with stale data, a paid fallback, two aliases, and no remaining subscription.
+- [x] A provider at its weekly limit must remain excluded even if the short period is full.
+- [x] Inspect fake processes and network logs. Displaying recommendations must make zero generation requests and share no prompt data.

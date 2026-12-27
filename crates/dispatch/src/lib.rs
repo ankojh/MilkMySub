@@ -15,6 +15,7 @@ mod remind;
 mod report;
 mod schedules;
 mod send;
+mod suggest;
 
 pub use activity::{Row, Rows};
 pub use form::{Form, Pause, Problem};
@@ -22,6 +23,7 @@ pub use learning::{Learning, Recommendation};
 pub use preview::{Check, Day, Estimate, Free, Moment, Preview, Stretch, Timeline};
 pub use remind::{Access, Choices, Chosen, Notice, Notifier, Reminder, Reminders};
 pub use schedules::{Current, Refused, Schedules, Sources, Subscription, Unplanned, Use, View};
+pub use suggest::{Available, Suggestions, Waiting};
 
 use mms_domain::{
     Field, Meter, Permission, PoolId, ProviderId, Schedule, StartEvidence, UtcInstant,

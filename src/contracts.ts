@@ -82,6 +82,15 @@ export const subscriptionsV1 = z.strictObject({
 });
 
 const providerId = z.enum(["codex", "claude_code", "open_code"]);
+const utc = z.iso.datetime();
+
+/** What else can be used during a wait. Nothing holds from its `until` on. */
+export const suggestionsV1 = z.strictObject({
+  waiting: z.array(z.strictObject({ provider: providerId, reset: utc.nullable(), until: utc })),
+  available: z.array(z.strictObject({
+    provider: providerId, reserve: z.int().min(0).max(100), read_at: utc, reset: utc.nullable(), until: utc,
+  })),
+});
 const cliProblem = z.strictObject({ broken: z.enum(["unknown_wrapper", "node_missing"]) });
 /** Why a CLI can’t be used. */
 export const unusableV1 = z.union([
@@ -143,7 +152,6 @@ export const setupV1 = z.strictObject({
 export const refusedV1 = z.enum(["outdated", "not_possible", "failed"]);
 
 const poolId = z.strictObject({ account, allowance: id });
-const utc = z.iso.datetime();
 /** `at` is exact. The rest is what a clock shows in the schedule’s zone. */
 const moment = z.strictObject({ at: utc, date: z.iso.date(), time: z.string() });
 const explanation = z.strictObject({ reason: z.string(), instead: z.string() });
@@ -267,6 +275,7 @@ export type OpenCodeV1 = z.infer<typeof openCodeV1>;
 export type SetupV1 = z.infer<typeof setupV1>;
 export type RefusedV1 = z.infer<typeof refusedV1>;
 export type SubscriptionsV1 = z.infer<typeof subscriptionsV1>;
+export type SuggestionsV1 = z.infer<typeof suggestionsV1>;
 export type ProblemV1 = z.infer<typeof adapterProblem>;
 export type SnapshotV1 = z.infer<typeof snapshotV1>;
 export type MeterV1 = z.infer<typeof meterV1>;

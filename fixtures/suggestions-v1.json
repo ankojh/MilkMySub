@@ -1,0 +1,1 @@
+{"available":[{"provider":"claude_code","read_at":"2026-01-01T05:50:00Z","reserve":10,"reset":"2026-01-08T00:00:00Z","until":"2026-01-01T06:00:00Z"}],"waiting":[{"provider":"codex","reset":"2026-01-01T09:00:00Z","until":"2026-01-01T06:00:00Z"}]}

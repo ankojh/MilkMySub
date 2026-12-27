@@ -26,7 +26,7 @@ export function useSubscriptions() {
       void listening.then(unlisten => unlisten?.());
     };
   }, [publish]);
-  return { subscriptions: state?.subscriptions ?? [], refresh };
+  return { subscriptions: state?.subscriptions ?? [], revision: state?.revision ?? 0, refresh };
 }
 
 export function signedIn({ snapshot }: Subscription) {

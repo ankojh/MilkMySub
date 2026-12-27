@@ -49,6 +49,21 @@ On Linux, the tray icon is optional. It needs an AppIndicator host and `libayata
    *Example 2, with simulated data. It is separate from example 1.*
 5. If you want a reminder, choose it in **Edit schedule**. Then send the first message yourself.
 
+## Use another subscription while you wait
+
+When a limit is used up, **Overview** shows **While you wait**. It names another connected subscription if its capacity is confirmed. It shows the reason, the time of the reading and the next reset. To check the provider, select its **setup in Settings** link. The app sends nothing and gives no information about your work to the provider.
+
+The app does not suggest a provider if:
+
+- one of its limits is used up or has reached your reserve
+- it shares the used up allowance
+- its reading is old, or a limit is not reported
+- its use can cost extra money, or the CLI does not report this.
+
+If no provider qualifies, the app shows the earliest confirmed reset. At this time, only Codex reports enough information for a suggestion. Plans have different sizes, so a percentage does not tell you how much work you can do.
+
+To hide the suggestions, select **Hide**. The app keeps this choice. To see them again, select **Show**.
+
 ## Estimate work time from history
 
 In **Schedule**, select **Compare with local history for this edit**. The app uses only readings on this computer. It sends nothing.

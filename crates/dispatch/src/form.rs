@@ -11,6 +11,8 @@ use time::{
 
 pub(crate) const DAY: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day]");
 const DAY_MINUTES: u16 = 24 * 60;
+/// What a new schedule keeps of every limit, in percent.
+pub(crate) const RESERVE: u8 = 10;
 const MOST_BREAKS: usize = 10;
 const MOST_DAYS_OFF: usize = 366;
 
@@ -89,7 +91,7 @@ impl Form {
             days_off: vec![],
             request: None,
             active_minutes: String::new(),
-            reserve: "10".into(),
+            reserve: RESERVE.to_string(),
             message: "hi".into(),
             reminder: false,
         }

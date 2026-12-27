@@ -34,6 +34,17 @@ pub struct Subscription {
     pub held: Vec<Held>,
 }
 
+impl Subscription {
+    /// Readings that are older are stale.
+    pub fn max_age(&self) -> Duration {
+        max_age(self.passive)
+    }
+}
+
+fn max_age(passive: bool) -> Duration {
+    if passive { PASSIVE } else { ACTIVE }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Problem {
@@ -56,7 +67,7 @@ pub(crate) fn aged(
     passive: bool,
     now: UtcInstant,
 ) -> Snapshot {
-    let limit = if passive { PASSIVE } else { ACTIVE };
+    let limit = max_age(passive);
     if let Field::Known(pools) = &mut snapshot.pools {
         let meters = pools.iter_mut().filter_map(|pool| match &mut pool.meters {
             Field::Known(meters) => Some(meters),

@@ -5,9 +5,9 @@
 //! [`decide`], and execution calls it again with a reading made just before.
 //! What is missing or unknown always blocks.
 use mms_domain::{
-    Auth, Billing, Field, Freshness, Identity, Meter, Missing, Native, Period, Permission, Pool,
-    PoolId, ProviderId, Rule, Scope, Snapshot, StartEvidence, Usage, UtcInstant, Window,
-    adapter::AdapterError,
+    AllowanceId, Auth, Billing, Field, Freshness, Identity, Meter, Missing, Native, Period,
+    Permission, Pool, PoolId, ProviderId, Rule, Scope, Snapshot, StartEvidence, Usage, UtcInstant,
+    Window, adapter::AdapterError,
 };
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -71,6 +71,28 @@ pub struct Input<'a> {
     pub reading: Result<&'a Snapshot, AdapterError>,
     pub max_age: Duration,
     pub reserve: Reserve,
+}
+
+/// Which allowance of a snapshot to judge, and how strictly.
+#[derive(Clone, Copy, Debug)]
+pub struct Look {
+    pub now: UtcInstant,
+    pub provider: ProviderId,
+    pub pool: PoolId,
+    pub max_age: Duration,
+    pub reserve: Reserve,
+}
+
+/// An allowance that the user can use now, as far as the provider reported it.
+/// It has no amount: a percentage of one plan says nothing about another.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Capacity {
+    /// When the oldest part of the evidence was read.
+    pub read_at: UtcInstant,
+    /// The first reset of any of its limits.
+    pub reset: Option<UtcInstant>,
+    /// From here on the evidence is too old, or a reset has changed it.
+    pub until: UtcInstant,
 }
 
 /// Holds only reason codes and times, so it may be kept.
@@ -281,6 +303,13 @@ pub fn decide(input: &Input<'_>) -> Decision {
     } = input.planned;
     let early = now < start.value();
     let mut found = Found::default();
+    let look = Look {
+        now: input.now,
+        provider: input.planned.provider,
+        pool: input.planned.pool,
+        max_age: input.max_age,
+        reserve: input.reserve,
+    };
 
     let locked = !input.permission.allows(input.planned.provider);
 
@@ -311,7 +340,7 @@ pub fn decide(input: &Input<'_>) -> Decision {
     let mut until = deadline;
     match input.reading {
         Ok(snapshot) => {
-            if let Some(expiry) = found.read(input, snapshot)
+            if let Some(expiry) = found.read(&look, snapshot)
                 && expiry.value() < until.value()
             {
                 until = expiry;
@@ -352,6 +381,67 @@ pub fn decide(input: &Input<'_>) -> Decision {
     }
 }
 
+/// Judges an allowance for use by hand, by the same rules as [`decide`]. A
+/// period that runs, or whose start is not known, does not stop the user. A
+/// provider that leaves out its short or a longer limit confirms no capacity.
+/// It permits no request.
+pub fn capacity(look: &Look, snapshot: &Snapshot) -> Result<Capacity, Vec<Reason>> {
+    use Reason::*;
+    let mut found = Found::default();
+    let expiry = found.read(look, snapshot);
+    let only_for_a_start = |reason: &Reason| {
+        matches!(
+            reason,
+            WindowActive | WindowUnknown | NotFirstUse | RuleUnknown
+        )
+    };
+    found.0.retain(|reason| !only_for_a_start(reason));
+    let (Some(expiry), Field::Known(pools), true) = (expiry, &snapshot.pools, found.0.is_empty())
+    else {
+        return Err(found.0);
+    };
+    let resets = limits(pools, look.pool.allowance).filter_map(|(_, meter)| match meter.reset_at {
+        Field::Known(at) => Some(at),
+        Field::Missing(_) => None,
+    });
+    let reset = resets.min_by_key(|at| at.value());
+    let until = match reset {
+        Some(reset) if reset.value() < expiry.value() => reset,
+        _ => expiry,
+    };
+    if until.value() <= look.now.value() {
+        return Err(vec![StaleReading]);
+    }
+    Ok(Capacity {
+        read_at: expiry.before(look.max_age),
+        reset,
+        until,
+    })
+}
+
+/// The reported limits that count for one allowance of an account, each with
+/// whether it came with that allowance. A limit for the whole account may come
+/// with another one. Only one for a group of models there cannot apply here.
+pub fn limits(pools: &[Pool], allowance: AllowanceId) -> impl Iterator<Item = (bool, &Meter)> {
+    pools.iter().flat_map(move |pool| {
+        let own = pool.allowance == allowance;
+        let meters = match &pool.meters {
+            Field::Known(meters) => meters.as_slice(),
+            Field::Missing(_) => &[],
+        };
+        let applies =
+            move |meter: &&Meter| own || !matches!(meter.scope, Field::Known(Scope::ModelGroup(_)));
+        meters.iter().filter(applies).map(move |meter| (own, meter))
+    })
+}
+
+/// Whether the provider reported that nothing is left of this limit.
+pub fn used_up(meter: &Meter) -> bool {
+    let mut found = Found::default();
+    found.usage(meter, Reserve(0));
+    found.0.contains(&Reason::LimitReached)
+}
+
 fn unread(error: AdapterError) -> Reason {
     match error {
         AdapterError::ExpiredLogin => Reason::SignedOut,
@@ -380,8 +470,8 @@ impl Found {
     }
 
     /// Returns when the oldest part of the reading gets too old.
-    fn read(&mut self, input: &Input<'_>, snapshot: &Snapshot) -> Option<UtcInstant> {
-        if snapshot.installation.provider != input.planned.provider {
+    fn read(&mut self, look: &Look, snapshot: &Snapshot) -> Option<UtcInstant> {
+        if snapshot.installation.provider != look.provider {
             self.add(Reason::AccountChanged);
             return None;
         }
@@ -403,9 +493,9 @@ impl Found {
                 self.add(Reason::PaidUsageUnknown);
             }
         }
-        let mut expiry = self.current(input, &snapshot.observed_at, true);
+        let mut expiry = self.current(look, &snapshot.observed_at, true);
         match snapshot.account {
-            Field::Known(account) if account == input.planned.pool.account => {}
+            Field::Known(account) if account == look.pool.account => {}
             Field::Known(_) => {
                 self.add(Reason::AccountChanged);
                 return None;
@@ -419,7 +509,7 @@ impl Found {
             self.add(Reason::LimitsUnknown);
             return None;
         };
-        let wanted = |pool: &&Pool| pool.allowance == input.planned.pool.allowance;
+        let wanted = |pool: &&Pool| pool.allowance == look.pool.allowance;
         let Some(pool) = pools.iter().find(wanted) else {
             self.add(Reason::LimitsUnknown);
             return None;
@@ -428,22 +518,16 @@ impl Found {
             self.add(Reason::AccountNotConfirmed);
         }
 
-        // A limit for the whole account may come with another allowance.
-        // Only one for a group of models there cannot apply here.
-        let mut limits = vec![];
-        for other in pools {
-            let Field::Known(meters) = &other.meters else {
-                self.add(Reason::LimitsUnknown);
-                continue;
-            };
-            let own = std::ptr::eq(other, pool);
-            let applies =
-                |meter: &&Meter| own || !matches!(meter.scope, Field::Known(Scope::ModelGroup(_)));
-            limits.extend(meters.iter().filter(applies).map(|meter| (own, meter)));
+        if pools
+            .iter()
+            .any(|pool| matches!(pool.meters, Field::Missing(_)))
+        {
+            self.add(Reason::LimitsUnknown);
         }
+        let limits: Vec<_> = limits(pools, look.pool.allowance).collect();
         for (_, meter) in &limits {
             let fresh = meter.freshness == Freshness::Fresh;
-            let until = self.current(input, &meter.observed_at, fresh);
+            let until = self.current(look, &meter.observed_at, fresh);
             expiry = match (expiry, until) {
                 (Some(a), Some(b)) => Some(if a.value() < b.value() { a } else { b }),
                 _ => None,
@@ -455,7 +539,7 @@ impl Found {
         // applicable", or an empty list, confirms that a limit does not exist.
         // A model group's limit does not stand in for a missing general one.
         let none = pool.meters == Field::Known(vec![]);
-        for period in longer_periods(input.planned.provider) {
+        for period in longer_periods(look.provider) {
             let listed = |(_, meter): &(bool, &Meter)| {
                 general(meter) && meter.period == Field::Known(*period)
             };
@@ -470,7 +554,7 @@ impl Found {
             if meter.reading == Field::Missing(Missing::NotApplicable) {
                 continue;
             }
-            self.usage(meter, input.reserve);
+            self.usage(meter, look.reserve);
             match (&meter.period, &meter.duration_seconds) {
                 (Field::Known(Period::Short), Field::Known(length)) if length.get() < DAY => {}
                 (Field::Known(Period::Weekly | Period::Monthly), _) => {}
@@ -483,7 +567,7 @@ impl Found {
                 } else {
                     other_short = true;
                 }
-                self.window(meter, input.now);
+                self.window(meter, look.now);
             }
         }
         if !short {
@@ -499,18 +583,18 @@ impl Found {
     /// Whether something was read recently enough, and until when that holds.
     fn current(
         &mut self,
-        input: &Input<'_>,
+        look: &Look,
         seen: &Field<UtcInstant>,
         fresh: bool,
     ) -> Option<UtcInstant> {
-        let now = input.now.value();
+        let now = look.now.value();
         if let Field::Known(seen) = seen
             && fresh
             // One from the future says nothing about its age.
             && seen.value() <= now
-            && seen.after(input.max_age).value() > now
+            && seen.after(look.max_age).value() > now
         {
-            return Some(seen.after(input.max_age));
+            return Some(seen.after(look.max_age));
         }
         self.add(Reason::StaleReading);
         None

@@ -1,6 +1,7 @@
 //! Fake CLIs and a fake clock. Nothing here waits for time to pass.
 mod remind;
 mod schedules;
+mod suggest;
 
 use mms_dispatch::{Change, Dispatcher, Event, Host, Schedules, Setup, Sources};
 use mms_domain::{adapter::*, testing::FakeClock, *};

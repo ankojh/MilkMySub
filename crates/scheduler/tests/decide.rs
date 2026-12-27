@@ -762,3 +762,41 @@ fn every_reason_has_a_text_and_the_table_reaches_all_of_them() {
     assert_eq!(NotCleared.kind(), Kind::Limitation);
     assert!(NotCleared.explain().instead.contains("reminder"));
 }
+
+#[test]
+fn use_by_hand_needs_the_same_evidence_but_may_go_on_in_a_running_period() {
+    let look = |case: &Case| {
+        let reading = case.reading.clone().unwrap();
+        let look = Look {
+            now: case.now,
+            provider: case.planned.provider,
+            pool: case.planned.pool,
+            max_age: case.max_age,
+            reserve: case.reserve,
+        };
+        capacity(&look, &from_value(reading).unwrap())
+    };
+    let ready = look(&case()).unwrap();
+    assert_eq!(ready.until, instant("2026-01-01T00:01:00Z"));
+    for (name, case, reasons) in blocked() {
+        // The rest is about the period, the schedule, the ledger or the CLI.
+        let of_the_start = |reason: &Reason| {
+            reason.kind() == Kind::Over
+                || [TooEarly, HistoryUnavailable, ScheduleOff, Paused].contains(reason)
+                || [WindowActive, WindowUnknown, NotFirstUse, RuleUnknown].contains(reason)
+                || [IncompleteEvidence, UntestedVersion].contains(reason)
+        };
+        if case.reading.is_err() {
+            continue;
+        }
+        let left: Vec<_> = reasons.into_iter().filter(|r| !of_the_start(r)).collect();
+        assert_eq!(look(&case).err().unwrap_or_default(), left, "{name}");
+    }
+    // The evidence ends with the first reset.
+    let soon = json!({"known": "2026-01-01T00:00:40Z"});
+    let soon = look(&at(&format!("{SHORT}/reset_at"), soon)).unwrap();
+    assert_eq!(soon.until, instant("2026-01-01T00:00:40Z"));
+    let past = json!({"known": "2026-01-01T00:00:30Z"});
+    let past = look(&at(&format!("{WEEKLY}/reset_at"), past));
+    assert_eq!(past, Err(vec![StaleReading]));
+}

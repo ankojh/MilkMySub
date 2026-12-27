@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { known, problemStatus, statusNames } from "./checked";
 import type { ProviderIdV1 } from "./contracts";
 import { names } from "./names";
+import { Suggestions } from "./Suggestions";
 import { localTime, source, Usage } from "./Usage";
+import { useHidden } from "./useHidden";
 import { signedIn, useSubscriptions, type Subscription } from "./useSubscriptions";
 
 function problemText(problem: Subscription["problem"]) {
@@ -20,21 +22,7 @@ function Card({ value, now, refresh, resets }: {
 }) {
   const { provider, snapshot, problem } = value;
   const name = names[provider];
-  const key = "overview.hidden." + provider;
-  const [hidden, setHidden] = useState(() => {
-    try { return localStorage.getItem(key) === "yes"; } catch { return false; }
-  });
-  const [unsaved, setUnsaved] = useState(false);
-  function toggle() {
-    setHidden(!hidden);
-    try {
-      if (hidden) localStorage.removeItem(key);
-      else localStorage.setItem(key, "yes");
-      setUnsaved(false);
-    } catch {
-      setUnsaved(true);
-    }
-  }
+  const { hidden, unsaved, toggle } = useHidden(provider);
 
   const [running, setRunning] = useState(0);
   const [failed, setFailed] = useState(false);
@@ -85,7 +73,7 @@ function Card({ value, now, refresh, resets }: {
 }
 
 export function Overview({ empty, resets }: { empty: ReactNode; resets: Map<string, string> }) {
-  const { subscriptions, refresh } = useSubscriptions();
+  const { subscriptions, revision, refresh } = useSubscriptions();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
@@ -105,6 +93,7 @@ export function Overview({ empty, resets }: { empty: ReactNode; resets: Map<stri
   }, []);
   if (!subscriptions.length) return empty;
   return <>
+    <Suggestions revision={revision} now={now} />
     {subscriptions.map(value => <Card key={value.provider} value={value} now={now} refresh={refresh} resets={resets} />)}
     <p className="more">Automatic sending isn’t available yet.</p>
   </>;

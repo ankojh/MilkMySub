@@ -313,6 +313,7 @@ fn configure<R: Runtime>(builder: Builder<R>) -> Builder<R> {
         setup::locate_installation,
         setup::open_install_page,
         schedule::schedules,
+        schedule::suggestions,
         schedule::time_zones,
         schedule::preview_schedule,
         schedule::save_schedule,
@@ -835,6 +836,35 @@ mod tests {
         assert_eq!(view["unsaved"], false);
         assert_eq!(trace(), before);
         schedule::stop(app.handle());
+    }
+
+    #[test]
+    fn a_suggestion_runs_no_cli_and_names_no_account() {
+        let home = tempfile::tempdir().unwrap();
+        let cli = install_fake_codex(home.path());
+        sign_in(&cli, "someone@example.com");
+        let server = cli.with_extension("server");
+        let used = fs::read_to_string(&server).unwrap();
+        fs::write(
+            &server,
+            used.replace("\"usedPercent\":25", "\"usedPercent\":100"),
+        )
+        .unwrap();
+        let (_app, window, _) = launch_in(home.path(), None);
+        invoke(&window, "codex_account", serde_json::json!({})).unwrap();
+        let trace = || {
+            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
+            (read("ran"), read("served"))
+        };
+        let before = trace();
+        let mut shown = invoke(&window, "suggestions", serde_json::json!({})).unwrap();
+        assert!(shown["waiting"][0]["until"].take().is_string());
+        let expected = serde_json::json!({
+            "waiting": [{ "provider": "codex", "reset": null, "until": null }],
+            "available": [],
+        });
+        assert_eq!(shown, expected);
+        assert_eq!(trace(), before);
     }
 
     /// Everything as shipped, with a start that is due and scheduling on.

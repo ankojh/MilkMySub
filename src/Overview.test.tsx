@@ -3,14 +3,15 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import fixture from "../fixtures/subscriptions-v1.json";
 import openCode from "../fixtures/opencode-account-v1.json";
-import { subscriptionsV1, snapshotV1, type SubscriptionsV1 } from "./contracts";
-import { readSubscriptions, refreshSubscription, onSubscriptions } from "./desktop";
+import waitFixture from "../fixtures/suggestions-v1.json";
+import { subscriptionsV1, snapshotV1, suggestionsV1, type SubscriptionsV1 } from "./contracts";
+import { readSubscriptions, readSuggestions, refreshSubscription, onSubscriptions } from "./desktop";
 import { Overview } from "./Overview";
 import { countdown, localTime } from "./Usage";
 import { known, metersOf } from "./checked";
 
 vi.mock("./desktop", () => ({
-  readSubscriptions: vi.fn(), refreshSubscription: vi.fn(), onSubscriptions: vi.fn(),
+  readSubscriptions: vi.fn(), readSuggestions: vi.fn(), refreshSubscription: vi.fn(), onSubscriptions: vi.fn(),
 }));
 
 let state: SubscriptionsV1;
@@ -26,6 +27,7 @@ beforeEach(() => {
     meter.observed_at = { known: "2026-01-01T04:59:00Z" };
   }
   vi.mocked(readSubscriptions).mockResolvedValue(state);
+  vi.mocked(readSuggestions).mockResolvedValue({ waiting: [], available: [] });
   vi.mocked(refreshSubscription).mockResolvedValue(state);
   vi.mocked(onSubscriptions).mockImplementation(async show => {
     publish = show;
@@ -169,4 +171,50 @@ it("defers countdown refresh while hidden and catches up on return", async () =>
   } finally {
     hidden.mockRestore();
   }
+});
+
+const suggestions = () => screen.queryByRole("region", { name: "Suggestions" });
+
+it("suggests a provider with the reason, keeps it through a refresh and withdraws it when it expires", async () => {
+  vi.setSystemTime(new Date("2026-01-01T05:50:00Z"));
+  const wait = suggestionsV1.parse(waitFixture);
+  vi.mocked(readSuggestions).mockResolvedValueOnce(wait);
+  await open();
+  const shown = within(suggestions()!);
+  shown.getByText("Limit used up: Codex. Confirmed capacity: Claude Code.");
+  shown.getByText(/includes this use. More than the reserve of 10% is left of every reported limit/);
+  shown.getByText(/Earliest confirmed reset that ends a wait: Codex/);
+  expect(shown.getByRole("link", { name: /Claude Code setup/ }).getAttribute("href")).toBe("#settings");
+
+  // The next answer takes a while. What is still valid stays.
+  let answer = (_: typeof wait) => {};
+  vi.mocked(readSuggestions).mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
+  await act(async () => publish({ ...structuredClone(state), revision: state.revision + 1 }));
+  expect(readSuggestions).toHaveBeenCalledTimes(2);
+  shown.getByText(/Confirmed capacity: Claude Code/);
+  const available = wait.available.map(one => ({ ...one, until: "2026-01-01T05:55:00Z" }));
+  await act(async () => answer({ ...wait, available }));
+  shown.getByText(/Confirmed capacity: Claude Code/);
+
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  shown.getByText(/No other connected subscription has confirmed capacity/);
+  shown.getByText(/Earliest confirmed reset that ends a wait: Codex/);
+  await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+  expect(suggestions()).toBeNull();
+});
+
+it("shows the earliest reset and remembers that suggestions are hidden", async () => {
+  vi.setSystemTime(new Date("2026-01-01T05:50:00Z"));
+  const [codex] = suggestionsV1.parse(waitFixture).waiting;
+  vi.mocked(readSuggestions).mockResolvedValue({ available: [], waiting: [
+    { ...codex, reset: "2026-01-08T00:00:00Z" }, { ...codex, provider: "claude_code" }, { ...codex, provider: "open_code", reset: null },
+  ] });
+  await open();
+  screen.getByText(/Earliest confirmed reset that ends a wait: Claude Code/);
+  fireEvent.click(screen.getByRole("button", { name: "Hide suggestions" }));
+  cleanup();
+  await open();
+  expect(within(suggestions()!).queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Show suggestions" }));
+  within(suggestions()!).getByRole("status");
 });

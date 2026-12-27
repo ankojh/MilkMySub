@@ -2,7 +2,7 @@
 use super::*;
 use mms_dispatch::{
     Dispatcher, Form, Host, Preview, Refused as NotSaved, Reminders, Schedules, Setup as Plan,
-    Sources, View,
+    Sources, Suggestions, View,
 };
 use mms_domain::{Permission, PoolId};
 
@@ -69,6 +69,12 @@ async fn change<R: Runtime>(
 #[tauri::command]
 pub async fn schedules(schedules: Shared<'_>) -> Result<View, NotSaved> {
     off_main(&schedules, Schedules::view).await
+}
+
+/// What else the user can use during a wait. The window gives no input.
+#[tauri::command]
+pub async fn suggestions(schedules: Shared<'_>) -> Result<Suggestions, NotSaved> {
+    off_main(&schedules, Schedules::suggestions).await
 }
 
 #[tauri::command]

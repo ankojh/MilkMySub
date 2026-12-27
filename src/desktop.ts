@@ -5,10 +5,10 @@ import { z } from "zod";
 import {
   activityV1, claudeV1, codexV1, decisionV1, installationsV1, noticesV1, notReadV1, openCodeV1, previewV1, refusedV1,
   reminderChoicesV1, scheduleRefusedV1,
-  schedulesV1, setupStateV1, setupV1, subscriptionsV1, unusableV1,
+  schedulesV1, setupStateV1, setupV1, subscriptionsV1, suggestionsV1, unusableV1,
   type ActivityV1, type ClaudeV1, type CodexV1, type InstallationsV1, type NoticesV1, type OpenCodeV1, type OutcomeV1,
   type PoolIdV1, type PreviewV1, type ProviderIdV1, type ReminderChoicesV1, type ScheduleFormV1, type ScheduleRefusedV1, type SchedulesV1, type SetupStateV1, type SetupV1,
-  type SubscriptionsV1, type UnusableV1,
+  type SubscriptionsV1, type SuggestionsV1, type UnusableV1,
 } from "./contracts";
 
 const storageProblem = z.enum(["newer_version", "locked", "disk_full", "damaged", "inaccessible"]);
@@ -95,6 +95,11 @@ export async function checkOpenCode(): Promise<OpenCodeV1> {
 /** What is known now. It runs nothing. */
 export async function readSubscriptions(): Promise<SubscriptionsV1> {
   return subscriptionsV1.parse(await invoke("subscriptions"));
+}
+
+/** Judges what is known now. It runs nothing and sends nothing. */
+export async function readSuggestions(): Promise<SuggestionsV1> {
+  return suggestionsV1.parse(await invoke("suggestions"));
 }
 
 /** Reads a provider again that was checked before. It sends no prompt. */
