@@ -933,7 +933,9 @@ mod tests {
         let id = serde_json::json!({ "id": task["id"] });
         let shown = ask("preview_queue_task", id).unwrap();
         let text = shown["text"].as_str().unwrap();
-        assert!(text.ends_with("synthetic words in [private path]"));
+        // Where the home folder is not a usual one, the slash before it stays.
+        assert!(text.ends_with("[private path]") && text.contains("synthetic words in "));
+        assert!(!text.contains("plan.md") && !text.contains(home.path().to_str().unwrap()));
         let args = serde_json::json!({ "id": task["id"], "digest": shown["digest"] });
         let view = ask("approve_queue_task", args).unwrap();
         assert_eq!(view["tasks"][0]["approved"], true);
