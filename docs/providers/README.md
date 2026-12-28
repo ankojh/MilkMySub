@@ -2,7 +2,7 @@
 
 What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26, unless a section gives another date. Nothing here was verified with a signed-in account, except Claude Code's `/usage` command on 2026-12-27.
 
-**Local scheduling and the audit are separate.** The table below records the original audit of unconditional automation. Provider permission remains unresolved. The local terminal and desktop app now offer [opt-in scheduled messages](../../README.md#send-decision) for Claude Code 2.1.358 and Codex 0.180.0 on Plus. The installed CLI manages authentication. Check your provider’s terms before use. No start is available for OpenCode or for queued tasks.
+**Local scheduling and the audit are separate.** The table below records the original audit of unconditional automation. Provider permission remains unresolved. The local terminal and desktop app now offer [opt-in scheduled messages](../architecture.md#send-decision) for Claude Code 2.1.358 and Codex 0.180.0 on Plus. The installed CLI manages authentication. Check your provider’s terms before use. No start is available for OpenCode or for queued tasks.
 
 | Provider and plan | Automatic start | Main reason |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ macOS and Windows were not tested with real CLIs. Gaps are explained on each pro
 
 ## Queued tasks
 
-The app can run an approved [queued task](../../README.md#task-queue) only if documented options of the CLI limit what one task can use of the subscription. **No CLI has such a limit, so every task is blocked.** The time limit of the app does not count. It ends the CLI, but the provider can have used allowance before that. All sources were read on 2026-12-27.
+The app can run an approved [queued task](../architecture.md#task-queue) only if documented options of the CLI limit what one task can use of the subscription. **No CLI has such a limit, so every task is blocked.** The time limit of the app does not count. It ends the CLI, but the provider can have used allowance before that. All sources were read on 2026-12-27.
 
 | CLI | Documented option | Why it is not sufficient | Gap |
 | --- | --- | --- | --- |

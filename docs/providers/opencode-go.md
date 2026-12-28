@@ -32,7 +32,7 @@ In favor, `opencode run` is [designed for scripts and CI jobs](https://opencode.
 
 ## How the app reads it
 
-Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../../README.md#refreshing) on launch and wake.
+Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../architecture.md#refreshing) on launch and wake.
 
 The app lists providers with `opencode auth list`. It never opens the credential file.
 

@@ -32,9 +32,9 @@ The [app server](https://developers.openai.com/codex/app-server) is meant for "d
 
 ## How the app reads it
 
-Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../../README.md#refreshing) on launch and wake.
+Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../architecture.md#refreshing) on launch and wake.
 
-The [adapter](../../crates/providers/src/codex.rs) starts an app server for each check or [refresh](../../README.md#refreshing) and ends it afterwards, also when the app closes.
+The [adapter](../../crates/providers/src/codex.rs) starts an app server for each check or [refresh](../architecture.md#refreshing) and ends it afterwards, also when the app closes.
 
 - It asks for limits only with a ChatGPT sign-in, and refuses anything the server asks of it, such as tokens or approvals.
 - After an exit, an incomplete message or an overload error it tries twice more, 0.25 and 1 second later. A whole check may take 30 seconds.
@@ -47,7 +47,7 @@ The [adapter](../../crates/providers/src/codex.rs) starts an app server for each
 
 ## How a start would work
 
-The [local scheduler](../../README.md#send-decision) can launch this command for an enabled Plus schedule on 0.180.0. The provider audit above records the outstanding limitations.
+The [local scheduler](../architecture.md#send-decision) can launch this command for an enabled Plus schedule on 0.180.0. The provider audit above records the outstanding limitations.
 
 1. **Refuse early.** Without permission nothing runs, not even a check. It also refuses with any version other than the tested one, and with an API key, access token or other OpenAI address in the app's environment. The CLI would not get those variables anyway.
 2. **Check the route** in one app server. The provider must be OpenAI with its usual addresses, without a profile or forced sign-in method, and the sign-in stored in Codex's file. An administrator's configuration or requirements refuse, and so does text in `AGENTS.md` or `AGENTS.override.md` in the Codex folder. Then the account must be the expected one, signed in with ChatGPT and without credits. Whatever is missing or unknown refuses.

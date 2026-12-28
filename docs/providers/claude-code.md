@@ -12,7 +12,7 @@ Tested with 2.1.358 on Ubuntu 24.04 x64, signed out. `/usage` was tried with 2.1
 
 Evidence the other way does not settle it. `claude setup-token` is [documented for CI and scripts](https://code.claude.com/docs/en/authentication), and `claude -p` and third-party app usage [still draw from subscription limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). These describe a user's own scripts and how usage is counted. They do not give an app permission to send on a schedule.
 
-The [local scheduler](../../README.md#send-decision) runs the installed CLI for the account owner after explicit schedule confirmation. It does not establish that Anthropic authorizes this use. The limitations below still apply.
+The [local scheduler](../architecture.md#send-decision) runs the installed CLI for the account owner after explicit schedule confirmation. It does not establish that Anthropic authorizes this use. The limitations below still apply.
 
 ## Commands
 
@@ -61,7 +61,7 @@ As an optional fallback in the desktop app, the [status line](https://code.claud
 
 ## How the app reads it
 
-Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../../README.md#refreshing) on launch, on wake, and every five minutes while the window is visible (when the CLI is 2.1.358 or later).
+Unless disconnected, this provider is checked when you open setup or Settings and again as soon as the window regains focus. You can also check manually. Connected providers [refresh](../architecture.md#refreshing) on launch, on wake, and every five minutes while the window is visible (when the CLI is 2.1.358 or later).
 
 MilkMySub runs `claude auth status --json`. An answer whose exit code and `loggedIn` disagree, or that lacks `loggedIn` or `authMethod`, is refused. API keys, cloud providers and unknown providers show no subscription limits. The app can't tell whether usage credits are on (gap C3), so it never calls the billing subscription-only.
 
