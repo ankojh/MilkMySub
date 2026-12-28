@@ -212,7 +212,21 @@ impl StatusLine {
 
     /// Whether Claude Code runs a helper that writes for this app.
     pub(crate) fn runs(&self) -> bool {
-        matches!(self.look().installed, Installed::Yes | Installed::ByHand)
+        let (setup, settings) = self.plan();
+        if matches!(setup.installed, Installed::Yes | Installed::ByHand) {
+            return true;
+        }
+        let Some(ours) = settings.command.as_deref().and_then(ours) else {
+            return false;
+        };
+        // A helper installed by another copy (such as the desktop app) still
+        // writes here when its binary exists and targets this data folder.
+        self.data.is_absolute()
+            && Path::new(&ours.words[0]).is_file()
+            && self
+                .data
+                .to_str()
+                .is_some_and(|data| self.portable(data) == self.portable(&ours.words[1]))
     }
 
     pub fn look(&self) -> Setup {

@@ -62,6 +62,18 @@ cargo fetch --locked
 
 Start the desktop app with **`npm run dev`**. It can run offline after installation. Allow local loopback on 127.0.0.1 port 1420 and close any previous development server using that port. Use Tab and Enter to switch pages. If the footer cannot read the Rust version, refocus the window to retry or restart the app. `npm run dev` does not build the status line helper. Run `cargo build --workspace` once to try its setup.
 
+## Command line
+
+`mms` reads connected subscriptions from the terminal without opening a window, Tauri or WebKit. It shares the desktop app's data folder and can run while the desktop app is open. Reading sends no prompt.
+
+```sh
+cargo build --locked -p mms-cli
+target/debug/mms status
+target/debug/mms status codex --json
+```
+
+Pass `codex`, `claude` or `opencode` to check one provider, or `--json` for the raw `Subscriptions` payload.
+
 ## Run one prompt
 
 `scripts/milk.sh` runs one prompt with the subscription of Codex, Claude Code or OpenCode Go. You start it yourself. The app does not use it, and it does not check what is left of your allowance.
@@ -89,6 +101,7 @@ For headless work without desktop dependencies, run `cargo test --locked --works
 - `crates/providers` holds the CLI adapters.
 - `crates/scheduler` plans the first request of a workday and decides whether it may go out, without clock, storage or provider access.
 - `crates/dispatch` runs those starts: it waits, checks again, claims the workday and records the result.
+- `crates/cli` provides the headless `mms` binary over the library crates.
 - `src-tauri` hosts the desktop window. `src` contains the React UI and typed bridge. `src/Cow.tsx` is the cow. `src-tauri/icons` has the same drawing as `icon.svg`, and only its head as `small.svg` for the tray and for icons up to 32 pixels. After a change to the drawing, export `icon.png`, `tray.png` and `icon.ico` again.
 
 The desktop bridge exposes `app_version` and `storage_status`. Setup uses `setup_state`, `finish_setup` and `disconnect_provider`. The host lists programs with `provider_installations`, opens a native picker with `locate_installation` and accepts an installation ID through `choose_installation`. Only the host can use the dialog and notification plugins. `open_install_page` opens one of four fixed documentation addresses in the default browser. `subscriptions` returns what is known, `suggestions` returns what else the user can use during a wait, and `refresh_subscription` takes a provider name and reads that provider again. The event `subscriptions` carries the same payload after each change. The event `scheduler` reports the steps of a scheduled start or a queued task with codes, times and IDs only. The schedule page and Activity read their data again after it. [Activity, reminders and the report](#activity-reminders-and-the-report) use `activity`, `notices`, `dismiss_notice`, `reminder_choices`, `choose_reminders`, `try_notification`, `keep_history`, `clear_history`, `report` and `save_report`, and the event `reminders` without content. None of them runs a CLI. The [schedule screen](#schedule-screen) uses `schedules`, `time_zones`, `preview_schedule`, `save_schedule`, `enable_schedule`, `disable_schedule` and `skip_request`. They take the pool ID, the revision that was edited and the form, and none of them runs a CLI. `codex_account`, `claude_account` and `open_code_account` read the sign-in, and the plan and limits where the CLI reports them. `claude_status_line` returns a preview, and `change_claude_status_line` makes the previewed change to Claude Code’s user settings. It takes `add` or `remove` and the ID of the preview. None takes a path, CLI argument or command text. The main window may listen and unlisten for events, including the focus event. No shell, filesystem or HTTP plugins are installed. The production content security policy limits connections to Tauri IPC. Development adds the local Vite server and its reload socket. All assets ship locally.

@@ -115,6 +115,12 @@ The first request can change the waiting time. It cannot increase the subscripti
 | [MMS-025](06-optional/MMS-025-background-work.md) | Run approved read-only jobs within the current period | MMS-020, MMS-024 |
 | [MMS-026](06-optional/MMS-026-more-providers.md) | Assess Cursor, GitHub Copilot, and Gemini CLI support | MMS-005, MMS-009 |
 
+### Command line
+
+| Ticket | Outcome | Requires |
+| --- | --- | --- |
+| [MMS-028](07-cli/MMS-028-status.md) | Read subscriptions from the terminal | MMS-009 |
+
 ## Completion requirements for every ticket
 
 - Follow the scope and acceptance tests in the selected ticket. Keep changes small enough to review separately.
