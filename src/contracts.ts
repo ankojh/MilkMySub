@@ -131,7 +131,7 @@ const checked = <T extends z.ZodType>(problem: T) => z.strictObject({
 });
 
 export const codexV1 = checked(adapterProblem);
-export const claudeV1 = checked(z.enum(["not_set_up", "waiting", "sign_in_changed", "sign_in_unclear", "storage_failed"]));
+export const claudeV1 = checked(z.enum(["older_cli", "unavailable", "waiting", "sign_in_changed", "sign_in_unclear", "storage_failed"]));
 
 /** What is set up in OpenCode. It proves no subscription. */
 export const openCodeV1 = checked(z.strictObject({ go: z.boolean(), zen: z.boolean(), others: z.array(z.string()) }));

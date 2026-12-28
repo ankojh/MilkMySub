@@ -13,7 +13,8 @@ const signIns: Record<string, string> = {
 const update = "To get new values, use Claude Code as you normally would. They come with its next answer.";
 
 const missingLimits: Record<NonNullable<Extract<ClaudeV1["answer"], { read: unknown }>["read"]["limits_problem"]>, string> = {
-  not_set_up: "Claude Code passes its limits only to a status line, and that isn’t set up yet.",
+  older_cli: "Update Claude Code to 2.1.358 or later to read limits directly, or set up the optional status line helper below.",
+  unavailable: "Claude Code didn’t report usage limits. Check again, or open Settings > Usage in Claude.",
   waiting: "No limits yet. Start a new Claude Code session when you next need one. Limits come with its first answer. Sessions that are already open don’t count.",
   sign_in_changed: "Your Claude Code sign-in seems to have changed, so the earlier limits were deleted. New ones come with the first answer of a new Claude Code session.",
   sign_in_unclear: "Claude Code doesn’t report when this sign-in ends, so limits can’t be kept apart from those of another account. Update Claude Code, sign in again with `claude auth login`, then check again.",
@@ -37,9 +38,10 @@ function noLimits(snapshot: SnapshotV1) {
 function Limits({ meters }: { meters: MeterV1[] }) {
   const missing = [["short", "5-hour"], ["weekly", "weekly"]]
     .filter(([name]) => !meters.some(meter => known(meter.period) === name)).map(([, label]) => label);
+  const fromStatusLine = meters.some(meter => known(meter.source) === "status_line");
   return <>
     {missing.length > 0 && <p>Claude Code hasn’t supplied a {missing.join(" or ")} limit. That doesn’t mean a period has ended or hasn’t started.</p>}
-    <p>{update}</p>
+    {fromStatusLine && <p>{update}</p>}
     <p>These values come from Claude Code on this computer. It doesn’t say which account they belong to, so they are deleted when your sign-in changes.</p>
   </>;
 }
@@ -59,7 +61,7 @@ function Result({ checked }: { checked: ClaudeV1 }) {
       {subscription && <><dt>Plan</dt><dd>{known(snapshot.plan) ?? "Not reported"}</dd>
         <dt>Usage credits</dt><dd>Claude Code doesn’t report whether they’re on</dd></>}
       {meters.map(meter => <Limit key={meter.id} meter={meter} age />)}
-      <dt>Available</dt><dd>{!subscription ? "Sign-in only" : meters.length ? "Plan, and the limits that Claude Code last supplied" : "Sign-in and plan"}</dd>
+      <dt>Available</dt><dd>{!subscription ? "Sign-in only" : meters.length ? "Plan, limits and reset times" : "Sign-in and plan"}</dd>
     </dl>
     {!subscription ? <Text>{noLimits(snapshot)}</Text>
       : limits_problem ? <Text>{missingLimits[limits_problem]}</Text>
@@ -93,7 +95,7 @@ function Leftover() {
 
 export function Claude({ connected }: Connected) {
   return <Provider id="claude_code" name="Claude Code" connected={connected}
-    about="Reads your sign-in, and limits that Claude Code last supplied on this computer. This sends no message."
+    about="Reads your sign-in, plan and usage limits from Claude Code on this computer. This sends no message."
     check={checkClaude} status={status} disconnected={<Leftover />}
     after={({ setup, ...checked }, again) =>
       <StatusLine key={setup.shown} setup={setup} offer={usesSubscription(checked)} changed={again} />}>

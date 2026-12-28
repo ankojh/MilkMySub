@@ -123,13 +123,13 @@ const CLAUDE_CODE: Compatibility = Compatibility {
         "Run `claude auth status`.",
     ),
     refresh: support(
-        Evidence::Unavailable,
-        "Claude Code has no command that reads usage limits. It only passes them to a status line during a session.",
-        "Set up the status line, or open Settings > Usage in Claude.",
+        Evidence::Verified,
+        "Claude Code reports five-hour and weekly usage limits for Claude subscriptions.",
+        "Update Claude Code, or open Settings > Usage in Claude.",
     ),
     automatic_start: support(
         Evidence::Unavailable,
-        "Claude Code has no command that reads usage limits, and does not report whether paid usage is on.",
+        "Claude Code does not report whether a usage period is running, or whether paid usage is on.",
         "Set a reminder and send the first message yourself.",
     ),
 };

@@ -40,9 +40,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -181,9 +181,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -192,10 +192,10 @@
     },
     "version": "2.1.358"
   },
-  "not_set_up": {
+  "older_cli": {
     "answer": {
       "read": {
-        "limits_problem": "not_set_up",
+        "limits_problem": "older_cli",
         "snapshot": {
           "account": {
             "missing": "not_reported"
@@ -208,7 +208,7 @@
           },
           "installation": {
             "cli_version": {
-              "known": "2.1.358"
+              "known": "2.1.357"
             },
             "id": "00000000-0000-4000-8000-000000000001",
             "provider": "claude_code"
@@ -217,7 +217,7 @@
             "missing": "not_reported"
           },
           "observed_at": {
-            "known": "2026-12-26T13:00:00Z"
+            "known": "2026-12-26T10:00:00Z"
           },
           "plan": {
             "known": "pro"
@@ -233,16 +233,16 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "untested",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Not tested with this version. The app shows only what it can check."
     },
     "sign_in": {
-      "evidence": "documented",
+      "evidence": "untested",
       "instead": "Run `claude auth status`.",
-      "reason": "Claude Code reports whether you are signed in and how."
+      "reason": "Not tested with this version. The app shows only what it can check."
     },
-    "version": "2.1.358"
+    "version": "2.1.357"
   },
   "plan_unknown": {
     "answer": {
@@ -370,9 +370,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -507,9 +507,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -559,9 +559,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -611,9 +611,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -663,9 +663,61 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
+    },
+    "sign_in": {
+      "evidence": "documented",
+      "instead": "Run `claude auth status`.",
+      "reason": "Claude Code reports whether you are signed in and how."
+    },
+    "version": "2.1.358"
+  },
+  "unavailable": {
+    "answer": {
+      "read": {
+        "limits_problem": "unavailable",
+        "snapshot": {
+          "account": {
+            "missing": "not_reported"
+          },
+          "auth": {
+            "known": "subscription"
+          },
+          "billing": {
+            "known": "unknown"
+          },
+          "installation": {
+            "cli_version": {
+              "known": "2.1.358"
+            },
+            "id": "00000000-0000-4000-8000-000000000001",
+            "provider": "claude_code"
+          },
+          "label": {
+            "missing": "not_reported"
+          },
+          "observed_at": {
+            "known": "2026-12-26T13:00:00Z"
+          },
+          "plan": {
+            "known": "pro"
+          },
+          "pools": {
+            "missing": "not_reported"
+          },
+          "source": {
+            "known": "cli"
+          },
+          "version": "v1"
+        }
+      }
+    },
+    "limits": {
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -679,9 +731,9 @@
       "failed": "incompatible_cli"
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -816,9 +868,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "untested",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Not tested with this version. The app shows only what it can check."
     },
     "sign_in": {
       "evidence": "untested",
@@ -868,9 +920,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",
@@ -967,9 +1019,9 @@
       }
     },
     "limits": {
-      "evidence": "unavailable",
-      "instead": "Set up the status line, or open Settings > Usage in Claude.",
-      "reason": "Claude Code has no command that reads usage limits. It only passes them to a status line during a session."
+      "evidence": "verified",
+      "instead": "Update Claude Code, or open Settings > Usage in Claude.",
+      "reason": "Claude Code reports five-hour and weekly usage limits for Claude subscriptions."
     },
     "sign_in": {
       "evidence": "documented",

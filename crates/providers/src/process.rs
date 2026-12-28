@@ -191,6 +191,10 @@ impl Tree {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if operation == Operation::ReadAccount && executable.provider == ProviderId::ClaudeCode {
+            // Reset times from `/usage` carry no offset, so force UTC.
+            command.env("TZ", "UTC");
+        }
         if operation.sends() && executable.provider == ProviderId::ClaudeCode {
             command.envs(crate::claude::START_ENV.iter().copied());
         }

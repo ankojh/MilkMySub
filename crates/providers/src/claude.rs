@@ -1,16 +1,19 @@
-//! Reads the Claude Code sign-in, and limits that its status line passed on.
+//! Reads the Claude Code sign-in, and its subscription usage limits.
 //!
-//! `claude auth status` reads local state. No command reads the limits, and
-//! the app never sends a message to get them. Claude Code does not say which
-//! account a limit belongs to, so limits stay unresolved, and all of them are
-//! dropped as soon as the sign-in differs from the one they were kept for.
+//! `claude auth status` reads local state. From Claude Code 2.1.358 on,
+//! `claude -p "/usage"` runs as a local command (`num_turns: 0`, no prompt
+//! sent) and reports five-hour and weekly limits for first-party subscription
+//! sign-ins. The desktop app's optional status line helper remains as a
+//! fallback when `/usage` gives nothing. Claude Code does not identify the
+//! account, so limits stay unresolved and are dropped whenever the sign-in
+//! changes.
 use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
     clock::utc,
     compatibility::{claude_rule, compatibility},
     launch::Executable,
-    process::{Call, Operation, Output, run},
+    process::{Call, Operation, Outcome as RunOutcome, Output, run},
     samples::{FIVE_HOURS, Limits, Link, Sample, WEEK},
     start::{answer, receipt, send},
     status_line::StatusLine,
@@ -26,22 +29,39 @@ use mms_domain::{
         WallClock,
     },
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_slice};
-use std::{env, num::NonZeroU32, sync::Arc, time::Duration};
-use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use std::{cmp::Ordering, env, ffi::OsString, num::NonZeroU32, sync::Arc, time::Duration};
+use time::{Date, Month, OffsetDateTime, Time, format_description::well_known::Rfc3339};
 use uuid::Uuid;
 
 const CLAUDE: ProviderId = ProviderId::ClaudeCode;
 /// A sample older than this is shown as old. Other apps use the same limits.
 const FRESH: i64 = 60 * 60;
+const DAY: i64 = 24 * 60 * 60;
+/// Older versions may treat `/usage` as a prompt, so never run `-p` below this.
+const USAGE_MIN_VERSION: (u64, u64, u64) = (2, 1, 358);
+
+/// Local command read checked with 2.1.358; sends no prompt (`num_turns: 0`).
+const USAGE: &[&str] = &[
+    "-p",
+    "/usage",
+    "--output-format",
+    "json",
+    "--safe-mode",
+    "--strict-mcp-config",
+    "--no-session-persistence",
+];
 
 /// Why a subscription has no limits to show.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NoLimits {
-    /// The status line does not run the helper.
-    NotSetUp,
+    /// The installed CLI is older than 2.1.358 (or its version is unknown), so
+    /// `/usage` is never run.
+    OlderCli,
+    /// `/usage` did not report usable limits and no status line helper runs.
+    Unavailable,
     /// No session has passed on limits for this sign-in yet.
     Waiting,
     /// The earlier limits belonged to another sign-in and were deleted.
@@ -81,7 +101,7 @@ pub(crate) const START_ENV: &[(&str, &str)] = &[
 ];
 
 /// What a supported usage source would have to confirm in addition to auth
-/// status. A passive sample cannot establish any of these facts (C2, C3).
+/// status. Neither a status-line sample nor `/usage` establishes these (C2, C3).
 #[derive(Clone, Copy)]
 struct Eligibility {
     link: Link,
@@ -106,6 +126,32 @@ struct Account {
     plan: Option<String>,
     /// Differs after every sign-in. Only for a subscription.
     sign_in: Option<Uuid>,
+    expires: Option<OffsetDateTime>,
+}
+
+struct SnapshotLimits {
+    sign_in: Uuid,
+    folder: Uuid,
+    source: Source,
+    five_hour: Option<Sample>,
+    seven_day: Option<Sample>,
+}
+
+struct DirectLimits {
+    five_hour: Option<Sample>,
+    seven_day: Option<Sample>,
+}
+
+enum UsageFailure {
+    Cancelled,
+    ExpiresMismatch,
+    Error(AdapterError),
+}
+
+struct Read {
+    snapshot: Snapshot,
+    limits_problem: Option<NoLimits>,
+    refresh_problem: Option<AdapterError>,
 }
 
 impl Claude {
@@ -166,9 +212,9 @@ impl Claude {
             Err(reason) => Answer::NoCli(reason),
             Ok(_) => match self.read(None) {
                 Err(error) => Answer::Failed(error),
-                Ok((snapshot, limits_problem)) => Answer::Read {
-                    snapshot: snapshot.into(),
-                    limits_problem,
+                Ok(read) => Answer::Read {
+                    snapshot: read.snapshot.into(),
+                    limits_problem: read.limits_problem,
                 },
             },
         };
@@ -182,7 +228,7 @@ impl Claude {
         }
     }
 
-    fn read(&self, id: Option<InstallationId>) -> Outcome<(Snapshot, Option<NoLimits>)> {
+    fn read(&self, id: Option<InstallationId>) -> Outcome<Read> {
         let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
         let (executable, installation) = self.catalog.installation(CLAUDE)?;
         if id.is_some_and(|id| id != installation.id) {
@@ -193,16 +239,222 @@ impl Claude {
         // belong to a newer sign-in than the one in its answer.
         let samples = self.status_line.samples();
         let link = samples.link();
-        let limits = link.and_then(|link| samples.limits(link));
-        let account = self.account(&executable, false, &|| self.catalog.closing())?;
+        let fallback_limits = link.and_then(|link| samples.limits(link));
+        let cancelled = || self.catalog.closing();
+        let before = self.account(&executable, false, &cancelled)?;
         let now = self.clock.now();
+        if before.auth != Auth::Subscription {
+            let _ = samples.clear();
+            return Ok(Read {
+                snapshot: snapshot(installation, before, None, now),
+                limits_problem: None,
+                refresh_problem: None,
+            });
+        }
+
+        let runs = self.status_line.runs();
+        if !supports_usage_command(executable.version()) {
+            return Ok(if runs {
+                self.fallback(installation, before, link, fallback_limits, now, None)
+            } else {
+                let _ = samples.clear();
+                Read {
+                    snapshot: snapshot(installation, before, None, now),
+                    limits_problem: Some(NoLimits::OlderCli),
+                    refresh_problem: None,
+                }
+            });
+        }
+
+        let (Some(sign_in), Some(expected_expires)) = (before.sign_in, before.expires) else {
+            let cleared = samples.clear();
+            let problem = if runs && cleared.is_err() {
+                NoLimits::StorageFailed
+            } else {
+                NoLimits::SignInUnclear
+            };
+            return Ok(Read {
+                snapshot: snapshot(installation, before, None, now),
+                limits_problem: Some(problem),
+                refresh_problem: None,
+            });
+        };
+
+        match self.usage_reading(&executable, expected_expires, &cancelled) {
+            Ok((direct, observed)) => {
+                // Keep limits only if the sign-in is unchanged after `/usage`.
+                let after = match self.account(&executable, false, &cancelled) {
+                    Ok(after) => after,
+                    Err(AdapterError::Cancelled) => return Err(AdapterError::Cancelled),
+                    Err(error) => {
+                        return Ok(self.fallback(
+                            installation,
+                            before,
+                            link,
+                            fallback_limits,
+                            observed,
+                            Some(error),
+                        ));
+                    }
+                };
+                if after.auth != Auth::Subscription
+                    || after.sign_in != before.sign_in
+                    || after.expires != before.expires
+                {
+                    let _ = samples.clear();
+                    return Err(AdapterError::AccountChanged);
+                }
+                if runs {
+                    let _ = self.keep(&before, link, observed);
+                } else {
+                    let _ = samples.clear();
+                }
+                let limits = SnapshotLimits {
+                    sign_in,
+                    folder: self.status_line.folder(),
+                    source: Source::Cli,
+                    five_hour: direct.five_hour,
+                    seven_day: direct.seven_day,
+                };
+                Ok(Read {
+                    snapshot: snapshot(installation, before, Some(limits), observed),
+                    limits_problem: None,
+                    refresh_problem: None,
+                })
+            }
+            Err(UsageFailure::Cancelled) => Err(AdapterError::Cancelled),
+            Err(UsageFailure::ExpiresMismatch) => {
+                match self.account(&executable, false, &cancelled) {
+                    Err(AdapterError::Cancelled) => return Err(AdapterError::Cancelled),
+                    Ok(after)
+                        if after.auth != Auth::Subscription
+                            || after.sign_in != before.sign_in
+                            || after.expires != before.expires =>
+                    {
+                        let _ = samples.clear();
+                        return Err(AdapterError::AccountChanged);
+                    }
+                    _ => {}
+                }
+                Ok(self.fallback(
+                    installation,
+                    before,
+                    link,
+                    fallback_limits,
+                    self.clock.now(),
+                    Some(AdapterError::AccountChanged),
+                ))
+            }
+            Err(UsageFailure::Error(error)) => Ok(self.fallback(
+                installation,
+                before,
+                link,
+                fallback_limits,
+                self.clock.now(),
+                Some(error),
+            )),
+        }
+    }
+
+    fn fallback(
+        &self,
+        installation: Installation,
+        account: Account,
+        link: Option<Link>,
+        stored: Option<Limits>,
+        now: UtcInstant,
+        usage_error: Option<AdapterError>,
+    ) -> Read {
+        if !self.status_line.runs() {
+            let _ = self.status_line.samples().clear();
+            return Read {
+                snapshot: snapshot(installation, account, None, now),
+                limits_problem: Some(NoLimits::Unavailable),
+                refresh_problem: usage_error,
+            };
+        }
         let limits = match self.keep(&account, link, now) {
-            Ok(link) => limits.map(|limits| (link, limits)).ok_or(NoLimits::Waiting),
+            Ok(link) => stored
+                .map(|limits| SnapshotLimits {
+                    sign_in: link.sign_in,
+                    folder: link.folder,
+                    source: Source::StatusLine,
+                    five_hour: limits.five_hour,
+                    seven_day: limits.seven_day,
+                })
+                .ok_or(NoLimits::Waiting),
             Err(problem) => Err(problem),
         };
-        let problem = limits.as_ref().err().copied();
-        let problem = problem.filter(|_| account.auth == Auth::Subscription);
-        Ok((snapshot(installation, account, limits.ok(), now), problem))
+        let limits_problem = limits.as_ref().err().copied();
+        Read {
+            snapshot: snapshot(installation, account, limits.ok(), now),
+            limits_problem,
+            refresh_problem: None,
+        }
+    }
+
+    /// Runs `claude -p "/usage"` for display limits only. Ignores stderr and
+    /// discards every part of stdout except the two parsed limits.
+    fn usage_reading(
+        &self,
+        executable: &Executable,
+        expected_expires: OffsetDateTime,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(DirectLimits, UtcInstant), UsageFailure> {
+        let args: Vec<OsString> = USAGE.iter().map(Into::into).collect();
+        let call = Call {
+            operation: Operation::ReadAccount,
+            args: &args,
+            input: b"",
+            timeout: Duration::from_secs(15),
+            max_output: 256 * 1024,
+        };
+        let (result, _) = run(executable, &call, cancelled);
+        let output = match result {
+            Ok(output) => output,
+            Err(error) if error.outcome == RunOutcome::Cancelled => {
+                return Err(UsageFailure::Cancelled);
+            }
+            Err(error) => return Err(UsageFailure::Error(unanswered(error.outcome))),
+        };
+        if output.code != Some(0) {
+            return Err(UsageFailure::Error(AdapterError::IncompatibleCli));
+        }
+        #[derive(Deserialize)]
+        struct UsagePayload {
+            r#type: String,
+            subtype: String,
+            is_error: bool,
+            num_turns: u32,
+            credential_expires_at: Option<String>,
+            result: String,
+        }
+        let Ok(payload) = from_slice::<UsagePayload>(&output.stdout) else {
+            return Err(UsageFailure::Error(AdapterError::IncompatibleCli));
+        };
+        if payload.r#type != "result"
+            || payload.subtype != "success"
+            || payload.is_error
+            || payload.num_turns != 0
+        {
+            return Err(UsageFailure::Error(AdapterError::IncompatibleCli));
+        }
+        let Some(expires) = payload
+            .credential_expires_at
+            .as_deref()
+            .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
+        else {
+            return Err(UsageFailure::Error(AdapterError::IncompatibleCli));
+        };
+        if expires != expected_expires {
+            return Err(UsageFailure::ExpiresMismatch);
+        }
+        let now = self.clock.now();
+        let direct = parse_usage_text(&payload.result, now);
+        if direct.five_hour.is_none() && direct.seven_day.is_none() {
+            return Err(UsageFailure::Error(AdapterError::UnavailableField));
+        }
+        Ok((direct, now))
     }
 
     /// The link when it is still the one for this sign-in. Otherwise delete
@@ -220,7 +472,7 @@ impl Claude {
             return Err(if runs {
                 NoLimits::SignInUnclear
             } else {
-                NoLimits::NotSetUp
+                NoLimits::Unavailable
             });
         };
         let new = Link {
@@ -362,11 +614,12 @@ impl Claude {
 
 impl Adapter for Claude {
     fn capabilities(&self) -> Capabilities {
-        let report = compatibility(CLAUDE, self.catalog.known_version(CLAUDE).as_deref());
+        let version = self.catalog.known_version(CLAUDE);
+        let report = compatibility(CLAUDE, version.as_deref());
         Capabilities {
             discover: true,
             inspect: report.inspect.may_read(),
-            refresh: report.refresh.may_read(),
+            refresh: report.refresh.may_read() && supports_usage_command(version.as_deref()),
             execute: false,
             link: true,
         }
@@ -378,12 +631,17 @@ impl Adapter for Claude {
         Ok(vec![self.catalog.installation(CLAUDE)?.1])
     }
 
-    /// Includes the limits that a session passed on last.
+    /// Reads the sign-in and current limits (`/usage`, or status line fallback).
     fn inspect(&self, installation: InstallationId) -> Outcome<Inspection> {
-        Ok(self.read(Some(installation))?.0.into())
+        let read = self.read(Some(installation))?;
+        Ok(Inspection {
+            snapshot: read.snapshot,
+            problem: read.refresh_problem,
+        })
     }
 
-    /// Only a session gets new limits, and the app never starts one.
+    /// Claude Code does not report a provider account ID, so `Refresher` calls
+    /// `inspect` on each periodic refresh.
     fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
         Err(AdapterError::Unsupported)
     }
@@ -396,6 +654,182 @@ impl Adapter for Claude {
     fn run_job(&self, request: Request<'_>) -> Outcome<JobAnswer> {
         Ok(answer(self.once(Operation::Job, &request, text_of)?))
     }
+}
+
+fn supports_usage_command(version: Option<&str>) -> bool {
+    let Some(version) = version else {
+        return false;
+    };
+    let core = version.split('+').next().unwrap_or(version);
+    let (numbers, pre) = match core.split_once('-') {
+        Some((numbers, pre)) => (numbers, Some(pre)),
+        None => (core, None),
+    };
+    let mut parts = numbers.split('.');
+    let (Some(major), Some(minor), Some(patch), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    let (Ok(major), Ok(minor), Ok(patch)) = (
+        major.parse::<u64>(),
+        minor.parse::<u64>(),
+        patch.parse::<u64>(),
+    ) else {
+        return false;
+    };
+    match (major, minor, patch).cmp(&USAGE_MIN_VERSION) {
+        Ordering::Greater => true,
+        Ordering::Equal => pre.is_none(),
+        Ordering::Less => false,
+    }
+}
+
+fn parse_usage_text(text: &str, now: UtcInstant) -> DirectLimits {
+    let mut five_hour = None;
+    let mut seven_day = None;
+    let mut saw_five_hour = false;
+    let mut saw_seven_day = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with("What's contributing") {
+            break;
+        }
+        if let Some(rest) = line.strip_prefix("Current session:") {
+            if saw_five_hour {
+                five_hour = None;
+            } else {
+                saw_five_hour = true;
+                five_hour = parse_limit_line(rest, FIVE_HOURS, now);
+            }
+        } else if let Some(rest) = line.strip_prefix("Current week (all models):") {
+            if saw_seven_day {
+                seven_day = None;
+            } else {
+                saw_seven_day = true;
+                seven_day = parse_limit_line(rest, WEEK, now);
+            }
+        }
+    }
+    DirectLimits {
+        five_hour,
+        seven_day,
+    }
+}
+
+fn parse_limit_line(rest: &str, seconds: u32, now: UtcInstant) -> Option<Sample> {
+    let parts: Vec<&str> = rest.split('·').map(str::trim).collect();
+    let (used_part, reset_part) = match parts.as_slice() {
+        [used, reset] => (*used, *reset),
+        [used, progress, reset] if !progress.is_empty() => (*used, *reset),
+        _ => return None,
+    };
+    let used = parse_used_percent(used_part)?;
+    let resets_at = parse_utc_reset(reset_part, now, seconds)?;
+    let sample = Sample {
+        used,
+        resets_at,
+        observed_at: now.value().unix_timestamp(),
+    };
+    sample.valid(seconds).then_some(sample)
+}
+
+fn parse_used_percent(text: &str) -> Option<f64> {
+    let number = text.strip_suffix("% used")?;
+    if number.is_empty()
+        || !number.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        || number.starts_with('.')
+        || number.ends_with('.')
+        || number.matches('.').count() > 1
+    {
+        return None;
+    }
+    let used: f64 = number.parse().ok()?;
+    Percentage::try_from(used).ok()?;
+    Some(used)
+}
+
+fn parse_utc_reset(text: &str, now: UtcInstant, seconds: u32) -> Option<i64> {
+    let body = text.strip_prefix("resets ")?.strip_suffix(" (UTC)")?;
+    let (date_part, time_part) = body.split_once(", ")?;
+    let (month_str, day_str) = date_part.split_once(' ')?;
+    let month = parse_month(month_str)?;
+    let day = parse_plain_u8(day_str, 1, 31)?;
+    let (hour, minute) = parse_clock_12h(time_part)?;
+
+    let now_dt = now.value();
+    let now_unix = now_dt.unix_timestamp();
+    let max_ahead = i64::from(seconds) + DAY;
+    for year in [now_dt.year(), now_dt.year().checked_add(1)?] {
+        let Ok(date) = Date::from_calendar_date(year, month, day) else {
+            continue;
+        };
+        let Ok(clock) = Time::from_hms(hour, minute, 0) else {
+            return None;
+        };
+        let candidate = date.with_time(clock).assume_utc().unix_timestamp();
+        let ahead = candidate - now_unix;
+        if (1..=max_ahead).contains(&ahead) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn parse_month(text: &str) -> Option<Month> {
+    use Month::*;
+    Some(match text {
+        "Jan" => January,
+        "Feb" => February,
+        "Mar" => March,
+        "Apr" => April,
+        "May" => May,
+        "Jun" => June,
+        "Jul" => July,
+        "Aug" => August,
+        "Sep" => September,
+        "Oct" => October,
+        "Nov" => November,
+        "Dec" => December,
+        _ => return None,
+    })
+}
+
+fn parse_plain_u8(text: &str, min: u8, max: u8) -> Option<u8> {
+    if text.is_empty() || text.starts_with('0') || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let value: u8 = text.parse().ok()?;
+    (min..=max).contains(&value).then_some(value)
+}
+
+fn parse_clock_12h(text: &str) -> Option<(u8, u8)> {
+    let (clock, pm) = if let Some(clock) = text.strip_suffix("am") {
+        (clock, false)
+    } else {
+        (text.strip_suffix("pm")?, true)
+    };
+    let (hour_str, minute) = match clock.split_once(':') {
+        Some((hour, min)) => {
+            if min.len() != 2 || !min.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            let min: u8 = min.parse().ok()?;
+            if min >= 60 {
+                return None;
+            }
+            (hour, min)
+        }
+        None => (clock, 0),
+    };
+    let hour = parse_plain_u8(hour_str, 1, 12)?;
+    let hour24 = match (hour, pm) {
+        (12, false) => 0,
+        (12, true) => 12,
+        (h, false) => h,
+        (h, true) => h + 12,
+    };
+    Some((hour24, minute))
 }
 
 /// None when the answer lacks what every known version sends. It can hold
@@ -417,21 +851,27 @@ fn account(answer: &Value, code: i32) -> Option<Account> {
         _ => (Auth::Other, Billing::Unknown),
     };
     let subscription = auth == Auth::Subscription;
-    let expires = text(&answer["loginExpiresAt"])
-        .filter(|at| subscription && OffsetDateTime::parse(at, &Rfc3339).is_ok());
+    let expires_text = text(&answer["loginExpiresAt"]).filter(|_| subscription);
+    let expires = expires_text
+        .as_deref()
+        .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok());
+    let sign_in = expires
+        .and(expires_text)
+        .map(|at| local_id(CLAUDE, &["sign-in", method, &at]));
     Some(Account {
         auth,
         billing,
         // Not documented, so it may be missing.
         plan: text(&answer["subscriptionType"]).filter(|_| subscription),
-        sign_in: expires.map(|at| local_id(CLAUDE, &["sign-in", method, &at])),
+        sign_in,
+        expires,
     })
 }
 
 fn snapshot(
     installation: Installation,
     account: Account,
-    limits: Option<(Link, Limits)>,
+    limits: Option<SnapshotLimits>,
     now: UtcInstant,
 ) -> Snapshot {
     let missing = match account.auth {
@@ -443,13 +883,13 @@ fn snapshot(
         Field::Known(version) => Some(version.as_str()),
         Field::Missing(_) => None,
     };
-    let pool = limits.map(|(link, limits)| {
+    let pool = limits.map(|limits| {
         let allowance = local_id(
             CLAUDE,
             &[
                 "unresolved",
-                &link.sign_in.to_string(),
-                &link.folder.to_string(),
+                &limits.sign_in.to_string(),
+                &limits.folder.to_string(),
             ],
         );
         let meters: Vec<Meter> = [
@@ -459,7 +899,7 @@ fn snapshot(
         .into_iter()
         .filter_map(|(name, sample, seconds)| {
             let id = local_id(CLAUDE, &["meter", &allowance.to_string(), name]);
-            meter(MeterId(id), sample?, seconds, version, now)
+            meter(MeterId(id), limits.source, sample?, seconds, version, now)
         })
         .collect();
         Pool {
@@ -493,6 +933,7 @@ fn snapshot(
 /// The file could have been changed, so its values are checked again.
 fn meter(
     id: MeterId,
+    source: Source,
     sample: Sample,
     seconds: u32,
     version: Option<&str>,
@@ -505,7 +946,7 @@ fn meter(
     let now = now.value().unix_timestamp();
     Some(Meter {
         id,
-        source: Field::Known(Source::StatusLine),
+        source: Field::Known(source),
         observed_at: Field::Known(instant(sample.observed_at)?),
         freshness: if sample.resets_at <= now {
             Freshness::Stale(Missing::Expired)

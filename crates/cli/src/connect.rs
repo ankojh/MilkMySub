@@ -42,7 +42,15 @@ pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
                 format_codex(&mut out, result, now, zone.as_deref())
             }
             ProviderId::ClaudeCode => {
-                let result = run_check(app, id, || app.claude.check(), |_| None);
+                let result = run_check(
+                    app,
+                    id,
+                    || app.claude.check(),
+                    |reason| match reason {
+                        NoLimits::Unavailable => Some(AdapterError::UnavailableField),
+                        _ => None,
+                    },
+                );
                 format_claude(&mut out, result, now, zone.as_deref())
             }
             ProviderId::OpenCode => {
@@ -78,9 +86,6 @@ pub fn disconnect(app: &App, provider: ProviderId) -> i32 {
     let mut out = format!(
         "Disconnected {name}.\nThe {name} CLI stays signed in and saved history stays intact.\n"
     );
-    if provider == ProviderId::ClaudeCode {
-        out.push_str("If the Claude Code status line helper is installed, remove it separately with `mms status-line remove`.\n");
-    }
     out.push_str(output::DESKTOP_APP_NOTE);
     output::print_stdout(&out)
 }
@@ -321,14 +326,21 @@ fn format_claude(
 
 fn write_claude_no_limits(out: &mut String, reason: NoLimits) {
     match reason {
-        NoLimits::NotSetUp => {
+        NoLimits::OlderCli => {
             let _ = writeln!(
                 out,
-                "  Limits: Claude Code passes limits only to a status line, which is not set up."
+                "  Limits: Claude Code 2.1.358 or later is required to read limits."
             );
             let _ = writeln!(
                 out,
-                "  Next step: Run `mms status-line add` to set up the helper, or open Settings > Usage in Claude."
+                "  Next step: Update Claude Code, then run `mms connect claude` again."
+            );
+        }
+        NoLimits::Unavailable => {
+            let _ = writeln!(out, "  Limits: Claude Code did not report usage limits.");
+            let _ = writeln!(
+                out,
+                "  Next step: Try again, or open Settings > Usage in Claude."
             );
         }
         NoLimits::Waiting => {

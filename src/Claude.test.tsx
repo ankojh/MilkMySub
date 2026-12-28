@@ -43,7 +43,8 @@ it.each([
   ["waiting", [/new Claude Code session.*already open don’t count/], [/% used/]],
   ["sign_in_changed", [/sign-in seems to have changed, so the earlier limits were deleted/], [/% used/]],
   ["sign_in_unclear", [/claude auth login/], [/% used/]],
-  ["not_set_up", [/isn’t set up yet/], [/% used/]],
+  ["unavailable", [/didn’t report usage limits/], [/% used/]],
+  ["older_cli", [/Update Claude Code to 2\.1\.358/], [/% used/]],
   ["signed_out", [/signed out of Claude Code.*claude auth login/], [/% used/, /Plan/]],
   ["api_key", [/API key. Each request is billed/], [/% used/, /signed out/]],
   ["untested", [/9\.9\.9.*Not tested with this version/, /23.5% used/], []],
@@ -65,7 +66,7 @@ it("accepts every value that the host can send", () => {
 });
 
 it("adds the helper only after a preview and a confirmation", async () => {
-  const { user } = await check(payloads.not_set_up, setup);
+  const { user } = await check(payloads.unavailable, setup);
   await user.click(screen.getByRole("button", { name: "Preview setup" }));
   const preview = screen.getByRole("group", { name: "Preview of the setup" });
   expect(document.activeElement).toBe(preview);
@@ -97,7 +98,7 @@ it.each([
   ["failed", /couldn’t be written/],
   [Error("host"), /couldn’t be written/],
 ])("explains a change refused with %s", async (reason, expected) => {
-  const { user } = await check(payloads.not_set_up, setup, async () => { throw reason; });
+  const { user } = await check(payloads.unavailable, setup, async () => { throw reason; });
   await user.click(screen.getByRole("button", { name: "Preview setup" }));
   await user.click(screen.getByRole("button", { name: "Add to my settings" }));
   expect((await screen.findByRole("alert")).textContent).toMatch(expected);
@@ -114,7 +115,7 @@ it.each([
   ["disabled", /disableAllHooks/, false],
   ["helper_missing", /Reinstall/, false],
 ])("shows how to set it up by hand when %s", async (problem, reason, shown) => {
-  await check(payloads.not_set_up, { ...setup, problem, can_add: false });
+  await check(payloads.unavailable, { ...setup, problem, can_add: false });
   expect(text()).toMatch(reason);
   expect(screen.queryByRole("button", { name: /Preview/ })).toBeNull();
   expect(text()?.includes('"command": "helper; my-line"')).toBe(shown);

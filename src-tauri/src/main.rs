@@ -122,7 +122,7 @@ async fn codex_account(
     check(&refresher, &connections, ProviderId::Codex, read, problem).await
 }
 
-/// Reads the sign-in, and limits that a status line passed on. Sends no prompt.
+/// Reads the sign-in and limits. Sends no prompt.
 #[tauri::command]
 async fn claude_account(
     claude: State<'_, Arc<Claude>>,
@@ -131,12 +131,16 @@ async fn claude_account(
 ) -> Result<Checked<NoLimits>, NotRead> {
     let claude = claude.inner().clone();
     let read = move || claude.check();
+    let problem = |reason: &NoLimits| match reason {
+        NoLimits::Unavailable => Some(AdapterError::UnavailableField),
+        _ => None,
+    };
     check(
         &refresher,
         &connections,
         ProviderId::ClaudeCode,
         read,
-        |_| None,
+        problem,
     )
     .await
 }

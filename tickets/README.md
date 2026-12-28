@@ -123,6 +123,7 @@ The first request can change the waiting time. It cannot increase the subscripti
 | [MMS-029](07-cli/MMS-029-providers.md) | Connect providers from the terminal | MMS-028 |
 | [MMS-030](07-cli/MMS-030-schedule.md) | Plan schedules from the terminal | MMS-028, MMS-029 |
 | [MMS-031](07-cli/MMS-031-activity.md) | Activity, history, report and the guide | MMS-030 |
+| [MMS-032](07-cli/MMS-032-claude-limits.md) | Read Claude limits without a status line | MMS-031 |
 
 ## Completion requirements for every ticket
 

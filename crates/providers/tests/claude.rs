@@ -1,9 +1,9 @@
-//! Reading Claude Code through a fake CLI, with limits as the helper keeps them.
+//! Reading Claude Code through a fake CLI, via `/usage` and status line fallback.
 mod common;
 use common::{Home, starts};
 use mms_domain::{
-    Auth, Billing, Field, Freshness, Identity, Meter, Missing, ProviderId, Rule, Snapshot,
-    UtcInstant, Window,
+    Auth, Billing, Field, Freshness, Identity, Meter, Missing, Period, ProviderId, Rule, Snapshot,
+    Source, UtcInstant, Window,
     adapter::{Adapter, AdapterError},
     testing::FakeClock,
 };
@@ -78,6 +78,19 @@ impl Fake {
         fs::write(self.cli.with_extension("auth"), text).unwrap();
     }
 
+    fn usage(&self, code: i32, answer: Value) {
+        let text = format!("{code}\n{answer}");
+        fs::write(self.cli.with_extension("usage"), text).unwrap();
+    }
+
+    fn usage_calls(&self) -> Vec<Value> {
+        fs::read_to_string(self.cli.with_extension("usage_calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| from_str(line).unwrap())
+            .collect()
+    }
+
     fn file(&self, name: &str) -> PathBuf {
         self.home.path.join("data/status-line").join(name)
     }
@@ -131,6 +144,21 @@ fn subscription(sign_in: &str) -> Value {
     })
 }
 
+fn usage_payload(sign_in: &str, result: &str) -> Value {
+    let expires = if sign_in == "a" { "125" } else { "126" };
+    json!({
+        "type": "result",
+        "subtype": "success",
+        "is_error": false,
+        "num_turns": 0,
+        "duration_api_ms": 0,
+        "total_cost_usd": 0,
+        "local_command": "usage",
+        "credential_expires_at": format!("2027-01-25T09:30:00.{expires}Z"),
+        "result": result,
+    })
+}
+
 fn meters(snapshot: &Snapshot) -> &[Meter] {
     match &snapshot.pools {
         Field::Known(pools) => match &pools[0].meters {
@@ -145,6 +173,124 @@ fn known<T: serde::Serialize>(field: &Field<T>) -> Value {
     match field {
         Field::Known(value) => to_value(value).unwrap(),
         Field::Missing(_) => Value::Null,
+    }
+}
+
+#[test]
+fn usage_command_reads_both_limits_across_new_year_and_drops_changed_lines() {
+    let fake = Fake::new(TESTED);
+    fake.clock
+        .set_wall(UtcInstant::try_from("2026-12-27T10:00:00Z".to_owned()).unwrap());
+    fake.answer(0, subscription("a"));
+    fs::write(
+        fake.cli.with_extension("usage_err"),
+        "Warning: sign-in check notice on stderr\n",
+    )
+    .unwrap();
+    let body = "\
+You are currently using your subscription to power your Claude Code usage
+
+Current session: 19% used · 1h 22m of 5h · resets Dec 28, 7:30am (UTC)
+Current week (all models): 69% used · day 6 of 7 · resets Dec 29, 5am (UTC)
+
+What's contributing to your usage?
+Current session: 99% used · resets Dec 28, 9am (UTC)
+";
+    fake.usage(0, usage_payload("a", body));
+
+    let (snapshot, problem) = fake.read();
+    assert_eq!(problem, None);
+    let [short, weekly] = meters(&snapshot) else {
+        panic!("two meters expected");
+    };
+    assert_eq!(short.source, Field::Known(Source::Cli));
+    assert_eq!(weekly.source, Field::Known(Source::Cli));
+    assert_eq!(short.freshness, Freshness::Fresh);
+    assert_eq!(weekly.freshness, Freshness::Fresh);
+    assert_eq!(short.window(), Window::Unknown);
+    assert_eq!(weekly.window(), Window::Unknown);
+    assert_eq!(
+        known(&short.reading)["usage"]["percentage"]["used"],
+        json!(19.0)
+    );
+    assert_eq!(known(&short.reset_at), json!("2026-12-28T07:30:00Z"));
+    assert_eq!(
+        known(&weekly.reading)["usage"]["percentage"]["used"],
+        json!(69.0)
+    );
+    assert_eq!(known(&weekly.reset_at), json!("2026-12-29T05:00:00Z"));
+    assert!(!fake.home.path.join(".claude").exists());
+    assert!(!fake.cli.with_extension("sent").exists());
+    let calls = fake.usage_calls();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["tz"], json!("UTC"));
+    assert_eq!(calls[0]["files"], json!(0));
+
+    // Across New Year, with lines reversed.
+    fake.clock
+        .set_wall(UtcInstant::try_from("2026-12-31T22:00:00Z".to_owned()).unwrap());
+    let new_year = "\
+Current week (all models): 40% used · day 2 of 7 · resets Jan 5, 5am (UTC)
+Current session: 12% used · 30m of 5h · resets Jan 1, 2:30am (UTC)
+";
+    fake.usage(0, usage_payload("a", new_year));
+    let (snapshot, problem) = fake.read();
+    assert_eq!(problem, None);
+    let [short, weekly] = meters(&snapshot) else {
+        panic!("two meters expected");
+    };
+    assert_eq!(known(&short.reset_at), json!("2027-01-01T02:30:00Z"));
+    assert_eq!(known(&weekly.reset_at), json!("2027-01-05T05:00:00Z"));
+
+    // A changed line drops only that limit (wrong zone on session, weekly stays).
+    let changed_session = "\
+Current session: 12% used · 30m of 5h · resets Jan 1, 2:30am (PST)
+Current week (all models): 40% used · day 2 of 7 · resets Jan 5, 5am (UTC)
+";
+    fake.usage(0, usage_payload("a", changed_session));
+    let (snapshot, problem) = fake.read();
+    assert_eq!(problem, None);
+    let [only] = meters(&snapshot) else {
+        panic!("one meter expected");
+    };
+    assert_eq!(only.period, Field::Known(Period::Weekly));
+    assert_eq!(known(&only.reset_at), json!("2027-01-05T05:00:00Z"));
+
+    // Changed weekly line drops only weekly; session stays.
+    let changed_weekly = "\
+Current session: 12% used · 30m of 5h · resets Jan 1, 2:30am (UTC)
+Current week (all models): about half · resets soon
+";
+    fake.usage(0, usage_payload("a", changed_weekly));
+    let (snapshot, problem) = fake.read();
+    assert_eq!(problem, None);
+    let [only] = meters(&snapshot) else {
+        panic!("one meter expected");
+    };
+    assert_eq!(only.period, Field::Known(Period::Short));
+    assert_eq!(known(&only.reset_at), json!("2027-01-01T02:30:00Z"));
+}
+
+#[test]
+fn a_cli_older_than_2_1_358_is_never_started_with_p() {
+    for version in ["2.1.357", "2.1.358-rc.1"] {
+        let fake = Fake::new(version);
+        fake.answer(0, subscription("a"));
+        fake.usage(
+            0,
+            usage_payload(
+                "a",
+                "Current session: 19% used · resets Dec 26, 2pm (UTC)\n",
+            ),
+        );
+        let (snapshot, problem) = fake.read();
+        assert_eq!(problem, Some(NoLimits::OlderCli), "{version}");
+        assert!(meters(&snapshot).is_empty(), "{version}");
+        // Only `--version` and `auth status --json` ran; never `-p`.
+        assert_eq!(starts(&fake.cli), 2, "{version}");
+        assert!(fake.usage_calls().is_empty(), "{version}");
+        assert!(!fake.cli.with_extension("sent").exists(), "{version}");
+        assert!(!fake.claude.capabilities().refresh, "{version}");
     }
 }
 
@@ -355,7 +501,7 @@ fn a_subscription_shows_its_limits_as_unresolved() {
     }
     let id = snapshot.installation.id;
     assert_eq!(fake.claude.inspect(id).unwrap().snapshot, snapshot);
-    assert!(!fake.claude.capabilities().refresh && !fake.claude.capabilities().execute);
+    assert!(fake.claude.capabilities().refresh && !fake.claude.capabilities().execute);
 }
 
 #[test]
@@ -453,14 +599,14 @@ fn without_the_helper_nothing_is_kept() {
         .change(Change::Remove, shown)
         .unwrap();
     assert_eq!(fake.kept(), 0);
-    assert_eq!(fake.problem(), Some(NoLimits::NotSetUp));
+    assert_eq!(fake.problem(), Some(NoLimits::Unavailable));
     assert_eq!(fake.kept(), 0);
 
     // The user took it out by hand. The next check cleans up.
     let fake = Fake::ready(TESTED);
     fake.both();
     fake.settings(&json!({}));
-    assert_eq!(fake.problem(), Some(NoLimits::NotSetUp));
+    assert_eq!(fake.problem(), Some(NoLimits::Unavailable));
     assert_eq!(fake.kept(), 0);
 }
 
@@ -485,9 +631,10 @@ fn damaged_files_are_not_shown() {
 fn a_check_runs_only_the_version_and_the_status() {
     let fake = Fake::new(TESTED);
     fake.answer(0, subscription("a"));
-    assert_eq!(fake.problem(), Some(NoLimits::NotSetUp));
-    // The fake CLI exits with an error for any other command.
-    assert_eq!(starts(&fake.cli), 2);
+    assert_eq!(fake.problem(), Some(NoLimits::Unavailable));
+    // `--version`, `auth status --json`, and `-p /usage` (which fails without `.usage`).
+    assert_eq!(starts(&fake.cli), 3);
+    assert!(!fake.cli.with_extension("sent").exists());
     assert!(!fake.home.path.join(".claude").exists());
     assert_eq!(fake.kept(), 0);
 }
@@ -543,14 +690,19 @@ fn the_window_gets_the_recorded_payloads() {
     unclear["loginExpiresAt"] = Value::Null;
     fake.answer(0, unclear);
     record("sign_in_unclear", fake.claude.check());
+    fake.answer(0, subscription("b"));
     fake.settings(&json!({}));
-    record("not_set_up", fake.claude.check());
+    record("unavailable", fake.claude.check());
     fake.answer(1, json!({ "loggedIn": false, "authMethod": "none" }));
     record("signed_out", fake.claude.check());
     fake.answer(0, json!({ "loggedIn": true, "authMethod": "api_key" }));
     record("api_key", fake.claude.check());
     fake.answer(0, json!({}));
     record("unreadable", fake.claude.check());
+
+    let old = Fake::new("2.1.357");
+    old.answer(0, subscription("a"));
+    record("older_cli", old.claude.check());
 
     let fake = Fake::ready("9.9.9");
     fake.both();

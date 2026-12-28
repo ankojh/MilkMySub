@@ -1,6 +1,6 @@
 # Provider compatibility
 
-What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26, unless a section gives another date. Nothing here was verified with a signed-in account.
+What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26, unless a section gives another date. Nothing here was verified with a signed-in account, except Claude Code's `/usage` command on 2026-12-27.
 
 **No provider is cleared for automatic starts.** The app can still show usage where it is reported, plan a day, and remind the user to send the first message.
 
@@ -24,7 +24,7 @@ The app keeps two answers apart. The permission is one constant per provider in 
 | Tested OS | Ubuntu 24.04 x64 | Ubuntu 24.04 x64 | Ubuntu 24.04 x64 |
 | Login type | `claude auth status --json` ([details](claude-code.md#sign-in)) | App server `account/read` ([docs](https://developers.openai.com/codex/app-server)) | `opencode auth list`, text only ([docs](https://opencode.ai/docs/cli/)) |
 | Plan source | Gap C1 | `planType` in `account/read` ([docs](https://developers.openai.com/codex/app-server)) | None in the CLI. Gap O1 |
-| Limit source | [Status line](https://code.claude.com/docs/en/statusline) only, during a session. Gap C2 | App server `account/rateLimits/read` ([docs](https://developers.openai.com/codex/app-server)). Gap X1 | [Web endpoint](https://opencode.ai/docs/console/go/) that needs the Go key. Gap O2 |
+| Limit source | `claude -p "/usage"` from 2.1.358 (display only; gap C2). Optional [status line](https://code.claude.com/docs/en/statusline) fallback in the desktop app. | App server `account/rateLimits/read` ([docs](https://developers.openai.com/codex/app-server)). Gap X1 | [Web endpoint](https://opencode.ai/docs/console/go/) that needs the Go key. Gap O2 |
 | Five-hour period starts | [With the first message](https://support.claude.com/en/articles/11647753-how-do-usage-and-length-limits-work) | [With the first request after the last period ends](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex) | [With the first use of the allowance](https://opencode.ai/docs/console/go/) |
 | Unattended subscription request | [Not permitted for other apps](https://code.claude.com/docs/en/legal-and-compliance) | [Possible with the CLI](https://developers.openai.com/codex/noninteractive), permission unclear. Gap X2 | [Possible with the CLI](https://opencode.ai/docs/cli/), cannot be checked first |
 | Test | `claude` checks and [fixtures](../../fixtures/providers/claude-code.json) | `codex` checks and [fixtures](../../fixtures/providers/codex.json) | `opencode` checks and [fixtures](../../fixtures/providers/opencode-go.json) |
@@ -43,7 +43,7 @@ macOS and Windows were not tested with real CLIs. Gaps are explained on each pro
 
 | Provider | Discover | Sign-in and plan | Limits | Automatic start, technically | Permission | Still missing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | Verified | Documented | Unavailable | Unavailable | Not cleared | C2, C3, C7 for tasks |
+| Claude Code | Verified | Documented | Verified (display only, from 2.1.358) | Unavailable | Not cleared | C2 for starts, C3, C7 for tasks |
 | Codex | Verified | Documented | Documented | Unknown | Not cleared | X1, X3, X5 to X8, X9 for tasks |
 | OpenCode Go | Verified | Verified for the list of providers. The subscription and plan are not reported | Unavailable | Unavailable | Not cleared | O1, O2, O3, O8 for tasks |
 
@@ -72,9 +72,9 @@ The script gives each CLI an empty home folder and none of your environment, so 
 
 Result on 2026-12-26, signed out: all eight checks matched with every connection refused, so none of them needed a model request. Only the Codex app server tried to connect. It looks up `chatgpt.com` and `api.github.com` when it starts.
 
-The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives. The [start for Codex](codex.md#how-a-start-would-work) is built but locked, and the same tests run it with a fake CLI. To read Claude Code it runs only `auth status --json`, and the [Claude Code tests](../../crates/providers/tests/claude.rs) count those starts. To read OpenCode it runs only `auth list`, as JSON from version 2, which the [OpenCode tests](../../crates/providers/tests/opencode.rs) count as well. The [status line tests](../../src-tauri/tests/status_line.rs) run the helper as a real process behind a fake Claude Code.
+The app itself runs only `--version` during discovery. The [catalog tests](../../crates/providers/tests/catalog.rs) count each start of a fake CLI, which exits with an error for commands it does not know. To read Codex it sends only `initialize`, `account/read` and `account/rateLimits/read`, and the [Codex tests](../../crates/providers/tests/codex.rs) compare every message that a fake app server receives. The [start for Codex](codex.md#how-a-start-would-work) is built but locked, and the same tests run it with a fake CLI. To read Claude Code it runs `auth status --json` and, for a first-party subscription on version 2.1.358 or later, `-p "/usage"` with `--output-format json --safe-mode --strict-mcp-config --no-session-persistence`, and the [Claude Code tests](../../crates/providers/tests/claude.rs) check those calls and that older versions are never started with `-p`. To read OpenCode it runs only `auth list`, as JSON from version 2, which the [OpenCode tests](../../crates/providers/tests/opencode.rs) count as well. The [status line tests](../../src-tauri/tests/status_line.rs) run the helper as a real process behind a fake Claude Code.
 
-**Not shown:** that reading limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
+**Not shown:** that reading Codex limits with a signed-in account makes no model request. The provider documents these reads separately from sending a message. Confirming it needs an authorized test account.
 
 ## Providers that the app does not support
 
@@ -95,7 +95,7 @@ None of them has a five-hour period, so the app could not start one early. [Add 
 | CLI not found | Install it, or choose its path. |
 | Version not tested | Nothing, as long as values appear. For a missing value, use the provider's own usage page. |
 | Signed out | Sign in with the CLI's own command. The app never asks for a key or token. |
-| No limits reported | Claude Code: set up the status line in Settings. Codex: Settings > Usage in ChatGPT. OpenCode Go: the Go page in its console. |
+| No limits reported | Claude Code: update to 2.1.358 or later, or use the optional status line fallback in desktop Settings. Codex: Settings > Usage in ChatGPT. OpenCode Go: the Go page in its console. |
 | No automatic start | Set a reminder and send the first message yourself. |
 
 ## Shared allowances
@@ -115,4 +115,4 @@ Email addresses, workspace names and plan names never merge two subscriptions. W
 
 ## Tests with a real account
 
-None were run. A read-only trial needs an account whose owner agreed to it. Record only which fields were present, never their values. Any test that sends a message uses allowance and may cost money, so it stays opt-in, separate from this check and out of CI. For Codex there is a [procedure](codex-live-start.md).
+Only Claude Code's `/usage` read was tried on a signed-in Pro account. Any other read-only trial needs an account whose owner agreed to it. Record only which fields were present, never their values. Any test that sends a message uses allowance and may cost money, so it stays opt-in, separate from this check and out of CI. For Codex there is a [procedure](codex-live-start.md).

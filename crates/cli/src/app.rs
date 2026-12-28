@@ -62,7 +62,7 @@ impl App {
         install_interrupt(catalog.clone(), interrupted.clone());
 
         let clock = Arc::new(SystemClock);
-        let status_line = StatusLine::for_cli(&dir);
+        let status_line = StatusLine::system(&dir, false);
         let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
         let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
         let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));

@@ -99,9 +99,6 @@ pub struct StatusLine {
     folder: PathBuf,
     managed: PathBuf,
     helper: Option<PathBuf>,
-    /// When set, `change(Change::Add, ..)` copies this binary into `helper`.
-    /// Looking never creates a file.
-    copy_from: Option<PathBuf>,
     /// Where the helper keeps limits.
     data: PathBuf,
     windows: bool,
@@ -150,28 +147,11 @@ impl StatusLine {
         )
     }
 
-    /// For the CLI (`mms`), which serves as its own status line helper when
-    /// copied to `cli-helper/milkmysub-status-line` inside `app_data`.
-    /// Looking creates no files; only `change(Change::Add, ..)` copies it.
-    pub fn for_cli(app_data: &Path) -> Self {
-        let source = env::current_exe().ok();
-        let helper = app_data.join("cli-helper").join(helper_file_name());
-        let mut line = Self::new(
-            &config_folder().unwrap_or_default(),
-            managed_folder(),
-            Some(&helper),
-            app_data,
-        );
-        line.copy_from = source;
-        line
-    }
-
     pub fn new(folder: &Path, managed: &Path, helper: Option<&Path>, app_data: &Path) -> Self {
         Self {
             folder: folder.into(),
             managed: managed.into(),
             helper: helper.map(Into::into),
-            copy_from: None,
             data: app_data.join("status-line"),
             windows: cfg!(windows),
             busy: Mutex::default(),
@@ -259,17 +239,6 @@ impl StatusLine {
         self.plan().0
     }
 
-    /// Replaces the kept CLI helper copy if the running binary differs from it.
-    /// Returns `Ok(true)` if the copy was replaced, `Ok(false)` if it already
-    /// matched or no copy is managed.
-    pub fn update_copy(&self) -> io::Result<bool> {
-        let _busy = self.lock();
-        let (Some(source), Some(app_data)) = (&self.copy_from, self.data.parent()) else {
-            return Ok(false);
-        };
-        keep_in(source, app_data, "cli-helper").map(|(_, replaced)| replaced)
-    }
-
     /// Only the change that `look` showed, and only if it still applies.
     pub fn change(&self, change: Change, shown: Uuid) -> Result<Setup, Refused> {
         let _busy = self.lock();
@@ -286,21 +255,10 @@ impl StatusLine {
         }
         let text = settings.text.as_deref().unwrap_or("{}\n");
         let edited = edit(text, command.as_deref()).ok_or(Refused::NotPossible)?;
-        if change == Change::Add
-            && let (Some(source), Some(app_data)) = (&self.copy_from, self.data.parent())
-        {
-            keep_in(source, app_data, "cli-helper").map_err(|_| Refused::Failed)?;
-        }
         self.save(&edited).map_err(|_| Refused::Failed)?;
         if change == Change::Remove {
             // Nothing adds limits any more. A check also clears leftovers.
             let _ = self.samples().clear();
-            if self.copy_from.is_some()
-                && let Some(helper) = &self.helper
-            {
-                // A running program can't be deleted on Windows, so never fail removal.
-                let _ = fs::remove_file(helper);
-            }
         }
         Ok(self.look())
     }
@@ -323,11 +281,10 @@ impl StatusLine {
         let current = settings.command.clone();
         let ours = current.as_deref().and_then(ours);
         let on_disk = self.helper.as_ref().is_some_and(|file| file.is_file());
-        let available = on_disk || self.copy_from.as_ref().is_some_and(|file| file.is_file());
         let helper = self
             .helper
             .as_ref()
-            .filter(|_| available && self.data.is_absolute());
+            .filter(|_| on_disk && self.data.is_absolute());
         let words = helper.and_then(|helper| Some([helper.to_str()?, self.data.to_str()?]));
         let words = words.map(|words| words.map(|word| self.portable(word)));
 
@@ -440,28 +397,24 @@ impl StatusLine {
     }
 }
 
-/// Copies `helper` into `app_data/<subdir>/milkmysub-status-line` if missing
-/// or changed, preserving permissions. Also reports whether the copy changed.
-fn keep_in(helper: &Path, app_data: &Path, subdir: &str) -> io::Result<(PathBuf, bool)> {
-    if !app_data.is_absolute() {
-        return Err(io::ErrorKind::InvalidInput.into());
-    }
-    let folder = app_data.join(subdir);
-    let kept = folder.join(helper_file_name());
-    let content = fs::read(helper)?;
-    if fs::read(&kept).is_ok_and(|old| old == content) {
-        return Ok((kept, false));
-    }
-    fs::create_dir_all(&folder)?;
-    write(&kept, &content, Some(fs::metadata(helper)?.permissions()))?;
-    Ok((kept, true))
-}
-
 /// Copies the helper if this release has another one. After a failure an older
 /// copy still works, and without one the app reports a missing helper.
 fn keep(helper: &Path, app_data: &Path) -> PathBuf {
-    let _ = keep_in(helper, app_data, "helper");
-    app_data.join("helper").join(helper_file_name())
+    let folder = app_data.join("helper");
+    let kept = folder.join(helper_file_name());
+    let copy = || -> io::Result<()> {
+        if !app_data.is_absolute() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let content = fs::read(helper)?;
+        if fs::read(&kept).is_ok_and(|old| old == content) {
+            return Ok(());
+        }
+        fs::create_dir_all(&folder)?;
+        write(&kept, &content, Some(fs::metadata(helper)?.permissions()))
+    };
+    let _ = copy();
+    kept
 }
 
 struct Ours {

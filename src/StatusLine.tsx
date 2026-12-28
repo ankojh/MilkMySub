@@ -88,10 +88,10 @@ export function StatusLine({ setup, offer, changed }: { setup: SetupV1; offer: b
   return <div role="group" aria-label="Status line">
     <h3>Status line</h3>
     {preview ? <Preview setup={setup} change={preview} cancel={() => setPreview(null)} changed={changed} /> : <>
-      <p>{installed === "yes" ? "MilkMySub’s helper is in your Claude Code status line."
+      <p>{installed === "yes" ? "MilkMySub’s optional fallback helper is in your Claude Code status line."
         : installed === "elsewhere" ? "Your Claude Code status line has a helper from another copy of MilkMySub, or from before this one was moved."
         : installed === "by_hand" ? "MilkMySub’s helper is in a status line that this app doesn’t edit."
-        : "A small helper in your Claude Code status line can keep the limits for MilkMySub. You see the change before it’s made, and you can remove it here."}</p>
+        : "Optional fallback: a small helper in your Claude Code status line can keep limits when direct reading isn’t available. You see the change before it’s made, and you can remove it here."}</p>
       {installed === "by_hand" && <p>To remove it, take <code>milkmysub-status-line</code> out of <code>{file}</code></p>}
       {add && (can_add ? <button ref={buttons.add} type="button" onClick={() => setPreview("add")}>
         {installed === "no" ? "Preview setup" : "Preview update"}</button> : <ByHand setup={setup} />)}

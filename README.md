@@ -6,7 +6,7 @@ The [user guide](docs/user-guide.md) explains installation, a quick start, updat
 
 ## First launch
 
-1. Open MilkMySub. Codex, Claude Code and OpenCode appear independently as each check finishes. You never need to give MilkMySub a password, token or model. OpenCode lists configured providers only. Claude Code limits require the optional [status line helper](docs/providers/claude-code.md#how-the-app-reads-it). Review the preview before changing Claude Code settings.
+1. Open MilkMySub. Codex, Claude Code and OpenCode appear independently as each check finishes. You never need to give MilkMySub a password, token or model. OpenCode lists configured providers only. Claude Code limits are read directly from version 2.1.358 or later without changing Claude Code settings. The desktop app keeps the optional [status line helper](docs/providers/claude-code.md#how-the-app-reads-it) as a fallback.
 2. If a CLI is missing, **Get** opens its official instructions. If signed out, run the command shown in your terminal. Return to setup or Settings to recheck, or use **Check**. If the provider requests a pause, wait until the time shown.
 3. To switch installations, expand **Choose which … to use**. Select a listed copy or use **Find** to open the system file picker. Check the resolved path before selecting **Use this one**. Only confirm paths you trust. If a chosen executable moves, repeat this step.
 4. Choose **Go to Overview** or **Skip for now**. Both save setup completion. Checks already started can still finish. Return to **Settings** to add a newly installed CLI or **Disconnect** a provider. Disconnect stops refresh and keeps the CLI signed in and past samples intact. Remove the Claude helper separately in Settings if desired.
@@ -15,14 +15,14 @@ Tab and Shift+Tab move between controls. Enter activates the focused button. Eac
 
 ## Overview
 
-Each bar shows the percentage used, with marks at 25, 50 and 75%. The remaining amount is above it. A label sums up a current reading: **Full udder** below 25% used, **Flowing** below 75%, **Last drops** from 75% and **Milked dry** when the limit is used up. An old reading has no label. Open **Details** for the source, the time of the reading and the local time zone. Check every limit in a billing pool. An exhausted weekly limit can still block included use after a short reset. Further use may draw on paid credits. The countdown asks for a refresh at expiry. Until new limits arrive, the old reading is marked pending. **Refresh** and **Retry** respect provider pauses. Claude Code needs a new status line observation. OpenCode does not report Go usage.
+Each bar shows the percentage used, with marks at 25, 50 and 75%. The remaining amount is above it. A label sums up a current reading: **Full udder** below 25% used, **Flowing** below 75%, **Last drops** from 75% and **Milked dry** when the limit is used up. An old reading has no label. Open **Details** for the source, the time of the reading and the local time zone. Check every limit in a billing pool. An exhausted weekly limit can still block included use after a short reset. Further use may draw on paid credits. The countdown asks for a refresh at expiry. Until new limits arrive, the old reading is marked pending. **Refresh** and **Retry** respect provider pauses. Claude Code refreshes directly from version 2.1.358 or later (older versions fall back to the optional status line helper in the desktop app). OpenCode does not report Go usage.
 
 **While you wait** appears when a current reading shows that a limit is used up. It names each other connected provider that has confirmed capacity, with the reason, the time of the reading and the next reset. If none qualifies, it shows only the earliest confirmed reset.
 
 - **Rules.** The [host](crates/dispatch/src/suggest.rs) uses the same [checks](crates/scheduler/src/decide.rs) as a scheduled start. The sign-in must be a subscription and the billing must exclude paid use. The identity must be confirmed. The short limit and each longer limit must be reported, current and above the reserve. The reserve comes from the schedule of the subscription. Without a schedule it is 10%.
 - **Shared allowances.** A used up limit excludes every provider that uses the same allowance or account. An old reading of that limit excludes them until its reset.
 - **Order.** The provider with the earliest reset comes first. Percentages of two plans are not compared, because they are not the same amount of work.
-- **Expiry.** A suggestion goes away when its readings are too old (10 minutes, or 60 minutes for Claude Code) or at the next reset. A new reading can bring it back.
+- **Expiry.** A suggestion goes away when its readings are too old (10 minutes, or 60 minutes for passive sources) or at the next reset. A new reading can bring it back.
 - **Privacy.** `suggestions` takes no input and returns provider names, times and the reserve. It runs no CLI, sends no prompt and gives no data to a provider. The link opens Settings in the app.
 
 Today only Codex can qualify. Claude Code does not report whether use can cost extra money, and OpenCode does not report usage. For the same reason, a Codex plan with paid credits or without a reported short limit does not qualify.
@@ -33,7 +33,7 @@ Today only Codex can qualify. Claude Code does not report whether use can cost e
 
 Open **Settings → Desktop controls** or **Schedule** to pause or resume scheduling. Scheduling starts paused. Resume changes only the global pause. It never connects a provider, enables an account or makes automatic sending available. Read-only subscription checks continue. If a pause cannot be saved, it holds for this session. Fix storage and choose **Save pause again** before quitting.
 
-The window opens maximized. Closing quits by default. On macOS and Windows, **Close to tray** lets closing hide the window when the tray is available. Hiding stops periodic Codex reads. Use **Open** in the menu bar or notification area, or launch MilkMySub again to recover the window. **Refresh** asks connected providers for an update and respects provider pauses. **Quit** stops timers, scheduling and running provider checks. Your CLI sign-ins are unchanged. Use the CLI to sign out.
+The window opens maximized. Closing quits by default. On macOS and Windows, **Close to tray** lets closing hide the window when the tray is available. Hiding stops periodic provider reads. Use **Open** in the menu bar or notification area, or launch MilkMySub again to recover the window. **Refresh** asks connected providers for an update and respects provider pauses. **Quit** stops timers, scheduling and running provider checks. Your CLI sign-ins are unchanged. Use the CLI to sign out.
 
 Linux always keeps a normal window and quits on close. The optional tray needs an AppIndicator host and a runtime such as Ubuntu’s `libayatana-appindicator3-1`. A loaded library cannot establish that an icon is visible. Without an icon, use Settings for Pause, Resume and Quit, and Overview for Refresh.
 
@@ -64,7 +64,7 @@ Start the desktop app with **`npm run dev`**. It can run offline after installat
 
 ## Command line
 
-`mms` reads subscriptions, manages provider connections and Claude Code's status line helper, plans schedules, shows activity and history, and exports diagnostics reports from a terminal without opening a window, Tauri or WebKit. It shares the desktop app's data folder and can run while the desktop app is open. Reading sends no prompt and never asks for a password, token or API key.
+`mms` reads subscriptions, manages provider connections, plans schedules, shows activity and history, and exports diagnostics reports from a terminal without opening a window, Tauri or WebKit. It shares the desktop app's data folder and can run while the desktop app is open. Reading sends no prompt and never asks for a password, token or API key.
 
 See [Use the command line](docs/user-guide.md#use-the-command-line) in the user guide for installation, setup, commands, `--json` output, exit codes and polling rate.
 
@@ -132,9 +132,9 @@ If the app reports that automatic requests are blocked, follow the step it shows
 
 The [refresh service](crates/refresh/src/lib.rs) is the only place that reads a provider, for the window and for the scheduler. Setup and Settings check each provider unless disconnected. A successful reading connects it for future launches. With unavailable storage, checks require an explicit request.
 
-- **When.** Connected providers refresh on launch and wake. Only Codex also refreshes every five minutes while the window is visible. Setup and Settings recheck immediately when the window regains focus, including after an account switch. They skip disconnected providers and checks already in progress. Provider pauses still apply.
+- **When.** Connected providers refresh on launch and wake. Codex and Claude Code (from version 2.1.358) also refresh every five minutes while the window is visible. Setup and Settings recheck immediately when the window regains focus, including after an account switch. They skip disconnected providers and checks already in progress. Provider pauses still apply.
 - **How often.** Requests for a provider that is being read share that reading. At most two background readings run at once, and a slow one never delays another provider. A reading right before a start does not queue behind them. After failures the wait doubles from five minutes up to an hour. If a provider says when to ask again, nothing asks earlier, not even the user, until the app closes. The next launch does not remember it.
-- **What is shown.** The last good result stays, with its own observation times, and each limit is marked stale with a reason after a failure, its reset, or ten minutes (an hour for Claude Code). A result replaces the older one as a whole, so a missing field stays missing. It is published only after it is saved. A result from before a sign-out, an account change or a newer check is dropped. If a result names no account, a different label or plan also counts as an account change.
+- **What is shown.** The last good result stays, with its own observation times, and each limit is marked stale with a reason after a failure, its reset, or ten minutes (an hour for passive sources). A result replaces the older one as a whole, so a missing field stays missing. It is published only after it is saved. A result from before a sign-out, an account change or a newer check is dropped. If a result names no account, a different label or plan also counts as an account change.
 - **Identity.** Limits belong to a subscription only through the provider's own identifiers or a link by the user. Until then nothing automatic can use them, and known subscriptions that could be the same are listed. A link never moves samples, and it always removes the schedule of the linked subscription, so the user has to agree again. No screen offers links yet.
 
 Before a start the scheduler asks for a stricter reading. It always reads the provider again and refuses limits that are missing or older than it allows. That shows only that the limits are recent. Whether the start may go out is for the [send decision](#send-decision).
@@ -266,7 +266,7 @@ Windows has no check for folders that anyone can write to. The known folders and
 
 Reading Codex starts `codex app-server`. Reading never starts a thread, a turn or a sign-in. [How it works](docs/providers/codex.md#how-the-app-reads-it).
 
-Reading Claude Code runs `claude auth status --json`. Limits come from `milkmysub-status-line`, a small program next to the app that Claude Code runs with its status line once the user has confirmed a preview. It keeps two limits in `status-line` inside the application data directory and drops the rest of its input. [How it works, and how to remove it](docs/providers/claude-code.md#how-the-app-reads-it).
+Reading Claude Code runs `claude auth status --json` and, for a first-party subscription on version 2.1.358 or later, `claude -p "/usage" --output-format json --safe-mode --strict-mcp-config --no-session-persistence` (`num_turns: 0`, sending no prompt). In the desktop app, `milkmysub-status-line` remains an optional fallback that keeps two limits in `status-line` inside the application data directory when `/usage` gives none. [How it works, and how to remove the optional helper](docs/providers/claude-code.md#how-the-app-reads-it).
 
 Reading OpenCode runs `opencode auth list`, from version 2 as JSON. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 

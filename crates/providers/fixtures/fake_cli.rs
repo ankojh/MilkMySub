@@ -2,8 +2,11 @@
 //! `<name>.mode` beside it changes what `--version` does, and `<name>.ran`
 //! gets one byte for each start. `<name>.server` scripts `app-server`, and
 //! `<name>.auth` holds the exit code and the answer of `auth status` or
-//! `auth list`. `exec` adds what it was given to `<name>.sent`, then prints
-//! `<name>.answer` after its first line, the exit code or `hang`.
+//! `auth list`. `<name>.usage` holds the exit code (or `hang`) and stdout of
+//! Claude's `-p /usage` read (optional `<name>.usage_err` writes to stderr),
+//! and each call appends its details to `<name>.usage_calls`. `exec` adds what
+//! it was given to `<name>.sent`, then prints `<name>.answer` after its first
+//! line, the exit code or `hang`.
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -117,6 +120,43 @@ fn main() {
             let (code, answer) = script.split_once('\n').unwrap();
             print!("{answer}");
             out.flush().unwrap();
+            exit(code.parse().unwrap());
+        }
+        Some("-p")
+            if args[1..]
+                == [
+                    "/usage",
+                    "--output-format",
+                    "json",
+                    "--safe-mode",
+                    "--strict-mcp-config",
+                    "--no-session-persistence",
+                ] =>
+        {
+            let names = env::vars_os().map(|(name, _)| name.to_string_lossy().into_owned());
+            let call = json!({
+                "args": args,
+                "tz": env::var("TZ").ok(),
+                "environment": names.collect::<Vec<_>>(),
+                "folder": env::current_dir().unwrap(),
+                "files": fs::read_dir(".").unwrap().count(),
+            });
+            let mut log = fs::OpenOptions::new();
+            let log = log.create(true).append(true);
+            let mut log = log.open(me.with_extension("usage_calls")).unwrap();
+            writeln!(log, "{call}").unwrap();
+            if let Ok(warning) = fs::read_to_string(me.with_extension("usage_err")) {
+                eprint!("{warning}");
+            }
+            let Ok(script) = fs::read_to_string(me.with_extension("usage")) else {
+                exit(1);
+            };
+            let (code, answer) = script.split_once('\n').unwrap();
+            print!("{answer}");
+            out.flush().unwrap();
+            if code == "hang" {
+                hang();
+            }
             exit(code.parse().unwrap());
         }
         Some("exec" | "-p" | "run") => {

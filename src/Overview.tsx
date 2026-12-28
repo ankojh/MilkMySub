@@ -61,7 +61,7 @@ function Card({ value, now, refresh, resets }: {
               passive={value.passive} resets={resets} />)}</div>
           </div>;
         })}
-        {provider === "claude_code" && <p>Limits update when Claude Code supplies a new reading through the optional status line helper. Set it up in Settings.</p>}
+        {provider === "claude_code" && value.passive && <p>Update Claude Code to 2.1.358 or later for automatic limit updates, or use the optional status line helper in Settings.</p>}
         {provider === "open_code" && <p>OpenCode lists configured providers only. It can’t confirm a Go subscription or report usage.</p>}
       </>}
       <div className="actions">

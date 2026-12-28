@@ -32,7 +32,7 @@ On Linux, the tray icon is optional. It needs an AppIndicator host and `libayata
    | CLI | Instructions | Tested version | What the app can show |
    | --- | --- | --- | --- |
    | Codex | [Install Codex](https://learn.chatgpt.com/docs/codex/cli) | 0.180.0 | Account, plan, limits and reset times |
-   | Claude Code | [Install Claude Code](https://code.claude.com/docs/en/setup) | 2.1.358 | Sign-in. Limits need the optional status line helper. |
+   | Claude Code | [Install Claude Code](https://code.claude.com/docs/en/setup) | 2.1.358 | Sign-in, 5-hour and weekly limits and reset times (from 2.1.358; optional status line fallback in the desktop app). |
    | OpenCode | [Install OpenCode](https://opencode.ai/docs/) | 1.19.6 | Names of saved providers. It reports no Go plan or usage. |
 
    These versions were tested signed out on Ubuntu. The app also tries other versions. See the [compatibility report](providers/README.md).
@@ -139,14 +139,7 @@ Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
    mms status
    ```
 
-5. For Claude Code limits, inspect and add the optional status line helper:
-
-   ```sh
-   mms status-line
-   mms status-line add
-   ```
-
-   `mms` previews the change to Claude Code's settings and asks before writing. It copies itself into the data folder as `cli-helper/milkmysub-status-line`, unless a desktop app helper already runs for this data folder. Running `mms status-line add` again after an update replaces that copy without changing Claude Code's settings.
+   Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
 
 ### Commands
 
@@ -156,7 +149,6 @@ Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
 | `connect` | `mms connect codex` | Checks one provider (or all three) and connects those that answer. |
 | `disconnect` | `mms disconnect codex` | Stops MilkMySub from reading the provider. The CLI stays signed in and history stays. |
 | `use` | `mms use codex /path/to/codex --yes` | Picks a specific CLI executable. Paths outside known install folders ask first (or need `--yes`). |
-| `status-line` | `mms status-line remove` | Inspects, adds or removes the Claude Code status line helper. Removal also deletes the CLI helper copy. |
 | `status` | `mms status` | Reads connected providers and prints plans, usage and reset times. Name a provider to read only that one. |
 | `schedule` | `mms schedule` | Shows the pause state, saved schedules, next possible requests and unplanned subscriptions. Pass `--message` to include saved message text. |
 | `schedule set` | `mms schedule set codex --start 09:00 --end 18:00 --zone UTC --days mon-fri --break 12:00-13:00 --active-minutes 180 --reserve 15 --reminder on` | Creates or updates only the options you pass. Pass `--allowance ID-START` if a provider has more than one subscription. |
@@ -182,7 +174,7 @@ mms status codex --json
 mms activity --provider codex --outcome blocked --from 2026-01-01 --until 2026-12-31 --limit 10 --json
 ```
 
-Commands that edit files or delete data (`use` for an unfamiliar path, `status-line add`, `status-line remove`, `history keep` with fewer days, `history clear`) refuse to run without a terminal unless you pass `--yes`.
+Commands that edit files or delete data (`use` for an unfamiliar path, `history keep` with fewer days, `history clear`) refuse to run without a terminal unless you pass `--yes`.
 
 Exit codes:
 

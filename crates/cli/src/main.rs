@@ -10,17 +10,12 @@ mod report;
 mod schedule;
 mod schedule_format;
 mod status;
-mod status_line;
 mod suggest;
 
 use clap::{Parser, Subcommand, ValueEnum, error::ErrorKind};
 use mms_domain::ProviderId;
 use mms_storage::{Filter, Outcome};
-use std::{
-    env,
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{path::PathBuf, process::ExitCode};
 
 #[derive(Parser)]
 #[command(
@@ -67,14 +62,6 @@ enum Command {
         path: PathBuf,
         /// Confirm an installation outside the known install folders
         #[arg(long)]
-        yes: bool,
-    },
-    /// Inspect, add or remove the Claude Code status line helper
-    StatusLine {
-        #[command(subcommand)]
-        action: Option<StatusLineAction>,
-        /// Apply the previewed settings change without prompting
-        #[arg(long, global = true)]
         yes: bool,
     },
     /// Show, preview or edit work schedules
@@ -133,14 +120,6 @@ enum Command {
         #[arg(long, requires = "output")]
         force: bool,
     },
-}
-
-#[derive(Subcommand)]
-enum StatusLineAction {
-    /// Preview and add the status line helper to Claude Code settings
-    Add,
-    /// Preview and remove the status line helper from Claude Code settings
-    Remove,
 }
 
 #[derive(Subcommand)]
@@ -271,26 +250,7 @@ impl From<OutcomeArg> for Outcome {
     }
 }
 
-/// When copied under the helper's file name, `mms` acts as Claude Code's
-/// status line helper and passes limits straight through without CLI parsing.
-fn invoked_as_status_line_helper() -> bool {
-    let matches = |path: &Path| {
-        path.file_stem()
-            .and_then(|stem| stem.to_str())
-            .is_some_and(|stem| stem.eq_ignore_ascii_case("milkmysub-status-line"))
-    };
-    env::args_os()
-        .next()
-        .map(PathBuf::from)
-        .is_some_and(|path| matches(&path))
-        || env::current_exe().is_ok_and(|path| matches(&path))
-}
-
 fn main() -> ExitCode {
-    if invoked_as_status_line_helper() {
-        mms_providers::pass_limits();
-    }
-
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => {
@@ -325,13 +285,6 @@ fn main() -> ExitCode {
             path,
             yes,
         } => providers::use_installation(&app, provider.into(), path, yes),
-        Command::StatusLine { action, yes } => {
-            let action = action.map(|a| match a {
-                StatusLineAction::Add => status_line::Action::Add,
-                StatusLineAction::Remove => status_line::Action::Remove,
-            });
-            status_line::run(&app, action, yes)
-        }
         Command::Schedule {
             action,
             message,
