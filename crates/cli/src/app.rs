@@ -1,6 +1,7 @@
-//! Shared start-up for CLI commands: storage, provider catalog, refresh service
-//! and clean shutdown of child process groups.
-use mms_domain::{ProviderId, adapter::Adapter};
+//! Shared start-up for CLI commands: storage, provider catalog, refresh service,
+//! schedules and clean shutdown of child process groups.
+use mms_dispatch::{Schedules, Sources};
+use mms_domain::{Permission, ProviderId, adapter::Adapter};
 use mms_providers::{Catalog, Claude, Codex, OpenCode, Search, Selected, StatusLine, SystemClock};
 use mms_refresh::{Ledger, Pending, Refresher};
 use mms_storage::{Chosen, Setup, Store, Unavailable};
@@ -22,6 +23,7 @@ pub struct App {
     pub claude: Arc<Claude>,
     pub open_code: Arc<OpenCode>,
     pub refresher: Arc<Refresher>,
+    pub schedules: Arc<Schedules>,
     pub ledger: Ledger,
     pub clock: Arc<SystemClock>,
     interrupted: Arc<AtomicBool>,
@@ -68,7 +70,23 @@ impl App {
             (ProviderId::ClaudeCode, claude.clone()),
             (ProviderId::OpenCode, open_code.clone()),
         ];
-        let refresher = Refresher::new(adapters, ledger.clone(), clock.clone(), |_| {});
+        let refresher = Refresher::new(adapters.clone(), ledger.clone(), clock.clone(), |_| {});
+
+        let paused_ledger = ledger.clone();
+        let schedules = Arc::new(Schedules::new(Sources {
+            refresher: refresher.clone(),
+            adapters,
+            ledger: ledger.clone(),
+            clock: clock.clone(),
+            paused: Box::new(move || {
+                let ledger = paused_ledger.lock().unwrap_or_else(|e| e.into_inner());
+                let prefs = ledger.as_ref().ok()?.preferences().ok()?;
+                Some(!prefs.scheduling)
+            }),
+            zone: Box::new(|| iana_time_zone::get_timezone().ok()),
+            permission: Permission::of,
+            evidence: mms_providers::start_evidence,
+        }));
 
         restore_choices(&catalog, &setup);
 
@@ -78,6 +96,7 @@ impl App {
             claude,
             open_code,
             refresher,
+            schedules,
             ledger,
             clock,
             interrupted,
@@ -88,10 +107,26 @@ impl App {
         self.with_store(|store| store.setup()).unwrap_or_default()
     }
 
+    /// Reads setup state from the store without hiding storage errors.
+    pub fn try_setup(&self) -> Result<Setup, Unavailable> {
+        self.try_store(|store| store.setup())
+    }
+
     /// Switches on saved connected providers (or just `only`) and waits for
     /// their readings to finish.
     pub fn resume(&self, only: Option<ProviderId>) {
         let setup = self.setup();
+        self.resume_with(setup, only);
+    }
+
+    /// Like [`Self::resume`], but returns an error if the store cannot be read.
+    pub fn try_resume(&self, only: Option<ProviderId>) -> Result<(), Unavailable> {
+        let setup = self.try_setup()?;
+        self.resume_with(setup, only);
+        Ok(())
+    }
+
+    fn resume_with(&self, setup: Setup, only: Option<ProviderId>) {
         let pendings: Vec<Pending> = setup
             .connections
             .into_iter()
@@ -108,8 +143,19 @@ impl App {
         &self,
         work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
     ) -> Option<T> {
+        self.try_store(work).ok()
+    }
+
+    /// Runs `work` against the store, surfacing any storage error.
+    pub fn try_store<T>(
+        &self,
+        work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
+    ) -> Result<T, Unavailable> {
         let mut ledger = self.ledger.lock().unwrap_or_else(|e| e.into_inner());
-        work(ledger.as_mut().ok()?).ok()
+        match &mut *ledger {
+            Ok(store) => work(store).map_err(Unavailable::from),
+            Err(reason) => Err(*reason),
+        }
     }
 
     pub fn interrupted(&self) -> bool {

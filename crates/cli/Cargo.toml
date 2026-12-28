@@ -12,11 +12,13 @@ clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 dirs = "6"
 iana-time-zone = "0.1"
+mms-dispatch = { path = "../dispatch" }
 mms-domain = { path = "../domain" }
 mms-providers = { path = "../providers" }
 mms-refresh = { path = "../refresh" }
 mms-scheduler = { path = "../scheduler" }
 mms-storage = { path = "../storage" }
+serde = "1"
 serde_json = "1"
 time = { version = "0.3", features = ["formatting", "macros"] }
 

@@ -1,4 +1,5 @@
 //! Pipe-safe writing to stdout/stderr and terminal confirmation prompts.
+use serde::Serialize;
 use std::io::{self, IsTerminal, Write};
 
 /// Printed after changing connections or CLI selections, since an open desktop
@@ -21,6 +22,30 @@ pub fn write_stdout(text: &str) -> io::Result<()> {
         Err(err) if err.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         Err(err) => Err(err),
     }
+}
+
+/// Writes to stdout and reports any write failure to stderr, returning an exit code.
+pub fn print_stdout(text: &str) -> i32 {
+    match write_stdout(text) {
+        Ok(()) => 0,
+        Err(err) => {
+            write_stderr(&format!("Could not write output: {err}\n"));
+            1
+        }
+    }
+}
+
+/// Serializes `value` as pretty JSON and writes it to stdout, reporting errors to stderr.
+pub fn print_json<T: Serialize>(value: &T, what: &str) -> i32 {
+    let mut text = match serde_json::to_string_pretty(value) {
+        Ok(text) => text,
+        Err(err) => {
+            write_stderr(&format!("Could not serialize {what}: {err}\n"));
+            return 1;
+        }
+    };
+    text.push('\n');
+    print_stdout(&text)
 }
 
 /// Writes an error message to stderr, ignoring a closed pipe.

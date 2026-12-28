@@ -4,8 +4,11 @@ mod connect;
 mod format;
 mod output;
 mod providers;
+mod schedule;
+mod schedule_format;
 mod status;
 mod status_line;
+mod suggest;
 
 use clap::{Parser, Subcommand, ValueEnum, error::ErrorKind};
 use mms_domain::ProviderId;
@@ -70,6 +73,27 @@ enum Command {
         #[arg(long, global = true)]
         yes: bool,
     },
+    /// Show, preview or edit work schedules
+    Schedule {
+        #[command(subcommand)]
+        action: Option<ScheduleAction>,
+        /// Include the saved message text when showing schedules
+        #[arg(long)]
+        message: bool,
+        /// Print the serialized View payload as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Pause scheduling across all subscriptions
+    Pause,
+    /// Resume scheduling (automatic sending remains unavailable)
+    Resume,
+    /// Suggest another subscription when a limit is used up
+    Suggest {
+        /// Print the serialized Suggestions payload as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -78,6 +102,73 @@ enum StatusLineAction {
     Add,
     /// Preview and remove the status line helper from Claude Code settings
     Remove,
+}
+
+#[derive(Subcommand)]
+enum ScheduleAction {
+    /// Show saved schedules, pause state and unplanned subscriptions
+    Show {
+        /// Include the saved message text
+        #[arg(long)]
+        message: bool,
+        /// Print the serialized View payload as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Create or edit a subscription's schedule
+    Set {
+        /// Provider of the subscription to edit
+        subscription: ProviderArg,
+        /// Start of the allowance ID when a provider has more than one subscription
+        #[arg(long, value_name = "ID-START")]
+        allowance: Option<String>,
+        #[command(flatten)]
+        edit: Box<schedule::EditArgs>,
+    },
+    /// Preview what a schedule edit would do without saving
+    Preview {
+        /// Provider of the subscription to preview
+        subscription: ProviderArg,
+        /// Start of the allowance ID when a provider has more than one subscription
+        #[arg(long, value_name = "ID-START")]
+        allowance: Option<String>,
+        #[command(flatten)]
+        edit: Box<schedule::EditArgs>,
+        /// Compare with local usage history
+        #[arg(long)]
+        learn: bool,
+        /// Print the serialized Preview payload as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Skip the next planned request for a subscription
+    Skip {
+        /// Provider of the subscription
+        subscription: ProviderArg,
+        /// Start of the allowance ID when a provider has more than one subscription
+        #[arg(long, value_name = "ID-START")]
+        allowance: Option<String>,
+    },
+    /// Undo a skipped request for a subscription
+    Unskip {
+        /// Provider of the subscription
+        subscription: ProviderArg,
+        /// Start of the allowance ID when a provider has more than one subscription
+        #[arg(long, value_name = "ID-START")]
+        allowance: Option<String>,
+    },
+    /// Switch automatic sending off for a subscription or all schedules
+    Off {
+        /// Provider of the subscription to switch off
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
+        subscription: Option<ProviderArg>,
+        /// Start of the allowance ID when a provider has more than one subscription
+        #[arg(long, value_name = "ID-START", conflicts_with = "all")]
+        allowance: Option<String>,
+        /// Switch off all schedules
+        #[arg(long)]
+        all: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -161,6 +252,63 @@ fn main() -> ExitCode {
             });
             status_line::run(&app, action, yes)
         }
+        Command::Schedule {
+            action,
+            message,
+            json,
+        } => match action {
+            None => schedule::show(&app, message, json),
+            Some(ScheduleAction::Show {
+                message: m,
+                json: j,
+            }) => schedule::show(&app, message || m, json || j),
+            Some(_) if message || json => {
+                output::write_stderr(
+                    "`--message` and `--json` before a subcommand apply only to `mms schedule show`.\n",
+                );
+                2
+            }
+            Some(ScheduleAction::Set {
+                subscription,
+                allowance,
+                edit,
+            }) => schedule::set(&app, subscription.into(), allowance.as_deref(), &edit),
+            Some(ScheduleAction::Preview {
+                subscription,
+                allowance,
+                edit,
+                learn,
+                json,
+            }) => schedule::preview(
+                &app,
+                subscription.into(),
+                allowance.as_deref(),
+                &edit,
+                learn,
+                json,
+            ),
+            Some(ScheduleAction::Skip {
+                subscription,
+                allowance,
+            }) => schedule::skip(&app, subscription.into(), allowance.as_deref()),
+            Some(ScheduleAction::Unskip {
+                subscription,
+                allowance,
+            }) => schedule::unskip(&app, subscription.into(), allowance.as_deref()),
+            Some(ScheduleAction::Off {
+                subscription,
+                allowance,
+                all,
+            }) => schedule::off(
+                &app,
+                subscription.map(Into::into),
+                allowance.as_deref(),
+                all,
+            ),
+        },
+        Command::Pause => schedule::set_paused(&app, true),
+        Command::Resume => schedule::set_paused(&app, false),
+        Command::Suggest { json } => suggest::run(&app, json),
     };
 
     app.shut_down();

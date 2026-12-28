@@ -57,6 +57,7 @@ pub fn run_mms(home: &Path, args: &[&str]) -> Output {
 }
 
 pub fn sign_in_codex(cli: &Path, email: &str, used_percent: i64) {
+    fs::write(cli.with_extension("mode"), "codex-cli 0.180.0\n").unwrap();
     let signed_in = json!({
         "account": {
             "type": "chatgpt",

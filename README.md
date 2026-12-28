@@ -72,6 +72,9 @@ target/debug/mms providers
 target/debug/mms connect
 target/debug/mms status
 target/debug/mms status codex --json
+target/debug/mms schedule
+target/debug/mms schedule preview codex --active-minutes 180
+target/debug/mms suggest
 ```
 
 - `mms providers [--json]` lists each provider, its connection state and discovered CLI installations (or the official install URL when missing).
@@ -80,8 +83,14 @@ target/debug/mms status codex --json
 - `mms use <provider> <path> [--yes]` chooses a specific CLI executable. For paths outside the known install folders, it prints the resolved path and asks for confirmation (or requires `--yes` without a terminal) before saving, and never runs an unconfirmed file.
 - `mms status-line [add|remove] [--yes]` inspects, installs or removes the Claude Code status line helper after showing a preview of Claude Code's settings file and command. On `add`, `mms` copies itself into `cli-helper/milkmysub-status-line` inside the data folder so Claude Code can report limits without the desktop app; if a desktop app helper already runs for this data folder, `mms` leaves it unchanged.
 - `mms status [codex|claude|opencode] [--json]` prints connected subscriptions, or the raw `Subscriptions` payload with `--json`.
+- `mms schedule [show] [--message] [--json]` prints the global pause state, each subscription's saved schedule, reminder, next request, skipped day, why automatic sending is unavailable, and unplanned providers. Saved message text is omitted unless `--message` is passed; `--json` prints the serialized `View`.
+- `mms schedule set <provider> [--allowance <id-start>] [options]` updates only the given schedule fields (`--start`, `--end`, `--zone`, `--days`, `--break`/`--no-breaks`, `--day-off`/`--no-days-off`, `--request HH:MM|auto`, `--active-minutes`, `--reserve`, `--message`, `--reminder on|off`) and saves a new revision. Automatic sending remains locked for every provider.
+- `mms schedule preview <provider> [--allowance <id-start>] [options] [--learn] [--json]` previews the next workdays, calculated first reset, estimated waiting times, optional local history comparison (`--learn`) and dry-run check without saving.
+- `mms schedule skip <provider>` and `mms schedule unskip <provider>` skip or restore the next planned request. `mms schedule off <provider>` or `mms schedule off --all` switches automatic sending off.
+- `mms pause` and `mms resume` toggle the global scheduling pause without changing other preferences. Automatic sending remains unavailable after `resume`.
+- `mms suggest [--json]` reports which connected provider is out of capacity, any other connected subscription with confirmed capacity above its reserve, and the earliest confirmed reset.
 
-An open desktop app keeps its own connection list until it restarts, so restart it after `connect`, `disconnect` or `use` if you want the window to reflect the change.
+An open desktop app keeps its own connection list until it restarts, and keeps its own pause state until paused or resumed in the window.
 
 ## Run one prompt
 
