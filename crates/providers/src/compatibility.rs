@@ -1,6 +1,37 @@
 //! What the audited CLI versions support. Sources: `docs/providers`.
 use mms_domain::{ProviderId, Rule, StartEvidence};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+/// Official installation documentation addresses.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InstallPage {
+    Codex,
+    ClaudeCode,
+    OpenCode,
+    Node,
+}
+
+impl InstallPage {
+    pub const fn address(self) -> &'static str {
+        match self {
+            Self::Codex => "https://learn.chatgpt.com/docs/codex/cli",
+            Self::ClaudeCode => "https://code.claude.com/docs/en/setup",
+            Self::OpenCode => "https://opencode.ai/docs/",
+            Self::Node => "https://nodejs.org/en/download",
+        }
+    }
+}
+
+impl From<ProviderId> for InstallPage {
+    fn from(provider: ProviderId) -> Self {
+        match provider {
+            ProviderId::Codex => Self::Codex,
+            ProviderId::ClaudeCode => Self::ClaudeCode,
+            ProviderId::OpenCode => Self::OpenCode,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]

@@ -64,15 +64,24 @@ Start the desktop app with **`npm run dev`**. It can run offline after installat
 
 ## Command line
 
-`mms` reads connected subscriptions from the terminal without opening a window, Tauri or WebKit. It shares the desktop app's data folder and can run while the desktop app is open. Reading sends no prompt.
+`mms` sets up providers and reads connected subscriptions from the terminal without opening a window, Tauri or WebKit. It shares the desktop app's data folder and can run while the desktop app is open. Reading sends no prompt and never asks for a password, token or API key.
 
 ```sh
 cargo build --locked -p mms-cli
+target/debug/mms providers
+target/debug/mms connect
 target/debug/mms status
 target/debug/mms status codex --json
 ```
 
-Pass `codex`, `claude` or `opencode` to check one provider, or `--json` for the raw `Subscriptions` payload.
+- `mms providers [--json]` lists each provider, its connection state and discovered CLI installations (or the official install URL when missing).
+- `mms connect [codex|claude|opencode]` checks existing CLI sign-ins and connects providers that return a reading. Without a provider name, it checks all three.
+- `mms disconnect <provider>` stops MilkMySub from reading that provider while keeping the CLI signed in and past history intact.
+- `mms use <provider> <path> [--yes]` chooses a specific CLI executable. For paths outside the known install folders, it prints the resolved path and asks for confirmation (or requires `--yes` without a terminal) before saving, and never runs an unconfirmed file.
+- `mms status-line [add|remove] [--yes]` inspects, installs or removes the Claude Code status line helper after showing a preview of Claude Code's settings file and command. On `add`, `mms` copies itself into `cli-helper/milkmysub-status-line` inside the data folder so Claude Code can report limits without the desktop app; if a desktop app helper already runs for this data folder, `mms` leaves it unchanged.
+- `mms status [codex|claude|opencode] [--json]` prints connected subscriptions, or the raw `Subscriptions` payload with `--json`.
+
+An open desktop app keeps its own connection list until it restarts, so restart it after `connect`, `disconnect` or `use` if you want the window to reflect the change.
 
 ## Run one prompt
 

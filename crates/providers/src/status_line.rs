@@ -99,6 +99,9 @@ pub struct StatusLine {
     folder: PathBuf,
     managed: PathBuf,
     helper: Option<PathBuf>,
+    /// When set, `change(Change::Add, ..)` copies this binary into `helper`.
+    /// Looking never creates a file.
+    copy_from: Option<PathBuf>,
     /// Where the helper keeps limits.
     data: PathBuf,
     windows: bool,
@@ -114,20 +117,26 @@ pub(crate) fn config_folder() -> Option<PathBuf> {
     }
 }
 
+fn managed_folder() -> &'static Path {
+    if cfg!(windows) {
+        Path::new(r"C:\Program Files\ClaudeCode")
+    } else if cfg!(target_os = "macos") {
+        Path::new("/Library/Application Support/ClaudeCode")
+    } else {
+        Path::new("/etc/claude-code")
+    }
+}
+
+fn helper_file_name() -> String {
+    format!("{HELPER}{}", env::consts::EXE_SUFFIX)
+}
+
 impl StatusLine {
     /// For the current user. The helper is next to the app. An AppImage gets
     /// another folder at each launch, so `moves` keeps a copy with a fixed path.
     pub fn system(app_data: &Path, moves: bool) -> Self {
-        let managed = if cfg!(windows) {
-            r"C:\Program Files\ClaudeCode"
-        } else if cfg!(target_os = "macos") {
-            "/Library/Application Support/ClaudeCode"
-        } else {
-            "/etc/claude-code"
-        };
         let app = env::current_exe().ok();
-        let helper =
-            app.map(|app| app.with_file_name(format!("{HELPER}{}", env::consts::EXE_SUFFIX)));
+        let helper = app.map(|app| app.with_file_name(helper_file_name()));
         let helper = if moves {
             helper.map(|helper| keep(&helper, app_data))
         } else {
@@ -135,10 +144,26 @@ impl StatusLine {
         };
         Self::new(
             &config_folder().unwrap_or_default(),
-            Path::new(managed),
+            managed_folder(),
             helper.as_deref(),
             app_data,
         )
+    }
+
+    /// For the CLI (`mms`), which serves as its own status line helper when
+    /// copied to `cli-helper/milkmysub-status-line` inside `app_data`.
+    /// Looking creates no files; only `change(Change::Add, ..)` copies it.
+    pub fn for_cli(app_data: &Path) -> Self {
+        let source = env::current_exe().ok();
+        let helper = app_data.join("cli-helper").join(helper_file_name());
+        let mut line = Self::new(
+            &config_folder().unwrap_or_default(),
+            managed_folder(),
+            Some(&helper),
+            app_data,
+        );
+        line.copy_from = source;
+        line
     }
 
     pub fn new(folder: &Path, managed: &Path, helper: Option<&Path>, app_data: &Path) -> Self {
@@ -146,6 +171,7 @@ impl StatusLine {
             folder: folder.into(),
             managed: managed.into(),
             helper: helper.map(Into::into),
+            copy_from: None,
             data: app_data.join("status-line"),
             windows: cfg!(windows),
             busy: Mutex::default(),
@@ -211,7 +237,7 @@ impl StatusLine {
     }
 
     /// Whether Claude Code runs a helper that writes for this app.
-    pub(crate) fn runs(&self) -> bool {
+    pub fn runs(&self) -> bool {
         let (setup, settings) = self.plan();
         if matches!(setup.installed, Installed::Yes | Installed::ByHand) {
             return true;
@@ -249,6 +275,11 @@ impl StatusLine {
         }
         let text = settings.text.as_deref().unwrap_or("{}\n");
         let edited = edit(text, command.as_deref()).ok_or(Refused::NotPossible)?;
+        if change == Change::Add
+            && let (Some(source), Some(app_data)) = (&self.copy_from, self.data.parent())
+        {
+            keep_in(source, app_data, "cli-helper").map_err(|_| Refused::Failed)?;
+        }
         self.save(&edited).map_err(|_| Refused::Failed)?;
         if change == Change::Remove {
             // Nothing adds limits any more. A check also clears leftovers.
@@ -274,8 +305,12 @@ impl StatusLine {
         let managed = self.managed();
         let current = settings.command.clone();
         let ours = current.as_deref().and_then(ours);
-        let helper = self.helper.as_ref().filter(|file| file.is_file());
-        let helper = helper.filter(|_| self.data.is_absolute());
+        let on_disk = self.helper.as_ref().is_some_and(|file| file.is_file());
+        let available = on_disk || self.copy_from.as_ref().is_some_and(|file| file.is_file());
+        let helper = self
+            .helper
+            .as_ref()
+            .filter(|_| available && self.data.is_absolute());
         let words = helper.and_then(|helper| Some([helper.to_str()?, self.data.to_str()?]));
         let words = words.map(|words| words.map(|word| self.portable(word)));
 
@@ -283,7 +318,7 @@ impl StatusLine {
         let by_hand = managed.iter().find(|(_, s)| mentioned(&s.command));
         let installed = match &ours {
             _ if by_hand.is_some() => Installed::ByHand,
-            Some(ours) if words.as_ref() == Some(&ours.words) => Installed::Yes,
+            Some(ours) if on_disk && words.as_ref() == Some(&ours.words) => Installed::Yes,
             Some(_) => Installed::Elsewhere,
             None if mentioned(&settings.command) => Installed::ByHand,
             // Broken JSON may still hold it.
@@ -388,23 +423,28 @@ impl StatusLine {
     }
 }
 
+/// Copies `helper` into `app_data/<subdir>/milkmysub-status-line` if missing
+/// or changed, preserving permissions.
+fn keep_in(helper: &Path, app_data: &Path, subdir: &str) -> io::Result<PathBuf> {
+    if !app_data.is_absolute() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let folder = app_data.join(subdir);
+    let kept = folder.join(helper_file_name());
+    let content = fs::read(helper)?;
+    if fs::read(&kept).is_ok_and(|old| old == content) {
+        return Ok(kept);
+    }
+    fs::create_dir_all(&folder)?;
+    write(&kept, &content, Some(fs::metadata(helper)?.permissions()))?;
+    Ok(kept)
+}
+
 /// Copies the helper if this release has another one. After a failure an older
 /// copy still works, and without one the app reports a missing helper.
 fn keep(helper: &Path, app_data: &Path) -> PathBuf {
-    let folder = app_data.join("helper");
-    let kept = folder.join(HELPER);
-    let copy = || {
-        let content = fs::read(helper)?;
-        if fs::read(&kept).is_ok_and(|old| old == content) {
-            return Ok(());
-        }
-        fs::create_dir_all(&folder)?;
-        write(&kept, &content, Some(fs::metadata(helper)?.permissions()))
-    };
-    if app_data.is_absolute() {
-        let _: io::Result<()> = copy();
-    }
-    kept
+    let _: io::Result<PathBuf> = keep_in(helper, app_data, "helper");
+    app_data.join("helper").join(helper_file_name())
 }
 
 struct Ours {

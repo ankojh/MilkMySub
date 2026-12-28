@@ -120,6 +120,7 @@ The first request can change the waiting time. It cannot increase the subscripti
 | Ticket | Outcome | Requires |
 | --- | --- | --- |
 | [MMS-028](07-cli/MMS-028-status.md) | Read subscriptions from the terminal | MMS-009 |
+| [MMS-029](07-cli/MMS-029-providers.md) | Connect providers from the terminal | MMS-028 |
 
 ## Completion requirements for every ticket
 

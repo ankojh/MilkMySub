@@ -1,10 +1,11 @@
 //! What the user decides in setup: which CLIs are used, and which providers
 //! are read. The window names installations by ID and never sends a path.
 use mms_domain::ProviderId;
+pub use mms_providers::InstallPage;
 use mms_providers::{Catalog, Found, Selected, Unusable};
 use mms_refresh::{Ledger, Refresher};
 use mms_storage::{Chosen, Store};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -222,27 +223,6 @@ pub async fn locate_installation(
         .await
         .map_err(|()| None)?
         .map_err(Some)
-}
-
-/// The only addresses that the window can open.
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum InstallPage {
-    Codex,
-    ClaudeCode,
-    OpenCode,
-    Node,
-}
-
-impl InstallPage {
-    fn address(self) -> &'static str {
-        match self {
-            Self::Codex => "https://learn.chatgpt.com/docs/codex/cli",
-            Self::ClaudeCode => "https://code.claude.com/docs/en/setup",
-            Self::OpenCode => "https://opencode.ai/docs/",
-            Self::Node => "https://nodejs.org/en/download",
-        }
-    }
 }
 
 /// Rejects with the address when no browser opens.

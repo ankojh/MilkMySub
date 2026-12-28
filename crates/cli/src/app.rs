@@ -18,6 +18,9 @@ const APP_ID: &str = "com.ankojh.milkmysub";
 
 pub struct App {
     pub catalog: Arc<Catalog>,
+    pub codex: Arc<Codex>,
+    pub claude: Arc<Claude>,
+    pub open_code: Arc<OpenCode>,
     pub refresher: Arc<Refresher>,
     pub ledger: Ledger,
     pub clock: Arc<SystemClock>,
@@ -56,14 +59,14 @@ impl App {
         install_interrupt(catalog.clone(), interrupted.clone());
 
         let clock = Arc::new(SystemClock);
-        let status_line = StatusLine::system(&dir, false);
+        let status_line = StatusLine::for_cli(&dir);
         let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
         let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
         let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));
         let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![
-            (ProviderId::Codex, codex),
-            (ProviderId::ClaudeCode, claude),
-            (ProviderId::OpenCode, open_code),
+            (ProviderId::Codex, codex.clone()),
+            (ProviderId::ClaudeCode, claude.clone()),
+            (ProviderId::OpenCode, open_code.clone()),
         ];
         let refresher = Refresher::new(adapters, ledger.clone(), clock.clone(), |_| {});
 
@@ -71,6 +74,9 @@ impl App {
 
         Ok(Self {
             catalog,
+            codex,
+            claude,
+            open_code,
             refresher,
             ledger,
             clock,
@@ -78,10 +84,14 @@ impl App {
         })
     }
 
+    pub fn setup(&self) -> Setup {
+        self.with_store(|store| store.setup()).unwrap_or_default()
+    }
+
     /// Switches on saved connected providers (or just `only`) and waits for
     /// their readings to finish.
     pub fn resume(&self, only: Option<ProviderId>) {
-        let setup = self.with_store(|store| store.setup()).unwrap_or_default();
+        let setup = self.setup();
         let pendings: Vec<Pending> = setup
             .connections
             .into_iter()
