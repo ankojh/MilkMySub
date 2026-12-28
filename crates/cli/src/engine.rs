@@ -231,8 +231,8 @@ impl Engine {
         self.catalog.clone()
     }
 
-    pub fn send(&self, cmd: EngineCommand) {
-        let _ = self.cmd_tx.send(cmd);
+    pub fn commands(&self) -> Sender<EngineCommand> {
+        self.cmd_tx.clone()
     }
 
     /// Stops the worker, all dispatch loops in desktop order, any running
