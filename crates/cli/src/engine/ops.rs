@@ -213,6 +213,21 @@ impl Worker {
                 let _ = self.ui_tx.send(EngineEvent::ScheduleActionDone { result });
                 *refresh_view = true;
             }
+            EngineCommand::EnableSchedule {
+                pool,
+                base_revision,
+                first,
+            } => {
+                let result = self
+                    .schedules
+                    .enable(pool, base_revision, first)
+                    .map(|_| "Automatic sending is on. Resume scheduling if paused.".to_owned())
+                    .map_err(refused_summary);
+                self.last_plans = self.read_plans();
+                self.loops.wake();
+                let _ = self.ui_tx.send(EngineEvent::ScheduleActionDone { result });
+                *refresh_view = true;
+            }
             EngineCommand::DisableSchedule { pool } => {
                 let result = crate::schedule_actions::disable(&self.schedules, pool)
                     .map(|()| {

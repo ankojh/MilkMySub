@@ -774,6 +774,40 @@ mod start {
     }
 
     #[test]
+    fn scheduled_start_binds_direct_usage_to_the_isolated_account() {
+        if common::ran_in_child() {
+            return;
+        }
+        let mut f = Fake::new(TESTED);
+        f.claude = f.claude.with_scheduled_starts();
+        let mut auth = subscription("a");
+        let org = Uuid::from_u128(45).to_string();
+        auth["orgId"] = json!(org);
+        auth["storedLoginOrganizationUuid"] = json!(org);
+        f.answer(0, auth.clone());
+        f.usage(0, usage_payload("a", "You are currently using your subscription to power your Claude Code usage\nCurrent session: 0% used\nCurrent week (all models): 22% used · resets Dec 29, 5am (UTC)"));
+        let (reading, _) = f.read();
+        let pool = reading.confirmed_pool(0).unwrap();
+        assert_eq!(meters(&reading).len(), 2);
+        fs::write(f.cli.with_extension("answer"), format!("0\n{OK}")).unwrap();
+        let request = || Request {
+            pool,
+            ..f.request()
+        };
+        assert_eq!(
+            f.claude.execute(request()),
+            Ok(Receipt::Accepted { reset_at: None })
+        );
+        auth["email"] = json!("other@example.test");
+        f.answer(0, auth);
+        assert_eq!(
+            f.claude.execute(request()),
+            Err(AdapterError::AccountChanged)
+        );
+        assert_eq!(f.sent().len(), 1);
+    }
+
+    #[test]
     fn permission_and_evidence_are_independent() {
         if common::ran_in_child() {
             return;

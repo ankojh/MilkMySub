@@ -30,7 +30,7 @@ export function DesktopControls({ page }: { page: string }) {
 
   const warning = state && !state.saved && <p role="alert">Scheduling is paused for this session only. Check storage and save the pause again before quitting.</p>;
   const pause = state && <>
-    <p role="status">{state.paused ? "Scheduling paused." : "Scheduling resumed."} Automatic sending isn’t available yet. Subscription checks continue.</p>
+    <p role="status">{state.paused ? "Scheduling paused." : "Scheduling resumed."} Subscription checks continue.</p>
     <div className="actions">
       <button aria-disabled={busy} onClick={() => change(state.paused ? "resume" : "pause")}>{state.paused ? "Resume" : "Pause"}</button>
       {!state.saved && <button aria-disabled={busy} onClick={() => change("pause")}>Save pause again</button>}

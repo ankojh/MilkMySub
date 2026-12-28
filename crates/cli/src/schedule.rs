@@ -258,6 +258,93 @@ pub fn unskip(app: &App, provider: ProviderId, allowance: Option<&str>) -> i32 {
     }
 }
 
+/// Keep the exact terms on screen even when the subscriptions refresh.
+pub struct Approval {
+    pub pool: mms_domain::PoolId,
+    pub revision: u32,
+    pub first: mms_domain::UtcInstant,
+    pub text: String,
+}
+
+pub fn approval(sub: &Subscription) -> Result<Approval, String> {
+    let saved = sub.saved.as_ref().ok_or("Save a schedule first.")?;
+    if saved.enabled {
+        return Err("Automatic sending is already on.".into());
+    }
+    if let Some(block) = saved.obstacles.first() {
+        return Err(format!("{} {}", block.reason, block.instead));
+    }
+    let next = &saved.next.as_ref().ok_or("No upcoming request.")?.request;
+    let form = &sub.form;
+    let label = sub
+        .uses
+        .iter()
+        .find(|u| u.provider == form.provider)
+        .and_then(|u| match &u.label {
+            Field::Known(name) => Some(name.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| sub.pool.allowance.0.to_string());
+    let text = format!(
+        "Enable automatic sending with {} for {}?\nWork: {} {}–{} ({})\nFirst request: {} {} ({})\nMessage: “{}”\nOnce per eligible workday, up to 10 minutes late. Usage can round to zero. Requests use quota. Turn off paid extras first to avoid charges.",
+        provider_name(form.provider),
+        label,
+        crate::schedule_format::format_weekdays(form.weekdays),
+        form.start,
+        form.end,
+        form.zone,
+        next.date,
+        next.time,
+        form.zone,
+        crate::live::escape_hidden(&form.message)
+    );
+    Ok(Approval {
+        pool: sub.pool,
+        revision: saved.revision,
+        first: next.at,
+        text,
+    })
+}
+
+pub fn on(app: &App, provider: ProviderId, allowance: Option<&str>) -> i32 {
+    use std::io::IsTerminal;
+    let view = match load_readable_view(app) {
+        Ok(view) => view,
+        Err(code) => return code,
+    };
+    let sub = match resolve_subscription(&view, provider, allowance) {
+        Ok(sub) => sub,
+        Err(code) => return code,
+    };
+    let review = match approval(sub) {
+        Ok(review) => review,
+        Err(why) => {
+            output::write_stderr(&format!("{why}\n"));
+            return 1;
+        }
+    };
+    if !std::io::stdout().is_terminal() {
+        output::write_stderr("Review and confirm the schedule in a terminal.\n");
+        return 1;
+    }
+    let prompt = format!("{}\nEnable this schedule?", review.text);
+    if let Err(code) = output::require_confirm(&prompt, "Confirm in a terminal.", false) {
+        return code;
+    }
+    match app
+        .schedules
+        .enable(review.pool, review.revision, review.first)
+    {
+        Ok(_) => output::print_stdout(
+            "Automatic sending is on. Run mms and resume scheduling if paused.\n",
+        ),
+        Err(refused) => {
+            report_refused(refused, false);
+            1
+        }
+    }
+}
+
 pub fn off(app: &App, provider: Option<ProviderId>, allowance: Option<&str>, all: bool) -> i32 {
     if all {
         if let Err(err) = crate::schedule_actions::disable(&app.schedules, None) {
@@ -303,7 +390,7 @@ pub fn set_paused(app: &App, pause: bool) -> i32 {
     let text = if pause {
         "Scheduling paused.\nNote: The pause also holds in an open MilkMySub desktop app, though its window may show the old state until it restarts.\n"
     } else {
-        "Scheduling resumed.\nAutomatic sending is still not available.\nNote: If the MilkMySub desktop app is open and paused, it stays paused until you resume it there or restart it.\n"
+        "Scheduling resumed.\nEnabled schedules can send while mms or the desktop app is open.\nNote: If the MilkMySub desktop app is open and paused, it stays paused until you resume it there or restart it.\n"
     };
     output::print_stdout(text)
 }

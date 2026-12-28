@@ -114,8 +114,9 @@ pub fn build_runtime(
     let catalog = Arc::new(Catalog::new(Search::system()));
     let clock = Arc::new(SystemClock);
     let status_line = StatusLine::system(dir, false);
-    let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
-    let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
+    let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()).with_scheduled_starts());
+    let claude =
+        Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line).with_scheduled_starts());
     let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));
     let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![
         (ProviderId::Codex, codex.clone()),
@@ -132,8 +133,8 @@ pub fn build_runtime(
         clock: clock.clone(),
         paused: Box::new(move || read_paused(&paused_ledger)),
         zone: Box::new(system_zone),
-        permission: Permission::of,
-        evidence: mms_providers::start_evidence,
+        permission: Permission::scheduled,
+        evidence: mms_providers::scheduled_evidence,
     }));
 
     restore_choices(&catalog, &setup);

@@ -800,3 +800,42 @@ fn use_by_hand_needs_the_same_evidence_but_may_go_on_in_a_running_period() {
     let past = look(&at(&format!("{WEEKLY}/reset_at"), past));
     assert_eq!(past, Err(vec![StaleReading]));
 }
+
+#[test]
+fn scheduled_zero_usage_requires_no_pending_reset_and_known_limits() {
+    let mut trial = case().provider(ProviderId::ClaudeCode);
+    trial.evidence = StartEvidence::Scheduled;
+    let permission = Permission::scheduled(ProviderId::ClaudeCode);
+    let set = |trial: &mut Case, path: &str, value: Value| {
+        *trial.reading.as_mut().unwrap().pointer_mut(path).unwrap() = value;
+    };
+    set(&mut trial, "/auth/known", json!("subscription"));
+    set(&mut trial, "/billing/known", json!("unknown"));
+    set(
+        &mut trial,
+        &format!("{SHORT}/reading/known/window"),
+        json!("unknown"),
+    );
+    assert!(matches!(trial.decide(permission), Decision::Allow(_)));
+    set(
+        &mut trial,
+        &format!("{SHORT}/reset_at"),
+        json!({"known":"2026-01-01T01:00:00Z"}),
+    );
+    assert!(
+        matches!(trial.decide(permission), Decision::Skip(b) if b.reasons.contains(&WindowActive))
+    );
+    set(
+        &mut trial,
+        &format!("{SHORT}/reset_at"),
+        json!({"missing":"not_reported"}),
+    );
+    set(
+        &mut trial,
+        &format!("{WEEKLY}/reading"),
+        json!({"missing":"not_reported"}),
+    );
+    assert!(
+        matches!(trial.decide(permission), Decision::Skip(b) if b.reasons.contains(&LimitsUnknown))
+    );
+}

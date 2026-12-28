@@ -44,10 +44,7 @@ pub fn format_view(view: &View, paused: bool, show_message: bool) -> String {
     if paused {
         let _ = writeln!(out, "Scheduling: paused");
     } else {
-        let _ = writeln!(
-            out,
-            "Scheduling: not paused (automatic sending is still not available)"
-        );
+        let _ = writeln!(out, "Scheduling: not paused");
     }
     if view.unsaved {
         let _ = writeln!(

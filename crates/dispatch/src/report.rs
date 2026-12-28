@@ -107,6 +107,7 @@ impl Schedules {
             Field::Missing(_) => None,
         };
         let checked = match (self.sources.evidence)(source.provider, cli) {
+            StartEvidence::Scheduled => "scheduled",
             StartEvidence::Verified => "verified",
             StartEvidence::Incomplete => "incomplete",
             StartEvidence::UntestedVersion => "untested_version",

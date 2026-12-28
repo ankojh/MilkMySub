@@ -336,7 +336,7 @@ pub fn decide(input: &Input<'_>) -> Decision {
         found.add(Reason::Paused);
     }
     match input.evidence {
-        StartEvidence::Verified => {}
+        StartEvidence::Verified | StartEvidence::Scheduled => {}
         StartEvidence::Incomplete => found.add(Reason::IncompleteEvidence),
         StartEvidence::UntestedVersion => found.add(Reason::UntestedVersion),
     }
@@ -344,7 +344,8 @@ pub fn decide(input: &Input<'_>) -> Decision {
     let mut until = deadline;
     match input.reading {
         Ok(snapshot) => {
-            if let Some(expiry) = found.read(&look, snapshot)
+            if let Some(expiry) =
+                found.read_for_start(&look, snapshot, input.evidence == StartEvidence::Scheduled)
                 && expiry.value() < until.value()
             {
                 until = expiry;
@@ -475,6 +476,15 @@ impl Found {
 
     /// Returns when the oldest part of the reading gets too old.
     pub(crate) fn read(&mut self, look: &Look, snapshot: &Snapshot) -> Option<UtcInstant> {
+        self.read_for_start(look, snapshot, false)
+    }
+
+    fn read_for_start(
+        &mut self,
+        look: &Look,
+        snapshot: &Snapshot,
+        scheduled: bool,
+    ) -> Option<UtcInstant> {
         if snapshot.installation.provider != look.provider {
             self.add(Reason::AccountChanged);
             return None;
@@ -492,6 +502,12 @@ impl Found {
         }
         match snapshot.billing {
             Field::Known(Billing::Subscription) => {}
+            // A direct Claude subscription reading can establish the current
+            // route but not future overage settings. The consent warns of this.
+            Field::Known(Billing::Unknown)
+                if scheduled
+                    && look.provider == ProviderId::ClaudeCode
+                    && snapshot.auth == Field::Known(Auth::Subscription) => {}
             Field::Known(Billing::Metered | Billing::Mixed) => self.add(Reason::PaidUsage),
             Field::Known(Billing::Unknown) | Field::Missing(_) => {
                 self.add(Reason::PaidUsageUnknown);
@@ -571,7 +587,7 @@ impl Found {
                 } else {
                     other_short = true;
                 }
-                self.window(meter, look.now);
+                self.window(meter, look.now, scheduled);
             }
         }
         if !short {
@@ -640,9 +656,8 @@ impl Found {
         }
     }
 
-    /// Only the provider's own word counts. Zero percent used or a reset in
-    /// the past does not show that no window runs.
-    fn window(&mut self, meter: &Meter, now: UtcInstant) {
+    /// An estimate for a scheduled message never changes the reported window.
+    fn window(&mut self, meter: &Meter, now: UtcInstant, scheduled: bool) {
         match meter.rule {
             Field::Known(Rule::FirstUse) => {}
             Field::Known(Rule::Fixed | Rule::Rolling) => self.add(Reason::NotFirstUse),
@@ -652,6 +667,19 @@ impl Found {
         match meter.window() {
             // A window that has a reset ahead is running after all.
             Window::Inactive if !ahead => {}
+            Window::Unknown if scheduled => {
+                // Usage is rounded. A future reset takes precedence even at 0%.
+                let empty = matches!(&meter.reading, Field::Known(reading)
+                    if matches!(&reading.usage, Usage::Percentage { used, .. } if used.value() == 0.0));
+                if ahead || !empty {
+                    self.add(Reason::WindowActive);
+                } else if !matches!(
+                    meter.reset_at,
+                    Field::Missing(Missing::NotReported) | Field::Known(_)
+                ) {
+                    self.add(Reason::WindowUnknown);
+                }
+            }
             Window::Inactive | Window::Unknown => self.add(Reason::WindowUnknown),
             Window::Active => self.add(Reason::WindowActive),
             Window::Exhausted => self.add(Reason::LimitReached),

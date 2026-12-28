@@ -369,7 +369,9 @@ pub(crate) fn evidence(
         Field::Missing(_) => None,
     };
     match check(provider, version) {
-        StartEvidence::Verified if !adapter.capabilities().execute => StartEvidence::Incomplete,
+        StartEvidence::Verified | StartEvidence::Scheduled if !adapter.capabilities().execute => {
+            StartEvidence::Incomplete
+        }
         other => other,
     }
 }

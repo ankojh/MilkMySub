@@ -144,8 +144,8 @@ impl Engine {
             plans: Box::new(move |_, _| plans_schedules.plans()),
             paused: Box::new(move || app::read_paused(&paused_ledger)),
             zone: Box::new(app::system_zone),
-            permission: Permission::of,
-            evidence: mms_providers::start_evidence,
+            permission: Permission::scheduled,
+            evidence: mms_providers::scheduled_evidence,
             publish: Box::new(move |_event| {
                 dispatch_reminders.wake();
                 let _ = dispatch_tx.send(EngineCommand::RefreshView);

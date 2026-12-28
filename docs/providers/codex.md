@@ -4,7 +4,7 @@ Tested with 0.180.0 on Ubuntu 24.04 x64, signed out. Sources read on 2026-12-26.
 
 ## Automatic starts
 
-**Unknown for Plus and Business Standard, so off.** These have a five-hour limit, and ["your first request that uses the five-hour allowance after a period ends starts the next one"](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex). Two things are missing:
+**The original audit did not establish permission for unattended use.** These have a five-hour limit, and ["your first request that uses the five-hour allowance after a period ends starts the next one"](https://help.openai.com/en/articles/20001516-managing-usage-with-gpt-6-astra-in-chatgpt-and-codex). Two things are missing:
 
 1. **Permission (X2).** `codex exec` [reuses the saved sign-in](https://developers.openai.com/codex/noninteractive), and running it with a ChatGPT account is a [documented advanced path](https://developers.openai.com/codex/auth/ci-cd-auth) for "trusted private automation". But OpenAI recommends API keys for automation, and its [terms](https://openai.com/policies/row-terms-of-use/) forbid circumventing "any rate limits or restrictions". No page was found that covers another app starting a period on a schedule.
 2. **Proof that no period is running (X1).** The app server has no field for it. Zero percent used or a past reset time is not proof.
@@ -23,7 +23,7 @@ Tested with 0.180.0 on Ubuntu 24.04 x64, signed out. Sources read on 2026-12-26.
 | App server `account/read` with `refreshToken: false` | Reads the account. |
 | App server `account/rateLimits/read` | Asks OpenAI for the limits. Needs a ChatGPT sign-in. |
 | App server `config/read`, `configRequirements/read` | Read the configuration. Only before a start. |
-| `codex exec` | Uses the allowance. [Built, but locked](#how-a-start-would-work). |
+| `codex exec` | Uses the allowance. [Scheduled command](#how-a-start-would-work). |
 | App server `turn/start` | Uses the allowance. Never run by the app. |
 | App server `account/rateLimitResetCredit/consume` | Spends a reset credit. Never run by the app. |
 | App server `account/sendAddCreditsNudgeEmail` | Sends an email. Never run by the app. |
@@ -47,7 +47,7 @@ The [adapter](../../crates/providers/src/codex.rs) starts an app server for each
 
 ## How a start would work
 
-It is built and tested with a fake CLI, and it never runs: the [permission](../../crates/domain/src/permission.rs) is not cleared and the evidence is incomplete. Each of the two is enough to refuse.
+The [local scheduler](../../README.md#send-decision) can launch this command for an enabled Plus schedule on 0.180.0. The provider audit above records the outstanding limitations.
 
 1. **Refuse early.** Without permission nothing runs, not even a check. It also refuses with any version other than the tested one, and with an API key, access token or other OpenAI address in the app's environment. The CLI would not get those variables anyway.
 2. **Check the route** in one app server. The provider must be OpenAI with its usual addresses, without a profile or forced sign-in method, and the sign-in stored in Codex's file. An administrator's configuration or requirements refuse, and so does text in `AGENTS.md` or `AGENTS.override.md` in the Codex folder. Then the account must be the expected one, signed in with ChatGPT and without credits. Whatever is missing or unknown refuses.

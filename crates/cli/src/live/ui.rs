@@ -502,7 +502,7 @@ fn draw_help_popup(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
         ("←→ / d", "Overview: select reminder / dismiss shown"),
         (
             "Schedule tab",
-            "Enter edit · s skip/restore · o/O off · m message",
+            "Enter edit · a enable · s skip/restore · o/O off · m message",
         ),
         ("Activity tab", "f filter · c clear filter · m show more"),
         (

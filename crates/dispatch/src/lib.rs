@@ -166,7 +166,7 @@ pub struct Host {
     pub paused: Box<dyn Fn() -> Option<bool> + Send + Sync>,
     /// The computer's time zone. Nothing starts without one.
     pub zone: Box<dyn Fn() -> Option<String> + Send + Sync>,
-    /// `Permission::of`. A release build has no other.
+    /// `Permission::scheduled` in the live CLI and desktop host.
     pub permission: fn(ProviderId) -> Permission,
     pub evidence: fn(ProviderId, Option<&str>) -> StartEvidence,
     pub publish: Box<dyn Fn(Event) + Send + Sync>,

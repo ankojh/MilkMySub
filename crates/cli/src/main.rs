@@ -87,7 +87,7 @@ enum Command {
     },
     /// Pause scheduling across all subscriptions
     Pause,
-    /// Resume scheduling (automatic sending remains unavailable)
+    /// Resume scheduling for enabled schedules
     Resume,
     /// Suggest another subscription when a limit is used up
     Suggest {
@@ -182,6 +182,12 @@ enum ScheduleAction {
         /// Provider of the subscription
         subscription: ProviderArg,
         /// Start of the allowance ID when a provider has more than one subscription
+        #[arg(long, value_name = "ID-START")]
+        allowance: Option<String>,
+    },
+    /// Review and enable automatic sending for a saved schedule
+    On {
+        subscription: ProviderArg,
         #[arg(long, value_name = "ID-START")]
         allowance: Option<String>,
     },
@@ -347,6 +353,10 @@ fn main() -> ExitCode {
                 subscription,
                 allowance,
             }) => schedule::unskip(&app, subscription.into(), allowance.as_deref()),
+            Some(ScheduleAction::On {
+                subscription,
+                allowance,
+            }) => schedule::on(&app, subscription.into(), allowance.as_deref()),
             Some(ScheduleAction::Off {
                 subscription,
                 allowance,

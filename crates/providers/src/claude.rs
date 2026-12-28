@@ -4,9 +4,8 @@
 //! `claude -p "/usage"` runs as a local command (`num_turns: 0`, no prompt
 //! sent) and reports five-hour and weekly limits for first-party subscription
 //! sign-ins. The desktop app's optional status line helper remains as a
-//! fallback when `/usage` gives nothing. Claude Code does not identify the
-//! account, so limits stay unresolved and are dropped whenever the sign-in
-//! changes.
+//! fallback when `/usage` gives nothing. Only direct readings for the same first-party account before
+//! and after /usage can be used for a scheduled start.
 use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
@@ -20,10 +19,10 @@ use crate::{
     values::{local_id, text},
 };
 use mms_domain::{
-    AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
+    AccountId, AccountRef, AllowanceId, Auth, Billing, Field, Freshness, Identity, Installation,
     InstallationId, JobPermission, Meter, MeterId, Missing, Percentage, Period, Permission, Pool,
     PoolId, ProviderId, Reading, Scope, Snapshot, Source, StartEvidence, Usage, UtcInstant,
-    Version, Window,
+    Version, Window, WorkspaceId,
     adapter::{
         Adapter, AdapterError, Capabilities, Inspection, JobAnswer, Outcome, Receipt, Request,
         WallClock,
@@ -111,6 +110,7 @@ struct Eligibility {
 }
 
 pub struct Claude {
+    scheduled: bool,
     /// `JobPermission::of`, except for a fake CLI.
     job_permission: JobPermission,
     catalog: Arc<Catalog>,
@@ -121,6 +121,8 @@ pub struct Claude {
 }
 
 struct Account {
+    pool: Option<PoolId>,
+    label: Option<String>,
     auth: Auth,
     billing: Billing,
     plan: Option<String>,
@@ -129,17 +131,24 @@ struct Account {
     expires: Option<OffsetDateTime>,
 }
 
+/// A missing row is different from explicit zero usage without a reset.
+enum Limit {
+    Empty,
+    Reported(Sample),
+}
+
 struct SnapshotLimits {
     sign_in: Uuid,
     folder: Uuid,
     source: Source,
-    five_hour: Option<Sample>,
-    seven_day: Option<Sample>,
+    five_hour: Option<Limit>,
+    seven_day: Option<Limit>,
 }
 
 struct DirectLimits {
-    five_hour: Option<Sample>,
-    seven_day: Option<Sample>,
+    subscription: bool,
+    five_hour: Option<Limit>,
+    seven_day: Option<Limit>,
 }
 
 enum UsageFailure {
@@ -157,6 +166,7 @@ struct Read {
 impl Claude {
     pub fn new(catalog: Arc<Catalog>, clock: Arc<dyn WallClock>, status_line: StatusLine) -> Self {
         Self {
+            scheduled: false,
             job_permission: JobPermission::of(CLAUDE),
             catalog,
             clock,
@@ -166,8 +176,12 @@ impl Claude {
         }
     }
 
-    /// For tests with a fake CLI. The app itself has no permission to pass
-    /// that would allow anything.
+    pub fn with_scheduled_starts(mut self) -> Self {
+        self.scheduled = true;
+        self
+    }
+
+    /// For tests with a fake CLI.
     pub fn with_job_permission(mut self, permission: JobPermission) -> Self {
         self.job_permission = permission;
         self
@@ -198,6 +212,9 @@ impl Claude {
         #[cfg(debug_assertions)]
         if let Some(fixture) = self.fixture {
             return fixture;
+        }
+        if self.scheduled {
+            return (Permission::scheduled(CLAUDE), None);
         }
         (Permission::of(CLAUDE), None)
     }
@@ -298,6 +315,7 @@ impl Claude {
                     }
                 };
                 if after.auth != Auth::Subscription
+                    || after.pool != before.pool
                     || after.sign_in != before.sign_in
                     || after.expires != before.expires
                 {
@@ -308,6 +326,10 @@ impl Claude {
                     let _ = self.keep(&before, link, observed);
                 } else {
                     let _ = samples.clear();
+                }
+                let mut before = before;
+                if !direct.subscription {
+                    before.pool = None;
                 }
                 let limits = SnapshotLimits {
                     sign_in,
@@ -328,6 +350,7 @@ impl Claude {
                     Err(AdapterError::Cancelled) => return Err(AdapterError::Cancelled),
                     Ok(after)
                         if after.auth != Auth::Subscription
+                            || after.pool != before.pool
                             || after.sign_in != before.sign_in
                             || after.expires != before.expires =>
                     {
@@ -379,8 +402,8 @@ impl Claude {
                     sign_in: link.sign_in,
                     folder: link.folder,
                     source: Source::StatusLine,
-                    five_hour: limits.five_hour,
-                    seven_day: limits.seven_day,
+                    five_hour: limits.five_hour.map(Limit::Reported),
+                    seven_day: limits.seven_day.map(Limit::Reported),
                 })
                 .ok_or(NoLimits::Waiting),
             Err(problem) => Err(problem),
@@ -393,7 +416,7 @@ impl Claude {
         }
     }
 
-    /// Runs `claude -p "/usage"` for display limits only. Ignores stderr and
+    /// Runs `claude -p "/usage"` for subscription limits. Ignores stderr and
     /// discards every part of stdout except the two parsed limits.
     fn usage_reading(
         &self,
@@ -565,19 +588,19 @@ impl Claude {
         let _running = self.catalog.enter().ok_or(AdapterError::Cancelled)?;
         let cancelled = || self.catalog.closing() || (request.cancelled)();
         let (cli, installation) = self.catalog.installation(CLAUDE)?;
-        let evidence = crate::start::evidence(CLAUDE, cli.version(), eligibility.is_some());
+        let evidence = if self.scheduled {
+            crate::scheduled_evidence(CLAUDE, cli.version())
+        } else {
+            crate::start::evidence(CLAUDE, cli.version(), eligibility.is_some())
+        };
         if installation.id != request.installation || evidence == StartEvidence::UntestedVersion {
             return Err(AdapterError::IncompatibleCli);
         }
-        if evidence != StartEvidence::Verified {
+        if !matches!(evidence, StartEvidence::Verified | StartEvidence::Scheduled) {
             return Err(AdapterError::UnavailableField);
         }
         let _busy = self.status_line.lock();
         if !self.status_line.isolated_start() {
-            return Err(AdapterError::NotASubscription);
-        }
-        let proof = eligibility.ok_or(AdapterError::UnavailableField)?;
-        if proof.billing != Billing::Subscription {
             return Err(AdapterError::NotASubscription);
         }
         let account = self.account(&cli, true, &cancelled)?;
@@ -586,16 +609,28 @@ impl Claude {
             Auth::Subscription => {}
             _ => return Err(AdapterError::NotASubscription),
         }
-        if account.sign_in != Some(proof.link.sign_in)
-            || proof.pool != request.pool
-            || self.status_line.folder() != proof.link.folder
-            || self.status_line.samples().link() != Some(proof.link)
-        {
-            return Err(AdapterError::AccountChanged);
-        }
-        let age = self.clock.now().value() - proof.observed.value();
-        if !(time::Duration::ZERO..=time::Duration::seconds(60)).contains(&age) {
-            return Err(AdapterError::UnavailableField);
+        if self.scheduled {
+            // The dispatcher just checked the limits. Repeat the account
+            // check with the exact settings sources used by print mode.
+            if account.pool != Some(request.pool) || account.expires.is_none() {
+                return Err(AdapterError::AccountChanged);
+            }
+        } else {
+            let proof = eligibility.ok_or(AdapterError::UnavailableField)?;
+            if proof.billing != Billing::Subscription {
+                return Err(AdapterError::NotASubscription);
+            }
+            if account.sign_in != Some(proof.link.sign_in)
+                || proof.pool != request.pool
+                || self.status_line.folder() != proof.link.folder
+                || self.status_line.samples().link() != Some(proof.link)
+            {
+                return Err(AdapterError::AccountChanged);
+            }
+            let age = self.clock.now().value() - proof.observed.value();
+            if !(time::Duration::ZERO..=time::Duration::seconds(60)).contains(&age) {
+                return Err(AdapterError::UnavailableField);
+            }
         }
         drop(_busy);
         let args: Vec<_> = PRINT.iter().map(Into::into).collect();
@@ -620,7 +655,9 @@ impl Adapter for Claude {
             discover: true,
             inspect: report.inspect.may_read(),
             refresh: report.refresh.may_read() && supports_usage_command(version.as_deref()),
-            execute: false,
+            execute: self.scheduled
+                && crate::scheduled_evidence(CLAUDE, version.as_deref())
+                    == StartEvidence::Scheduled,
             link: true,
         }
     }
@@ -640,10 +677,12 @@ impl Adapter for Claude {
         })
     }
 
-    /// Claude Code does not report a provider account ID, so `Refresher` calls
-    /// `inspect` on each periodic refresh.
-    fn refresh(&self, _: InstallationId, _: AccountRef) -> Outcome<Inspection> {
-        Err(AdapterError::Unsupported)
+    fn refresh(&self, installation: InstallationId, account: AccountRef) -> Outcome<Inspection> {
+        let inspection = self.inspect(installation)?;
+        if inspection.snapshot.account != Field::Known(account) {
+            return Err(AdapterError::AccountChanged);
+        }
+        Ok(inspection)
     }
 
     fn execute(&self, request: Request<'_>) -> Outcome<Receipt> {
@@ -712,12 +751,17 @@ fn parse_usage_text(text: &str, now: UtcInstant) -> DirectLimits {
         }
     }
     DirectLimits {
+        subscription: text.trim_start().lines().next()
+            == Some("You are currently using your subscription to power your Claude Code usage"),
         five_hour,
         seven_day,
     }
 }
 
-fn parse_limit_line(rest: &str, seconds: u32, now: UtcInstant) -> Option<Sample> {
+fn parse_limit_line(rest: &str, seconds: u32, now: UtcInstant) -> Option<Limit> {
+    if matches!(rest.trim(), "0% used" | "No usage yet" | "No usage yet.") {
+        return Some(Limit::Empty);
+    }
     let parts: Vec<&str> = rest.split('·').map(str::trim).collect();
     let (used_part, reset_part) = match parts.as_slice() {
         [used, reset] => (*used, *reset),
@@ -731,7 +775,7 @@ fn parse_limit_line(rest: &str, seconds: u32, now: UtcInstant) -> Option<Sample>
         resets_at,
         observed_at: now.value().unix_timestamp(),
     };
-    sample.valid(seconds).then_some(sample)
+    sample.valid(seconds).then_some(Limit::Reported(sample))
 }
 
 fn parse_used_percent(text: &str) -> Option<f64> {
@@ -858,7 +902,32 @@ fn account(answer: &Value, code: i32) -> Option<Account> {
     let sign_in = expires
         .and(expires_text)
         .map(|at| local_id(CLAUDE, &["sign-in", method, &at]));
+    // Expiry changes when the login renews. Bind the schedule to both the
+    // signed-in user and the organization, never to a plan or an expiry.
+    let email = text(&answer["email"]).filter(|_| subscription);
+    let pool = (|| {
+        let email = email.as_deref()?;
+        let org = Uuid::parse_str(answer["orgId"].as_str()?).ok()?;
+        if org.is_nil()
+            || answer["storedLoginOrganizationUuid"] != answer["orgId"]
+            || !answer["apiKeySource"].is_null()
+            || !email.contains('@')
+            || expires.is_none()
+        {
+            return None;
+        }
+        let org = org.to_string();
+        Some(PoolId {
+            account: AccountRef {
+                billing_account: AccountId(local_id(CLAUDE, &["account", &org, email])),
+                workspace: WorkspaceId(local_id(CLAUDE, &["workspace", &org])),
+            },
+            allowance: AllowanceId(local_id(CLAUDE, &["subscription", &org, email])),
+        })
+    })();
     Some(Account {
+        pool,
+        label: pool.and_then(|_| crate::codex::masked(email.as_deref()?)),
         auth,
         billing,
         // Not documented, so it may be missing.
@@ -883,14 +952,22 @@ fn snapshot(
         Field::Known(version) => Some(version.as_str()),
         Field::Missing(_) => None,
     };
+    let confirmed = account
+        .pool
+        .filter(|_| limits.as_ref().is_some_and(|l| l.source == Source::Cli));
     let pool = limits.map(|limits| {
-        let allowance = local_id(
-            CLAUDE,
-            &[
-                "unresolved",
-                &limits.sign_in.to_string(),
-                &limits.folder.to_string(),
-            ],
+        let allowance = confirmed.map_or_else(
+            || {
+                local_id(
+                    CLAUDE,
+                    &[
+                        "unresolved",
+                        &limits.sign_in.to_string(),
+                        &limits.folder.to_string(),
+                    ],
+                )
+            },
+            |pool| pool.allowance.0,
         );
         let meters: Vec<Meter> = [
             ("five_hour", limits.five_hour, FIVE_HOURS),
@@ -904,7 +981,11 @@ fn snapshot(
         .collect();
         Pool {
             allowance: AllowanceId(allowance),
-            identity: Identity::Unresolved,
+            identity: if confirmed.is_some() {
+                Identity::Verified
+            } else {
+                Identity::Unresolved
+            },
             meters: if meters.is_empty() {
                 Field::Missing(Missing::NotReported)
             } else {
@@ -917,12 +998,14 @@ fn snapshot(
         installation,
         source: Field::Known(Source::Cli),
         observed_at: Field::Known(now),
-        // Nothing documented identifies it, and an address or a plan does not.
-        account: Field::Missing(match account.auth {
-            Auth::SignedOut => Missing::SignedOut,
-            _ => Missing::NotReported,
-        }),
-        label: Field::Missing(missing),
+        account: confirmed.map_or(
+            Field::Missing(match account.auth {
+                Auth::SignedOut => Missing::SignedOut,
+                _ => Missing::NotReported,
+            }),
+            |pool| Field::Known(pool.account),
+        ),
+        label: account.label.map_or(Field::Missing(missing), Field::Known),
         plan: account.plan.map_or(Field::Missing(missing), Field::Known),
         auth: Field::Known(account.auth),
         billing: Field::Known(account.billing),
@@ -934,29 +1017,46 @@ fn snapshot(
 fn meter(
     id: MeterId,
     source: Source,
-    sample: Sample,
+    limit: Limit,
     seconds: u32,
     version: Option<&str>,
     now: UtcInstant,
 ) -> Option<Meter> {
-    if !sample.valid(seconds) {
-        return None;
-    }
     let instant = |unix| utc(OffsetDateTime::from_unix_timestamp(unix).ok()?);
-    let now = now.value().unix_timestamp();
+    let (used, observed, reset_at, freshness) = match limit {
+        Limit::Empty => (
+            0.0,
+            now,
+            Field::Missing(Missing::NotReported),
+            Freshness::Fresh,
+        ),
+        Limit::Reported(sample) => {
+            if !sample.valid(seconds) {
+                return None;
+            }
+            let stamp = now.value().unix_timestamp();
+            let freshness = if sample.resets_at <= stamp {
+                Freshness::Stale(Missing::Expired)
+            } else if sample.observed_at > stamp {
+                Freshness::Stale(Missing::Unverified)
+            } else if stamp - sample.observed_at > FRESH {
+                Freshness::Stale(Missing::NotReported)
+            } else {
+                Freshness::Fresh
+            };
+            (
+                sample.used,
+                instant(sample.observed_at)?,
+                Field::Known(instant(sample.resets_at)?),
+                freshness,
+            )
+        }
+    };
     Some(Meter {
         id,
         source: Field::Known(source),
-        observed_at: Field::Known(instant(sample.observed_at)?),
-        freshness: if sample.resets_at <= now {
-            Freshness::Stale(Missing::Expired)
-        } else if sample.observed_at > now {
-            Freshness::Stale(Missing::Unverified)
-        } else if now - sample.observed_at > FRESH {
-            Freshness::Stale(Missing::NotReported)
-        } else {
-            Freshness::Fresh
-        },
+        observed_at: Field::Known(observed),
+        freshness,
         period: Field::Known(if seconds == WEEK {
             Period::Weekly
         } else {
@@ -965,10 +1065,10 @@ fn meter(
         scope: Field::Known(Scope::Account),
         rule: Field::Known(claude_rule(version, seconds)),
         duration_seconds: Field::Known(NonZeroU32::new(seconds)?),
-        reset_at: Field::Known(instant(sample.resets_at)?),
+        reset_at,
         reading: Field::Known(Reading {
             usage: Usage::Percentage {
-                used: Percentage::try_from(sample.used).ok()?,
+                used: Percentage::try_from(used).ok()?,
                 native: Field::Missing(Missing::NotReported),
             },
             // A limit is also left out when no period runs, for example after

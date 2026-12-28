@@ -199,6 +199,19 @@ pub fn start_evidence(provider: ProviderId, version: Option<&str>) -> StartEvide
     }
 }
 
+/// Scheduled starts use only the local CLI versions checked for isolation.
+/// Keep the stricter evidence for other operations, including queued tasks.
+pub fn scheduled_evidence(provider: ProviderId, version: Option<&str>) -> StartEvidence {
+    match start_evidence(provider, version) {
+        StartEvidence::Incomplete
+            if mms_domain::Permission::scheduled(provider).allows(provider) =>
+        {
+            StartEvidence::Scheduled
+        }
+        evidence => evidence,
+    }
+}
+
 /// Whether documented options of the CLI limit what one queued task can use of a
 /// subscription. The app's own time limit does not count: it ends the CLI, and
 /// what the provider has already done stays used. Sources and what is missing

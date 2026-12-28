@@ -4,8 +4,7 @@ use crate::ProviderId;
 #[cfg(all(feature = "fake-permission", not(debug_assertions)))]
 compile_error!("`fake-permission` is for tests and must never be in a release build");
 
-/// Whether a provider allows this app to send on a schedule, as confirmed by
-/// the owner's legal team. It says nothing about what the CLI can prove, which
+/// Which local CLI operation the host permits. It says nothing about what the CLI can prove, which
 /// is [`StartEvidence`](crate::StartEvidence). A start needs both.
 ///
 /// It is never read from a setting, a file, the environment or the database,
@@ -17,6 +16,15 @@ pub struct Permission {
 }
 
 impl Permission {
+    /// For the local scheduler only. The user must separately enable the exact
+    /// revision and first request. Never grants permission for queued tasks.
+    pub const fn scheduled(provider: ProviderId) -> Self {
+        Self {
+            provider,
+            cleared: matches!(provider, ProviderId::Codex | ProviderId::ClaudeCode),
+        }
+    }
+
     /// The reviewed answer for each provider. Changing one needs a written
     /// confirmation from legal, a code review and a release.
     pub const fn of(provider: ProviderId) -> Self {

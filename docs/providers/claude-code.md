@@ -4,7 +4,7 @@ Tested with 2.1.358 on Ubuntu 24.04 x64, signed out. `/usage` was tried with 2.1
 
 ## Automatic starts
 
-**No-go for every plan.**
+**The original provider audit did not establish permission for unattended requests.** Review these limitations before enabling local scheduling.
 
 - "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users." ([Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance))
 - The [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) bar access "through automated or non-human means" unless it uses an API key or Anthropic explicitly permits it.
@@ -12,7 +12,7 @@ Tested with 2.1.358 on Ubuntu 24.04 x64, signed out. `/usage` was tried with 2.1
 
 Evidence the other way does not settle it. `claude setup-token` is [documented for CI and scripts](https://code.claude.com/docs/en/authentication), and `claude -p` and third-party app usage [still draw from subscription limits](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan). These describe a user's own scripts and how usage is counted. They do not give an app permission to send on a schedule.
 
-**To unblock:** written confirmation from Anthropic that a local app may run the user's own signed-in `claude` on a schedule. C2 (for starts) and C3 would still need an answer.
+The [local scheduler](../../README.md#send-decision) runs the installed CLI for the account owner after explicit schedule confirmation. It does not establish that Anthropic authorizes this use. The limitations below still apply.
 
 ## Commands
 
@@ -44,13 +44,13 @@ These were not observed:
 | `loginExpiresAt` | The [latest expected end](https://code.claude.com/docs/en/authentication#check-when-a-stored-login-ends) of a stored login, from 2.1.318. Can be null. | CLI reference |
 | `subscriptionType` | Plan name | **Unverified.** Not documented. A [user's report](https://github.com/anthropics/claude-code/issues/111113) shows it, as null on a Pro plan. |
 
-Without a plan name the app shows the plan as not reported, and everything else works the same. No documented value marks a gateway, so an `apiProvider` that the app doesn't know counts as another kind of sign-in, without subscription limits. The answer can hold personal data. The app reads only `loggedIn`, `authMethod`, `apiProvider`, `loginExpiresAt` and `subscriptionType`.
+Without a plan name the app shows the plan as not reported, and everything else works the same. No documented value marks a gateway, so an `apiProvider` that the app doesn't know counts as another kind of sign-in, without subscription limits. The answer can hold personal data. The app also checks the email, organization ID, stored login organization UUID and API key source. It uses a masked address for display and derives local IDs from the organization and address. A change to either requires a new schedule.
 
 `loggedIn` is true for a made-up key, so it does not prove a working sign-in. The output also contains local folder paths. Drop them.
 
 ## Limits
 
-From version 2.1.358, `claude -p "/usage" --output-format json --safe-mode --strict-mcp-config --no-session-persistence` reports current subscription usage without sending a model prompt (`num_turns: 0`, `duration_api_ms: 0`, `total_cost_usd: 0`). Run with `TZ=UTC`, its `result` text includes lines for `Current session` and `Current week (all models)` with used percentages and UTC reset times, and the JSON envelope includes `credential_expires_at`. This closes gap C2 for display, suggestions and reminders only; it does not unlock automatic starts or establish that no period is running.
+From version 2.1.358, `claude -p "/usage" --output-format json --safe-mode --strict-mcp-config --no-session-persistence` reports current subscription usage without sending a model prompt (`num_turns: 0`, `duration_api_ms: 0`, `total_cost_usd: 0`). Run with `TZ=UTC`, its `result` text includes lines for `Current session` and `Current week (all models)` with used percentages and UTC reset times, and the JSON envelope includes `credential_expires_at`. These readings do not establish inactivity. A local schedule uses the zero-use estimate described below.
 
 As an optional fallback in the desktop app, the [status line](https://code.claude.com/docs/en/statusline) receives `rate_limits.five_hour` and `rate_limits.seven_day`.
 
@@ -71,6 +71,7 @@ Stdout is parsed strictly and stderr warnings are ignored:
 
 - The JSON envelope must have `type: "result"`, `subtype: "success"`, `is_error: false`, and `num_turns: 0`.
 - Only `Current session:` and `Current week (all models):` lines before `What's contributing` are read, in either order.
+- An explicit `0% used` or `No usage yet` without a reset yields a zero reading with no known reset.
 - A reset time has no year and may omit minutes on the hour (`5am`, `7:30am`). It must end in `(UTC)`, and the app chooses the year that makes it the next such instant after the reading.
 - Any line in another format leaves that limit not reported. All other text is discarded without storing or logging it.
 
@@ -95,7 +96,7 @@ To remove it without the app, delete `statusLine` from `settings.json`, or keep 
 
 ### Which sign-in a limit belongs to
 
-Claude Code gives no account ID with the limits, so they are always marked unresolved. The app never uses the email address, organization or plan to match them. It recognizes a sign-in by a hash of `loginExpiresAt`. Anthropic says that [using Claude Code doesn't extend the login](https://code.claude.com/docs/en/authentication#check-when-a-stored-login-ends), so the value should change only with a new sign-in. That it stays exactly the same was not observed (gap C4).
+For a direct subscription reading the local schedule key combines the organization UUID and email from `auth status`. The stored login organization must match. This key can survive expiry renewal. The optional status line fallback stays unresolved and uses an expiry hash only to discard samples after a login change. It cannot authorize a send.
 
 - For direct `/usage` readings, `auth status` before and after must show the same sign-in and `credential_expires_at` must match `loginExpiresAt`.
 - At a check, a different sign-in, a sign-out or another kind of sign-in deletes the kept status-line limits.
@@ -124,15 +125,15 @@ A limit past its reset time is shown as expired, and one older than ten minutes 
 - **Hooks, plugins and MCP servers** run in normal sessions. `--safe-mode` and `--strict-mcp-config` limit them. `--bare` also skips the subscription sign-in.
 - **Errors.** With `-p`, [check `is_error`](https://code.claude.com/docs/en/headless). `subtype` can still say `success`.
 
-## Locked print command
+## Scheduled print command
 
-The app refuses before running even a version check for a start. The shared runner checks permission again before launch. A change in permission alone would leave these independent reasons to send by hand:
+A local scheduled start needs a confirmed revision, fresh readings and a matching account. The shared runner checks permission again before launch.
 
-- **No start-grade usage source (C2).** `/usage` is for display, suggestions and reminders only; neither `/usage` nor a status line observation establishes inactivity or proves which account would pay for a start. Check Usage in Claude. A reminder is safe even when no limits are reported.
+- **Estimated inactivity (C2).** A direct subscription reading with zero short usage and no future reset may qualify. A missing row or a status line sample cannot qualify. The CLI does not explicitly confirm inactivity.
 - **Possible extra charges (C3).** The CLI cannot rule out usage credits. Check the provider's billing controls before sending anything yourself.
 - **Incompatible CLI or settings.** Only 2.1.358 was tested. Check the version and sign-in. Keep managed or unrecognized configurations in monitoring mode.
 
-The [manual procedure](claude-live-start.md) lists the exact print arguments and [environment controls](https://code.claude.com/docs/en/env-vars). The runner passes the approved message on stdin in a new empty directory and caps time and output. It never resumes a session. The isolated account check puts `--safe-mode --setting-sources ""` before `auth status --json`. It must show first-party Claude login and the scheduled sign-in's expiry hash. Safe mode preserves authentication according to CLI help. We have not confirmed subscription billing in print mode.
+The [manual procedure](claude-live-start.md) lists the exact print arguments and [environment controls](https://code.claude.com/docs/en/env-vars). The runner passes the approved message on stdin in a new empty directory and caps time and output. It never resumes a session. The isolated account check puts `--safe-mode --setting-sources ""` before `auth status --json`. It must show first-party Claude login and an unexpired login matching the scheduled user and organization. Safe mode preserves authentication according to CLI help. We have not confirmed subscription billing in print mode.
 
 A start refuses inherited `ANTHROPIC_*` and `CLAUDE_*` variables except the configuration directory. It refuses the local administrator directory, local settings overrides, unreadable or linked settings, and any top-level user setting outside the list below. This excludes `env`, `apiKeyHelper`, login controls, gateway settings and billing overrides such as fast mode. Non-file policy remains unverified (C5).
 
@@ -166,7 +167,7 @@ With the isolated arguments but default retries, HTTP 500 caused eight requests 
 
 | ID | Gap | Needed |
 | --- | --- | --- |
-| C1 | Fields for a signed-in subscription, including `loginExpiresAt` and the undocumented plan name. Never seen in an answer | Read-only trial with an authorized account |
+| C1 | Stability of the signed-in fields, including `loginExpiresAt` and the undocumented plan name | Read-only trial with an authorized account |
 | C2 | Closed for display from 2.1.358 via `claude -p "/usage"` (`num_turns: 0`). Still no start-grade usage source that proves an inactive period or binds a scheduled start to an account | A structured CLI operation that reports period state and account identity for starts |
 | C3 | Whether usage credits are on | A supported way to read the setting |
 | C4 | Whether `loginExpiresAt` keeps exactly the same value during one sign-in. It is documented only as the latest expected end. If it moves, kept status-line limits are dropped and shown as waiting, never attributed to another account | Repeated read-only checks with an authorized account |

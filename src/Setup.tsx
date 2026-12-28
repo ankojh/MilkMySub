@@ -36,7 +36,7 @@ export function Setup({ finish }: { finish: () => void }) {
       <div>
       <h2>Connect your subscriptions</h2>
       <p>MilkMySub looks for Codex, Claude Code and OpenCode on this computer and uses the sign-in they already have. It sends no message and never asks for a password or key.</p>
-      <p>Automatic starts are off. Automatic sending isn’t available yet.</p>
+      <p>Automatic starts are off until you confirm a schedule.</p>
       </div>
     </section>
     <Providers />

@@ -47,7 +47,7 @@ On Linux, the tray icon is optional. It needs an AppIndicator host and `libayata
    ![Schedule with a simulated first request at 06:45, automatic sending locked and about one hour less waiting](images/schedule.png)
 
    *Example 2, with simulated data. It is separate from example 1.*
-5. If you want a reminder, choose it in **Edit schedule**. Then send the first message yourself.
+5. Choose **Enable automatic sending** and confirm the message and first request. Resume scheduling. For manual sending, leave the schedule off and select a reminder under **Edit schedule**.
 
 ## Use another subscription while you wait
 
@@ -91,7 +91,7 @@ A task uses your allowance. It also uses your weekly or monthly allowance, even 
 
 The app keeps a copy of the file. Changes to the original have no effect. The approval ends if you replace the saved copy or edit the subscription or task. It also ends if you use another account or CLI installation, disconnect the CLI or switch off the queue.
 
-For each task, the app shows every reason why it cannot run now. In this version, some reasons always apply. The app is not cleared to send requests, and no CLI has a confirmed limit for one task.
+For each task, the app shows every reason why it cannot run now. In this version, some reasons always apply. The app cannot run queued tasks, and no CLI has a confirmed limit for one task.
 
 To change the order, select **Move up** or **Move down**. The first task has the highest priority. To delete a task and the copy of its file, select **Remove task and data**. **Clear history** does not delete them.
 
@@ -117,12 +117,12 @@ mms
 
 On first start, `mms` checks all three provider CLIs and connects those that answer. Press `g` for **Overview**. Later starts go straight to Overview. A disconnected provider stays off until you ask to reconnect it.
 
-While `mms` is open, it refreshes connected providers and updates readings and countdowns. Scheduling and reminders run only while `mms` or the desktop app is open. Automatic sending isn't available in this version. mms reminds you, and you send the first message yourself.
+While `mms` is open, it refreshes connected providers and updates readings and countdowns. Scheduling and reminders run only while `mms` or the desktop app is open. Saving a schedule leaves sending off until you approve it.
 
 Use `1`–`5`, `Tab` or `Shift+Tab` to switch tabs. The bottom line shows the keys for the current selection.
 
 - **1 Overview** shows limits, resets and the next request. Press `r` to refresh, `p` to pause or resume scheduling, and `d` to dismiss the reminder shown at the top. Use `Left` and `Right` to choose a reminder when several are open.
-- **2 Schedule** lets you select a subscription with the arrow keys. Press `Enter` to create or edit its schedule. Use `Up` and `Down` to move between fields. Page through the preview with `PgUp` and `PgDn`. Choose **Save schedule** or press `Ctrl+S`. If another session changed the schedule, your draft stays open until you choose to load the saved version or discard your changes. On the schedule list, use `s` to skip or restore the next request and `o` to switch off automatic sending.
+- **2 Schedule** lets you select a subscription with the arrow keys. Press `Enter` to create or edit its schedule. Use `Up` and `Down` to move between fields. Page through the preview with `PgUp` and `PgDn`. Choose **Save schedule** or press `Ctrl+S`. If another session changed the schedule, your draft stays open until you choose to load the saved version or discard your changes. On the schedule list, press `a` to review the message, account and first request, then `y` to enable sending or `Esc` to cancel. Press `p` if scheduling is paused. Use `s` to skip or restore the next request and `o` to switch off automatic sending.
 - **3 Activity** filters recorded requests by provider, outcome and dates. Press `f` to filter, `c` to clear the filter or `m` to show more.
 - **4 Settings** lets you check and connect a provider with `c`, disconnect with `x` or choose its CLI with `u`. Confirm a file outside known folders only if you recognize the resolved path. Move down and press `Enter` to change or test reminders, manage history, or view and save a diagnostics report. Shortening retention, clearing history and overwriting a report all ask first.
 - **5 Queue** shows tasks in priority order. Press `t` to read the terms and switch on the queue, `l` to change its limits, and `n` to add a task. **No provider can run tasks in this version.** Select a task with `Up` or `Down` and use `PgDn` to read every reason it cannot run.
@@ -181,8 +181,9 @@ For one-shot setup, run `mms providers` to list installations and `mms connect` 
 | `schedule set` | `mms schedule set codex --start 09:00 --end 18:00 --zone UTC --days mon-fri --break 12:00-13:00 --active-minutes 180 --reserve 15 --reminder on` | Creates or updates only the options you pass. Pass `--allowance ID-START` if a provider has more than one subscription. |
 | `schedule preview` | `mms schedule preview codex --active-minutes 180 --learn` | Previews workdays, calculated first resets, waiting times, local history (`--learn`) and dry-run checks without saving. |
 | `schedule skip` / `unskip` | `mms schedule skip codex` | Skips or restores the next planned request for one workday (`mms schedule unskip codex`). |
+| `schedule on` | `mms schedule on claude` | Reviews and enables the saved schedule in a terminal. Use `codex` for Codex. |
 | `schedule off` | `mms schedule off --all` | Switches automatic sending off for one subscription (`mms schedule off codex`) or all of them. |
-| `pause` / `resume` | `mms pause` | Pauses or resumes scheduling (`mms resume`). Automatic sending stays unavailable after `resume`. |
+| `pause` / `resume` | `mms pause` | Pauses or resumes scheduling (`mms resume`). Only confirmed schedules can send. |
 | `suggest` | `mms suggest` | Names another connected subscription with confirmed capacity when a limit is used up. |
 | `activity` | `mms activity --provider codex --limit 10` | Shows recorded requests and blocked starts, newest first (20 by default). Reads no provider. Supports `--provider`, `--outcome`, `--from YYYY-MM-DD`, `--until YYYY-MM-DD` and `--limit`. |
 | `history` | `mms history` | Shows how many days usage readings are kept. Reads no provider. |
@@ -219,11 +220,12 @@ Live `mms` and the desktop app share the same [data folder](#data-folders) and s
 - **One running copy:** if the desktop app (or another live `mms`) is already open, starting `mms` prints a short notice and exits with `1` without bringing the desktop window forward. Quit one before opening the other.
 - **One-shot commands while live `mms` is open:** one-shot commands (`mms pause`, `mms resume`, `mms connect`, `mms disconnect`, `mms use`, `mms schedule set`, `mms status`, `mms activity`) take no instance lock and run anytime. Changes they save take effect in an open live `mms` within a few seconds.
 - **One-shot commands while the desktop app is open:** an open desktop app keeps its own connection list until it restarts. `mms pause` still holds in an open desktop app because the scheduler checks the saved pause before each start, though the window may show the old state until it restarts; `mms resume` does not unpause a paused open desktop app until you resume it there or restart it.
-- **Automatic sending and reminders:** automatic sending is locked for every provider. Reminders run only while either live `mms` or the desktop app is open.
+- **Scheduling and reminders** run only while the desktop app or live terminal is open.
 
 ## What to know
 
-- **Automatic sending is not available.** It is locked for every provider. A saved schedule sends nothing.
+- **Check your provider first.** Local scheduled messages support Claude Code 2.1.358 using a Claude subscription and Codex 0.180.0 using ChatGPT Plus. Check [provider limitations](providers/README.md) and turn off paid extras. Claude cannot verify that setting. OpenCode and queued tasks cannot send.
+- **Check Activity after the planned time.** A request needs a useful early start, a matching account, fresh limits above your reserve, and no active short window. When the CLI omits window state, zero usage without a future reset counts as unused. Usage may round to zero. The app attempts one message per eligible workday. It skips late starts after ten minutes or when work begins. If delivery is uncertain it never resends.
 - **The app must be open.** Reminders and checks stop when you quit. On macOS and Windows, **Close to tray** keeps the app open without a window. **Start at login** opens the app when you sign in to the computer. Both are off by default.
 - **Sleep stops the app.** After the computer wakes, the app reads the providers again. It does not catch up on an old request. It drops a reminder that no longer helps.
 - **Values can be old or missing.** Each limit shows its observation time. Waiting times are estimates. An early request can move a reset, but it cannot increase your allowance.

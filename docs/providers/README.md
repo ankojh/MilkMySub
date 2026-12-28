@@ -2,7 +2,7 @@
 
 What each provider CLI lets this app read, and whether the app may start a usage period on its own. Every source was read on 2026-12-26, unless a section gives another date. Nothing here was verified with a signed-in account, except Claude Code's `/usage` command on 2026-12-27.
 
-**No provider is cleared for automatic starts.** The app can still show usage where it is reported, plan a day, and remind the user to send the first message.
+**Local scheduling and the audit are separate.** The table below records the original audit of unconditional automation. Provider permission remains unresolved. The local terminal and desktop app now offer [opt-in scheduled messages](../../README.md#send-decision) for Claude Code 2.1.358 and Codex 0.180.0 on Plus. The installed CLI manages authentication. Check your provider’s terms before use. No start is available for OpenCode or for queued tasks.
 
 | Provider and plan | Automatic start | Main reason |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ What each provider CLI lets this app read, and whether the app may start a usage
 | OpenCode Go, Go Plus, Go Teams | **No-go** | [The CLI does not report](opencode-go.md#automatic-starts) membership, limits or paid fallback. |
 | Any provider with an API key or cloud account | **No-go** | Metered. Each request costs money and there is no period to start. |
 
-The app keeps two answers apart. The permission is one constant per provider in [permission.rs](../../crates/domain/src/permission.rs), and a test fails if one is cleared. The technical evidence is in [compatibility.rs](../../crates/providers/src/compatibility.rs) with the text shown to users, and a test fails if one becomes sufficient. A start [needs both](../../README.md#send-decision). With a CLI version other than the tested one, the app still tries the same read-only operations. It checks each answer strictly, shows what is valid with the note "Not tested with this version", and gives a reason for the rest. Automatic starts stay off for such a version, with or without permission.
+The strict checks use `Permission::of` and `start_evidence`. The local scheduler uses `Permission::scheduled` and `scheduled_evidence` for supported versions, with explicit approval, a fresh usage check and a final account check. Other CLI versions stay read-only.
 
 ## Matrix
 
@@ -57,7 +57,7 @@ The app can run an approved [queued task](../../README.md#task-queue) only if do
 | Claude Code | [`--max-budget-usd`](https://code.claude.com/docs/en/cli-reference), [`CLAUDE_CODE_MAX_OUTPUT_TOKENS`](https://code.claude.com/docs/en/env-vars) | The budget is an estimate in dollars on this computer. The CLI [checks it after each answer](https://code.claude.com/docs/en/agent-sdk/agent-loop#budget-headroom), so one answer can pass it. The token limit does not apply to all requests. | C7 |
 | OpenCode | [`steps`](https://opencode.ai/docs/config/) | It limits the number of steps, not their use. [`run`](https://opencode.ai/docs/cli/) has no option for tokens or cost. | O8 |
 
-A task also needs the permission for automatic requests and a [permission of its own](../../crates/domain/src/permission.rs). No provider has one of them.
+A queued task would also need a [permission of its own](../../crates/domain/src/permission.rs). No provider has that permission.
 
 ## Repeat the check
 

@@ -1,6 +1,6 @@
 # MilkMySub
 
-MilkMySub reads your existing CLI sign-ins and shows available plans, usage and reset times in Overview. In Schedule you plan and preview requests for each subscription. Activity shows what comes next and what happened to each planned request. The app can remind you to send the first message yourself. Automatic sending is unavailable. You can explore the app without a CLI or account.
+MilkMySub reads your existing CLI sign-ins and shows available plans, usage and reset times in Overview. In Schedule you plan and preview requests for each subscription. Activity shows what comes next and what happened to each planned request. The app can remind you to send the first message yourself. You can also enable [automatic sending](#send-decision) for individual schedules. You can explore the app without a CLI or account.
 
 The [user guide](docs/user-guide.md) explains installation, a quick start, updates and removal. [Build and publish a release](docs/releasing.md) is for maintainers.
 
@@ -31,7 +31,7 @@ Today only Codex can qualify. Claude Code does not report whether use can cost e
 
 ## Desktop controls
 
-Open **Settings → Desktop controls** or **Schedule** to pause or resume scheduling. Scheduling starts paused. Resume changes only the global pause. It never connects a provider, enables an account or makes automatic sending available. Read-only subscription checks continue. If a pause cannot be saved, it holds for this session. Fix storage and choose **Save pause again** before quitting.
+Open **Settings → Desktop controls** or **Schedule** to pause or resume scheduling. Scheduling starts paused. Resume changes only the global pause. Only schedules you have enabled can send. Read-only subscription checks continue. If a pause cannot be saved, it holds for this session. Fix storage and choose **Save pause again** before quitting.
 
 The window opens maximized. Closing quits by default. On macOS and Windows, **Close to tray** lets closing hide the window when the tray is available. Hiding stops periodic provider reads. Use **Open** in the menu bar or notification area, or launch MilkMySub again to recover the window. **Refresh** asks connected providers for an update and respects provider pauses. **Quit** stops timers, scheduling and running provider checks. Your CLI sign-ins are unchanged. Use the CLI to sign out.
 
@@ -152,14 +152,16 @@ The tests compare 4,000 generated days with a separate minute-by-minute simulati
 
 ## Send decision
 
-**Automatic sending is locked for every provider.** [permission.rs](crates/domain/src/permission.rs) holds one reviewed constant per provider, and all three say "not cleared". No setting, environment variable, file or database value changes it. Turning one on is a code change and a release. It is checked in the decision and again directly before a CLI is started to send. One test fails if a provider is cleared, and another checks that the decision never allows anything with these constants.
+**Local scheduled messages are opt-in.** In the live terminal press `2`, save a schedule, press `a` to review it and `y` to enable it. Alternatively run `mms schedule on claude` or `mms schedule on codex` in a terminal. In the desktop app choose **Enable automatic sending**. Resume scheduling and keep one app open. Inspect Activity after the planned time.
 
-[`decide`](crates/scheduler/src/decide.rs) is a pure function for preview and execution alike. The [scheduler loop](#scheduler-loop) calls it. The [start for Codex](docs/providers/codex.md#how-a-start-would-work) is built behind the same lock, and checks the permission and the evidence again itself. The decision answers Allow until a time, Recheck from a time, or Skip, with every reason it found. The permission is reported apart from the technical reasons, so it stays visible what else is missing. Each reason has a short text, a next step and a kind: temporary, changeable by the user or a reset, a limitation, or over for this start.
+The local scheduler can run Claude Code 2.1.358 with a first-party subscription or Codex 0.180.0 with ChatGPT Plus. It uses the installed CLI and its own sign-in. It never reads login tokens. Check your provider’s terms and turn off paid extra usage before enabling it. The [provider audit](docs/providers/README.md) records unresolved questions about unattended use. This feature does not establish provider approval.
 
-- **Unknown blocks.** Zero percent used, a reset in the past or a plan name do not show that no window runs. Only the provider's own word in a reading less than 60 seconds old does. Otherwise the user can set a reminder and check by hand. The 60 seconds are a starting default and also apply to limits that arrive only while the provider's program is used.
+[`decide`](crates/scheduler/src/decide.rs) is a pure function for preview and execution alike. The [scheduler loop](#scheduler-loop) calls it. The [start for Codex](docs/providers/codex.md#how-a-start-would-work) checks the permission and the evidence again itself. The decision answers Allow until a time, Recheck from a time, or Skip, with every reason it found. The permission is reported apart from the technical reasons, so it stays visible what else is missing. Each reason has a short text, a next step and a kind: temporary, changeable by the user or a reset, a limitation, or over for this start.
+
+- **Inactivity is estimated.** A scheduled start needs fresh short and weekly readings. If the CLI does not report window state, a zero short reading without a future reset is eligible. Zero can reflect rounding. Missing readings, active windows and limits older than 60 seconds block the start.
 - **Every limit counts.** That includes limits of the whole account that come with another allowance. A limit that the provider does not mention is unknown. Its check is dropped only if the provider says that it does not exist. A limit for some models, or without a known scope, never stands in for a missing general one.
 - **The reserve** blocks when usage is exactly at it. The provider's number is used as it is. If the provider rounds down, a start can leave up to one point less than the reserve, so rounding can err towards sending. The reserve is part of each schedule.
-- **No cost ceiling.** A percentage alone cannot guarantee a maximum cost. A provider may report late, round, or bill what comes after a limit. So any billing other than a plain subscription blocks, whatever the percentage.
+- **Paid usage.** Codex must report no paid credits. Claude must directly report subscription use and the account must match again in isolated mode. Claude cannot rule out paid extras. Turn them off at the provider. The reserve does not guarantee a cost ceiling.
 - **One start per allowance and workday.** An attempt with an unknown outcome counts as sent. A ledger that cannot be read blocks.
 - **A pause** counts from the running app as well as from the database, because a pause that could not be saved is known only to the app.
 
@@ -171,7 +173,7 @@ The [schedule service](crates/dispatch/src/schedules.rs) is behind the Schedule 
 
 - **One schedule for each allowance.** All CLIs that use it are listed. A subscription that is not seen right now keeps its schedule. A CLI without an account ID, such as OpenCode, can have neither a schedule nor a reminder.
 - **Revisions.** One transaction saves everything as one new revision. An edit that began from an older revision is refused.
-- **Confirmation.** Automatic sending needs the user's agreement to one revision and its first request. Every change except the reminder takes it back. The host refuses it while the provider is locked, so a schedule that is saved now does not start sending in a later release. It does not end a pause.
+- **Confirmation.** Automatic sending needs the user's agreement to one revision and its first request. Every change except the reminder takes it back. Saving alone never enables a schedule. Confirmation does not end a pause.
 - **Switching off** holds at once. If it cannot be saved, the screen says so and the app keeps trying. It also works when the schedules cannot be read.
 - **Skip next request** is for one workday. Undo takes it back.
 - **Preview and dry run** use the last reading, say how old it is, and start no process and no reading.
@@ -201,7 +203,7 @@ The [queue](crates/dispatch/src/queue.rs) is optional and off by default. It sho
 
 Three conditions block every task in this version. Each one is sufficient.
 
-1. `Permission::of` clears no provider for automatic requests. See [Send decision](#send-decision).
+1. Scheduled-start evidence is insufficient to run a queued task.
 2. `JobPermission::of` in [permission.rs](crates/domain/src/permission.rs) clears no provider for tasks. If a release clears one provider for starts, its tasks stay locked.
 3. `job_bound` in [compatibility.rs](crates/providers/src/compatibility.rs) is false for each CLI. No CLI has a documented option that limits the subscription use of one task. The [provider report](docs/providers/README.md#queued-tasks) gives the sources.
 
@@ -213,7 +215,7 @@ The process runner checks both permissions again before it starts a CLI. While a
 - **Before a run.** The app checks everything, reads the provider again, and then checks everything again with that reading. Then it claims the period in the ledger. It checks again, compares the approval with the text, and saves "dispatching" before it starts the CLI. If a save fails, nothing is sent.
 - **One in each period.** The ledger keeps the reset of the period with each run. A second task cannot use the same period, also if the first one failed. Two resets less than one hour apart count as the same period.
 - **Priority.** Tasks and scheduled starts share one lock for each allowance. A task does not run if a scheduled start would come before its end. If a start becomes due during a task, the task stops and the start waits for that.
-- **The request.** The CLI gets the approved text on stdin. It runs in an empty temporary folder, with the isolation and the disabled tools of a [locked start](docs/providers/codex.md#how-a-start-would-work). If the output of Codex shows a command, a file change or a tool, the app keeps no result.
+- **The request.** The CLI gets the approved text on stdin. It runs in an empty temporary folder, with the isolation and the disabled tools of a [scheduled start](docs/providers/codex.md#how-a-start-would-work). If the output of Codex shows a command, a file change or a tool, the app keeps no result.
 - **Stop.** The app checks four times each second while the CLI runs. It ends the CLI when the user returns, or when idle time is not known any more. A pause, the deadline, a switched off queue, a removed approval, another account, a disconnect, a reached reserve and quitting also end it. The request can be out already, so the outcome is uncertain. The app cannot give back allowance that was used.
 - **Never twice.** From the save of "dispatching", the task has an outcome in SQLite. No later step takes that away. After a crash or a restart of the computer, the outcome is uncertain. If the app closed after the claim but before that save, nothing was sent, and the task is over too. To send the same text again, the user must add and approve a new task.
 - **Result.** The app keeps at most 64 KB of text, without control characters. The window gets it only with `read_queue_result` and shows it as plain text. The app deletes it after seven days. The user can set 1 to 90 days or delete it earlier. Each cleanup, on launch and after each saved reading, applies the limit.
@@ -240,7 +242,7 @@ The window's tests use `fixtures/activity-v1.json` and `fixtures/reminders-v1.js
 
 ## Scheduler loop
 
-The [loop](crates/dispatch/src/lib.rs) runs in the desktop app and starts nothing today. Without permission it stops before the claim, so there is no extra reading, no CLI and no ledger entry. Its plans are the complete schedules that the user confirmed, and none can be confirmed while sending is locked.
+The [loop](crates/dispatch/src/lib.rs) runs while the desktop app or live terminal is open. It considers only complete schedules confirmed for the current revision.
 
 - **When it wakes.** At the next start, after a change of settings, pause, sign-in or limits, and at least every 30 seconds to notice sleep, a changed clock or another time zone. When paused, the loop waits without a timer after recovery and after workers and pending retries finish. Resume wakes it to check the time and plans again. A failed recovery or an unknown pause state keeps the timed retry.
 - **Order.** Decide on what is known, claim the workday in the ledger, read the provider again, decide again, save "dispatching", ask for a pause once more, then send. If that save fails, nothing is sent. No database transaction is open while a CLI runs.
@@ -270,6 +272,6 @@ Reading Claude Code runs `claude auth status --json` and, for a first-party subs
 
 Reading OpenCode runs `opencode auth list`, from version 2 as JSON. It shows the names of saved providers and nothing about a subscription, because OpenCode reports nothing about one. [How it works](docs/providers/opencode-go.md#how-the-app-reads-it).
 
-Real CLIs were run only signed out, for the [compatibility report](docs/providers/README.md). It records what each tested version can report. No provider is cleared for automatic starts, and the function that starts a CLI [refuses to send](#send-decision) with one that is not.
+The [provider audit](docs/providers/README.md) describes the CLI versions, known limitations and provider guidance. See [Send decision](#send-decision) for the local scheduling rules.
 
 The [release verification record](docs/release-verification.md) lists the three-OS evidence, open workflow tests and manual release checks.

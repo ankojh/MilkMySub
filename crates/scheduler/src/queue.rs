@@ -238,7 +238,9 @@ pub fn judge(conditions: &Conditions, task: &Task<'_>) -> Vec<Reason> {
     add(!task.bounded, Reason::CostUnknown);
     match task.evidence {
         StartEvidence::Verified => {}
-        StartEvidence::Incomplete => add(true, Reason::Start(Cause::IncompleteEvidence)),
+        StartEvidence::Scheduled | StartEvidence::Incomplete => {
+            add(true, Reason::Start(Cause::IncompleteEvidence))
+        }
         StartEvidence::UntestedVersion => add(true, Reason::Start(Cause::UntestedVersion)),
     }
     add(task.used_elsewhere, Reason::Start(Cause::LimitReached));

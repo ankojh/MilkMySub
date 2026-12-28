@@ -27,7 +27,7 @@ impl Status {
         } else if self.paused {
             "Scheduling paused"
         } else {
-            "Automatic sending unavailable"
+            "Scheduling resumed"
         }
     }
 }

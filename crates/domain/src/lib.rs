@@ -220,6 +220,9 @@ pub struct Pool {
 /// Says nothing about [`Permission`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum StartEvidence {
+    /// Local CLI. The user opts into a zero-use estimate of inactivity.
+    /// Claude reports subscription use but cannot exclude paid fallback.
+    Scheduled,
     Verified,
     /// Something is missing in the audited version.
     Incomplete,

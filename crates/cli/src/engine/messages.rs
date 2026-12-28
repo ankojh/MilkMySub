@@ -273,6 +273,11 @@ pub enum EngineCommand {
         pool: PoolId,
         base_revision: u32,
     },
+    EnableSchedule {
+        pool: PoolId,
+        base_revision: u32,
+        first: mms_domain::UtcInstant,
+    },
     DisableSchedule {
         pool: Option<PoolId>,
     },

@@ -151,7 +151,7 @@ fn sent_count(cli: &Path) -> usize {
 }
 
 #[test]
-fn clean_profile_refreshes_previews_and_dispatches_once_but_production_stays_locked() {
+fn scheduled_profile_dispatches_once_while_default_adapter_stays_read_only() {
     if common::ran_in_child() {
         return;
     }
@@ -187,10 +187,8 @@ fn clean_profile_refreshes_previews_and_dispatches_once_but_production_stays_loc
 
     let store = Store::open(&path).unwrap();
     let ledger: Ledger = Arc::new(Mutex::new(Ok(store)));
-    let adapter: Arc<dyn Adapter> = Arc::new(Synthetic(
-        Codex::new(catalog.clone(), clock.clone()).with_permission(Permission::fake(CODEX)),
-        Window::Inactive,
-    ));
+    let adapter: Arc<dyn Adapter> =
+        Arc::new(Codex::new(catalog.clone(), clock.clone()).with_scheduled_starts());
     let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![(CODEX, adapter.clone())];
     let refresher = Refresher::new(adapters.clone(), ledger.clone(), clock.clone(), |_| {});
     refresher.switch(CODEX, true).unwrap().wait();
@@ -238,10 +236,10 @@ fn clean_profile_refreshes_previews_and_dispatches_once_but_production_stays_loc
             }),
             zone: Box::new(|| Some("UTC".into())),
             permission,
-            evidence: test_evidence,
+            evidence: mms_providers::scheduled_evidence,
         }))
     };
-    let schedules = build_schedules(adapters.clone(), fake_permission);
+    let schedules = build_schedules(adapters.clone(), Permission::scheduled);
     let view = schedules.view();
     assert_eq!(view.subscriptions.len(), 1);
     let pool = view.subscriptions[0].pool;
@@ -272,8 +270,8 @@ fn clean_profile_refreshes_previews_and_dispatches_once_but_production_stays_loc
         }),
         paused: Box::new(|| Some(false)),
         zone: Box::new(|| Some("UTC".into())),
-        permission: fake_permission,
-        evidence: test_evidence,
+        permission: Permission::scheduled,
+        evidence: mms_providers::scheduled_evidence,
         publish: Box::new({
             let events = events.clone();
             move |event| events.lock().unwrap().push(event)

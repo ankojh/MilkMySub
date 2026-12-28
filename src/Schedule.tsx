@@ -82,7 +82,7 @@ function Confirm({ name, form, next, grace, busy, confirm, cancel }: {
       <dt>Time zone</dt><dd>{form.zone}</dd>
       <dt>First request</dt><dd><At moment={next.request} /></dd>
     </dl>
-    <p>Each request uses a little of your subscription’s allowance, including longer limits such as the weekly one. If you turned on paid extra usage with the provider, it could cost money.</p>
+    <p>A zero usage reading may be rounded. Turn off paid extras with your provider first. Each request uses a little of your subscription’s allowance, including longer limits such as the weekly one. If you turned on paid extra usage with the provider, it could cost money.</p>
     <p>If this computer is asleep or the app is closed at that time, the request can go out up to {grace} minutes late. After that, or once work has started, it’s skipped.</p>
     <p>Changing anything except the reminder switches this off until you confirm again.</p>
     <div className="actions">

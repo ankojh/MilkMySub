@@ -19,6 +19,7 @@ use ratatui::{Frame, layout::Rect, text::Line};
 
 #[derive(Default)]
 pub struct ScheduleState {
+    review: Option<crate::schedule::Approval>,
     pub selected: usize,
     pub show_message: bool,
     pub editor: Option<ScheduleEditor>,
@@ -27,7 +28,7 @@ pub struct ScheduleState {
 
 impl ScheduleState {
     pub fn is_editing(&self) -> bool {
-        self.editor.is_some()
+        self.review.is_some() || self.editor.is_some()
     }
 
     pub fn paste(&mut self, raw: &str) -> bool {
@@ -47,6 +48,25 @@ impl ScheduleState {
         handled: &mut bool,
         note_out: &mut Option<String>,
     ) -> Option<EngineCommand> {
+        if self.review.is_some() {
+            *handled = true;
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('n') => self.review = None,
+                KeyCode::Char('y') => {
+                    let review = self.review.take()?;
+                    return Some(EngineCommand::EnableSchedule {
+                        pool: review.pool,
+                        base_revision: review.revision,
+                        first: review.first,
+                    });
+                }
+                KeyCode::PageUp | KeyCode::PageDown | KeyCode::Down | KeyCode::Up => {
+                    *handled = false
+                }
+                _ => {}
+            }
+            return None;
+        }
         if let Some(editor) = &mut self.editor {
             *handled = true;
             let latest_sub = data
@@ -119,6 +139,17 @@ impl ScheduleState {
                     None
                 }
             }
+            KeyCode::Char('a') => {
+                *handled = true;
+                match crate::schedule::approval(subs.get(self.selected)?) {
+                    Ok(review) => {
+                        self.review = Some(review);
+                        self.scroll_to_selection = true;
+                    }
+                    Err(why) => *note_out = Some(why),
+                }
+                None
+            }
             KeyCode::Char('o') => {
                 let sub = subs.get(self.selected)?;
                 *handled = true;
@@ -140,6 +171,9 @@ impl ScheduleState {
     }
 
     pub fn footer_hints(&self, data: &LiveData) -> Vec<(&'static str, &'static str)> {
+        if self.review.is_some() {
+            return vec![("y", "enable"), ("Esc", "cancel")];
+        }
         if let Some(editor) = &self.editor {
             return editor.footer_hints();
         }
@@ -161,7 +195,11 @@ impl ScheduleState {
             if saved.skipped.is_some() || saved.next.is_some() {
                 hints.push(("s", skip_label));
             }
-            hints.push(("o", "off"));
+            if saved.enabled {
+                hints.push(("o", "off"));
+            } else if saved.next.is_some() && saved.obstacles.is_empty() {
+                hints.push(("a", "enable"));
+            }
             if subs.len() > 1 {
                 hints.push(("O", "off all"));
             }
@@ -186,9 +224,21 @@ impl ScheduleState {
     ) -> (Vec<Line<'static>>, Option<(usize, usize)>) {
         let mut lines: Vec<Line<'static>> = Vec::new();
         let mut focus_range: Option<(usize, usize)> = None;
+        if let Some(review) = &self.review {
+            for line in review.text.lines() {
+                for wrapped in super::text::verbatim_rows(&sanitize(line), width) {
+                    lines.push(Line::raw(wrapped));
+                }
+            }
+            if self.scroll_to_selection {
+                focus_range = Some((0, 1));
+            }
+            self.scroll_to_selection = false;
+            return (lines, focus_range);
+        }
 
         for wrapped in wrap_line(
-            "Automatic sending isn't available in this version. mms reminds you, and you send the first message yourself.",
+            "Save a schedule, then press a to review and enable automatic sending.",
             width,
         ) {
             lines.push(Line::styled(wrapped, theme.warn()));

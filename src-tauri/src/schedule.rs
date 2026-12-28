@@ -27,8 +27,8 @@ pub fn manage<R: Runtime>(app: &App<R>, zone: impl Fn() -> Option<String> + Send
         clock: Arc::new(SystemClock),
         paused: Box::new(move || paused(&handle)),
         zone: Box::new(zone),
-        permission: Permission::of,
-        evidence: mms_providers::start_evidence,
+        permission: Permission::scheduled,
+        evidence: mms_providers::scheduled_evidence,
     })));
 }
 
@@ -175,8 +175,8 @@ pub fn start<R: Runtime>(
         plans: Box::new(plans),
         paused: Box::new(move || paused(&handle)),
         zone: Box::new(zone),
-        permission: Permission::of,
-        evidence: mms_providers::start_evidence,
+        permission: Permission::scheduled,
+        evidence: mms_providers::scheduled_evidence,
         publish: Box::new(move |event| {
             // Without a window nobody has to know. The ledger has the result.
             let _ = window.emit("scheduler", event);

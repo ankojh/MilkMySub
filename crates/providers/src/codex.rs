@@ -3,8 +3,8 @@
 //! Each reading starts its own server, so it uses the current sign-in and
 //! leaves nothing running. Only [`METHODS`] are ever requested.
 //!
-//! A start is one `codex exec`, and so is a queued task. Both are locked, see
-//! [`Permission::of`] and [`JobPermission::of`].
+//! A start is one `codex exec`, and so is a queued task. They require separate permissions, see
+//! [`Permission::scheduled`] and [`JobPermission::of`].
 use crate::{
     catalog::Catalog,
     check::{Answer, Checked, unanswered},
@@ -131,6 +131,7 @@ pub struct Codex {
     timeout: Duration,
     /// For a fake CLI, whose evidence can't be complete.
     fake: Option<Permission>,
+    scheduled: bool,
     /// `JobPermission::of`, except for a fake CLI.
     job_permission: JobPermission,
 }
@@ -142,12 +143,17 @@ impl Codex {
             clock,
             timeout: Duration::from_secs(30),
             fake: None,
+            scheduled: false,
             job_permission: JobPermission::of(ProviderId::Codex),
         }
     }
 
-    /// For tests with a fake CLI. The app itself has no permission to pass
-    /// that would allow anything.
+    pub fn with_scheduled_starts(mut self) -> Self {
+        self.scheduled = true;
+        self
+    }
+
+    /// For tests with a fake CLI.
     pub fn with_permission(mut self, permission: Permission) -> Self {
         self.fake = Some(permission);
         self
@@ -161,8 +167,20 @@ impl Codex {
 
     /// Whether this version may start at all. The decision asks the same, but
     /// no caller can leave it out here.
+    fn permission(&self) -> Permission {
+        if self.scheduled {
+            Permission::scheduled(ProviderId::Codex)
+        } else {
+            self.fake.unwrap_or(Permission::of(ProviderId::Codex))
+        }
+    }
+
     fn may_start(&self, version: Option<&str>) -> bool {
-        let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
+        if self.scheduled {
+            return crate::scheduled_evidence(ProviderId::Codex, version)
+                == StartEvidence::Scheduled;
+        }
+        let permission = self.permission();
         permission.allows(ProviderId::Codex)
             && crate::start::evidence(ProviderId::Codex, version, self.fake.is_some())
                 == StartEvidence::Verified
@@ -249,7 +267,7 @@ impl Codex {
         request: &Request<'_>,
         text: fn(&Output) -> Option<T>,
     ) -> Outcome<(Option<T>, Option<UtcInstant>)> {
-        let permission = self.fake.unwrap_or(Permission::of(ProviderId::Codex));
+        let permission = self.permission();
         // Before anything runs, also a check. `Tree::spawn` asks again.
         let job = operation == Operation::Job;
         if !permission.allows(ProviderId::Codex)
@@ -888,7 +906,7 @@ fn checked<T>(value: &Value, read: impl Fn(i64) -> Option<T>) -> Field<T> {
     known.map_or(Field::Missing(Missing::Unverified), Field::Known)
 }
 
-fn masked(email: &str) -> Option<String> {
+pub(crate) fn masked(email: &str) -> Option<String> {
     let (name, domain) = email.rsplit_once('@')?;
     Some(format!("{}•••@{domain}", name.chars().next()?))
 }

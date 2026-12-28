@@ -193,9 +193,10 @@ fn manage_providers<R: Runtime>(
     let catalog = Arc::new(Catalog::new(search));
     app.manage(catalog.clone());
     let clock = Arc::new(SystemClock);
-    let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
+    let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()).with_scheduled_starts());
     app.manage(codex);
-    let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
+    let claude =
+        Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line).with_scheduled_starts());
     app.manage(claude);
     let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));
     app.manage(open_code);
@@ -796,7 +797,7 @@ mod tests {
 
     /// Everything that the schedule screen asks for, as shipped.
     #[test]
-    fn the_schedule_screen_runs_no_cli_and_can_switch_nothing_on() {
+    fn the_schedule_screen_runs_no_cli_and_requires_complete_limits() {
         let home = tempfile::tempdir().unwrap();
         let cli = install_fake_codex(home.path());
         sign_in(&cli, "someone@example.com");
@@ -840,7 +841,8 @@ mod tests {
         let shown = ask("preview_schedule", args).unwrap();
         assert_eq!(shown["days"].as_array().unwrap().len(), 7);
         assert_eq!(shown["days"][0]["request"]["time"], "07:00");
-        let locked = &shown["check"]["permission"]["reason"];
+        assert!(shown["check"]["permission"].is_null());
+        let locked = &shown["check"]["limitation"][0]["reason"];
         assert!(locked.is_string());
 
         let mut wrong = form.clone();
@@ -1004,7 +1006,7 @@ mod tests {
             (&true.into(), &true.into())
         );
         let blocked = task["blocked"].as_array().unwrap();
-        let locked = "Automatic sending isn't available yet.";
+        let locked = "This app is not cleared to run tasks with this provider.";
         assert!(blocked.iter().any(|why| why["reason"] == locked));
         // This look finds nothing that is worth waiting for.
         app.state::<Arc<mms_dispatch::Dispatcher>>().tick();
@@ -1021,7 +1023,7 @@ mod tests {
 
     /// Everything as shipped, with a start that is due and scheduling on.
     #[test]
-    fn a_due_start_runs_no_cli_while_sending_is_locked() {
+    fn a_due_start_with_missing_billing_and_limits_is_blocked() {
         let home = tempfile::tempdir().unwrap();
         let cli = install_fake_codex(home.path());
         sign_in(&cli, "someone@example.com");
@@ -1074,11 +1076,6 @@ mod tests {
         app.listen("scheduler", move |event| {
             let _ = sink.send(serde_json::from_str(event.payload()).unwrap());
         });
-        let trace = || {
-            let read = |kind| fs::read(cli.with_extension(kind)).unwrap();
-            (read("ran"), read("served"))
-        };
-        let before = trace();
         schedule::start(
             &app,
             move || Some(zone.clone()),
@@ -1091,14 +1088,20 @@ mod tests {
                 break blocked.take();
             }
         };
-        assert_eq!(blocked["permission"], "not_cleared");
+        assert!(blocked["permission"].is_null());
+        assert!(
+            blocked["reasons"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("paid_usage_unknown"))
+        );
         schedule::stop(app.handle());
         app.state::<Arc<mms_dispatch::Dispatcher>>().settle();
-        assert_eq!(trace(), before);
+        assert!(!cli.with_extension("sent").exists());
         let db = rusqlite::Connection::open(home.path().join("app/storage/usage.sqlite3"));
         let count = "SELECT count(*) FROM attempts";
         let attempts: i64 = db.unwrap().query_row(count, [], |row| row.get(0)).unwrap();
-        assert_eq!(attempts, 0);
+        assert_eq!(attempts, 1);
     }
 
     /// Everything as shipped, so nothing can be sent.

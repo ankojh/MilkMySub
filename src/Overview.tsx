@@ -95,6 +95,6 @@ export function Overview({ empty, resets }: { empty: ReactNode; resets: Map<stri
   return <>
     <Suggestions revision={revision} now={now} />
     <div className="herd">{subscriptions.map(value => <Card key={value.provider} value={value} now={now} refresh={refresh} resets={resets} />)}</div>
-    <p className="more">Automatic sending isn’t available yet.</p>
+    <p className="more">Review automatic sending under Schedule.</p>
   </>;
 }

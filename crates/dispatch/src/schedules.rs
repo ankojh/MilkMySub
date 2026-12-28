@@ -544,7 +544,7 @@ impl Schedules {
                 Field::Missing(_) => None,
             };
             match (self.sources.evidence)(setup.provider, version) {
-                StartEvidence::Verified => {}
+                StartEvidence::Verified | StartEvidence::Scheduled => {}
                 StartEvidence::Incomplete => found.push(Cause::IncompleteEvidence.explain()),
                 StartEvidence::UntestedVersion => found.push(Cause::UntestedVersion.explain()),
             }

@@ -13,7 +13,7 @@ mod terminal;
 mod tests;
 mod text;
 pub use terminal::run;
-pub(crate) use text::sanitize;
+pub(crate) use text::{escape_hidden, sanitize};
 mod ui;
 mod widgets;
 
@@ -332,6 +332,17 @@ pub(crate) fn handle_key_event(
     }
 
     if ui.blocks_global_shortcuts() {
+        if ui.tab == Tab::Schedule && ui.schedule.editor.is_none() {
+            let step = i32::from((ui.page_height / 2).max(1));
+            match key.code {
+                KeyCode::PageUp => ui.scroll_by(-step),
+                KeyCode::PageDown => ui.scroll_by(step),
+                KeyCode::Up => ui.scroll_by(-1),
+                KeyCode::Down => ui.scroll_by(1),
+                _ => {}
+            }
+            *dirty = true;
+        }
         return false;
     }
 
