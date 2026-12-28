@@ -260,16 +260,8 @@ pub fn unskip(app: &App, provider: ProviderId, allowance: Option<&str>) -> i32 {
 
 pub fn off(app: &App, provider: Option<ProviderId>, allowance: Option<&str>, all: bool) -> i32 {
     if all {
-        app.schedules.disable(None);
-        let after = app.schedules.view();
-        if after.unsaved {
-            output::write_stderr(
-                "Switching off couldn't be saved. Check free disk space and permissions, then try again.\n",
-            );
-            return 1;
-        }
-        if !after.readable {
-            output::write_stderr("The saved schedules can't be read.\n");
+        if let Err(err) = crate::schedule_actions::disable(&app.schedules, None) {
+            output::write_stderr(&format!("{err}\n"));
             return 1;
         }
         return output::print_stdout("All schedules are switched off.\n");
@@ -288,16 +280,8 @@ pub fn off(app: &App, provider: Option<ProviderId>, allowance: Option<&str>, all
         Err(code) => return code,
     };
     let name = subscription_name(sub);
-    app.schedules.disable(Some(sub.pool));
-    let after = app.schedules.view();
-    if after.unsaved {
-        output::write_stderr(
-            "Switching off couldn't be saved. Check free disk space and permissions, then try again.\n",
-        );
-        return 1;
-    }
-    if !after.readable {
-        output::write_stderr("The saved schedules can't be read.\n");
+    if let Err(err) = crate::schedule_actions::disable(&app.schedules, Some(sub.pool)) {
+        output::write_stderr(&format!("{err}\n"));
         return 1;
     }
     output::print_stdout(&format!("Automatic sending is switched off for {name}.\n"))

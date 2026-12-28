@@ -1,50 +1,54 @@
-//! Pure ratatui rendering for the live `mms` terminal app.
+//! Pure ratatui frame layout, chrome (header, tabs, reminder strip, footer,
+//! help), and state container for the live `mms` terminal app.
 //!
 //! Draws exclusively from an owned [`LiveData`] snapshot — never acquires the
 //! ledger lock or calls `Schedules::view`, `suggestions`, or `activity`.
 use crate::{
-    activity,
     engine::{LiveData, PauseState},
-    format::{
-        format_age, format_clock, format_countdown, format_moment, login_command, meter_freshness,
-        meter_label, meter_usage, missing_reason, problem_with_next_step, provider_name,
-        source_name,
+    format::{format_clock, provider_name},
+    live::{
+        activity::ActivityState,
+        overview,
+        schedule::ScheduleState,
+        settings::SettingsState,
+        text::{Theme, display_width, sanitize, truncate_width, wrap_line},
+        widgets::adjust_scroll,
     },
-    live::text::{Theme, display_width, sanitize, sanitize_lines, truncate_width, wrap_line},
-    schedule_format::{self, subscription_name},
-    suggest,
 };
-use mms_domain::{
-    Auth, Field, Freshness, Identity, Meter, Pool, Reading, Snapshot, Usage, UtcInstant,
-};
-use mms_refresh::Subscription as RefreshSub;
+use mms_domain::UtcInstant;
+use mms_storage::Remind;
 use ratatui::{
     Frame,
     layout::{Constraint, Direction, Layout, Rect},
-    style::Style,
     text::{Line, Span},
     widgets::{Block, Borders, Clear, Paragraph},
 };
 
 const MIN_WIDTH: u16 = 40;
 const MIN_HEIGHT: u16 = 10;
-const BAR_CELLS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tab {
     Overview,
     Schedule,
     Activity,
+    Settings,
 }
 
 impl Tab {
-    pub const ALL: [Self; 3] = [Self::Overview, Self::Schedule, Self::Activity];
+    pub const ALL: [Self; 4] = [
+        Self::Overview,
+        Self::Schedule,
+        Self::Activity,
+        Self::Settings,
+    ];
 
     pub fn index(self) -> usize {
         match self {
             Self::Overview => 0,
             Self::Schedule => 1,
             Self::Activity => 2,
+            Self::Settings => 3,
         }
     }
 
@@ -53,6 +57,7 @@ impl Tab {
             Self::Overview => "Overview",
             Self::Schedule => "Schedule",
             Self::Activity => "Activity",
+            Self::Settings => "Settings",
         }
     }
 
@@ -65,30 +70,42 @@ impl Tab {
     }
 }
 
-#[derive(Debug)]
 pub struct UiState {
     pub tab: Tab,
-    scroll: [u16; 3],
+    scroll: [u16; 4],
     pub show_help: bool,
     pub note: Option<String>,
     pub page_height: u16,
     max_scroll: u16,
+    pub schedule: ScheduleState,
+    pub activity: ActivityState,
+    pub settings: SettingsState,
 }
 
 impl Default for UiState {
     fn default() -> Self {
         Self {
             tab: Tab::Overview,
-            scroll: [0; 3],
+            scroll: [0; 4],
             show_help: false,
             note: None,
             page_height: 18,
             max_scroll: 0,
+            schedule: ScheduleState::default(),
+            activity: ActivityState::default(),
+            settings: SettingsState::default(),
         }
     }
 }
 
 impl UiState {
+    pub fn blocks_global_shortcuts(&self) -> bool {
+        self.show_help
+            || (self.tab == Tab::Schedule && self.schedule.is_editing())
+            || (self.tab == Tab::Activity && self.activity.editing_filter)
+            || (self.tab == Tab::Settings && self.settings.has_popup())
+    }
+
     pub fn scroll_offset(&self) -> u16 {
         self.scroll[self.tab.index()]
     }
@@ -112,32 +129,9 @@ impl UiState {
     }
 }
 
-/// Returns true when the visible Overview has a live `<24h` countdown that
-/// ticks every second.
+/// Returns true when the visible screen has a live `<24h` countdown ticking every second.
 pub fn has_live_seconds(data: &LiveData, tab: Tab, now: UtcInstant) -> bool {
-    if tab != Tab::Overview {
-        return false;
-    }
-    data.subscriptions.subscriptions.iter().any(|sub| {
-        let Some(snapshot) = &sub.snapshot else {
-            return false;
-        };
-        let Field::Known(pools) = &snapshot.pools else {
-            return false;
-        };
-        pools.iter().any(|pool| {
-            let Field::Known(meters) = &pool.meters else {
-                return false;
-            };
-            meters.iter().any(|meter| {
-                let Field::Known(reset_at) = meter.reset_at else {
-                    return false;
-                };
-                let left = (reset_at.value() - now.value()).whole_seconds();
-                left > 0 && left < 86_400
-            })
-        })
-    })
+    tab == Tab::Overview && overview::has_live_seconds(data, now)
 }
 
 /// Renders one complete frame from `data` and `ui`.
@@ -157,7 +151,7 @@ pub fn draw(
     let has_notices = !data.notices.is_empty();
     let mut constraints = vec![
         Constraint::Length(1), // header
-        Constraint::Length(1), // tabs
+        Constraint::Length(1), // tabs / setup bar
         Constraint::Length(1), // divider
     ];
     if has_notices {
@@ -181,16 +175,36 @@ pub fn draw(
     };
 
     draw_header(frame, header_area, data, now, theme);
-    draw_divider(frame, divider_area, theme);
+    if let Some(note) = &ui.note {
+        frame.render_widget(
+            Paragraph::new(Line::styled(sanitize(note), theme.warn())),
+            divider_area,
+        );
+    } else {
+        draw_divider(frame, divider_area, theme);
+    }
     if let Some(area) = notice_area {
         draw_notice_strip(frame, area, data, theme);
     }
 
+    if ui.tab == Tab::Schedule
+        && let Some(editor) = &mut ui.schedule.editor
+    {
+        let (scroll, total, shown) = editor.draw(frame, content_area, theme);
+        draw_tabs(frame, tabs_area, ui, scroll, total, shown, theme);
+        draw_footer(frame, footer_area, data, ui, theme);
+        ui.schedule.draw_popups(frame, area, theme);
+        return;
+    }
     let width = usize::from(content_area.width);
-    let lines = match ui.tab {
-        Tab::Overview => build_overview(data, now, width, theme),
-        Tab::Schedule => build_schedule(data, width, theme),
-        Tab::Activity => build_activity(data, width, theme),
+    let (lines, focus_range) = match ui.tab {
+        Tab::Overview => (overview::build_overview(data, now, width, theme), None),
+        Tab::Schedule => ui.schedule.build_lines(data, width, theme),
+        Tab::Activity => ui.activity.build_lines(data, width, theme),
+        Tab::Settings => {
+            let (lines, range) = ui.settings.build_lines(data, width, theme);
+            (lines, Some(range))
+        }
     };
 
     let visible_rows = usize::from(content_area.height);
@@ -200,7 +214,11 @@ pub fn draw(
         .min(u16::MAX as usize) as u16;
     ui.max_scroll = max_scroll;
     ui.page_height = content_area.height.max(1);
-    let scroll = ui.scroll_offset().min(max_scroll);
+
+    let mut scroll = ui.scroll_offset().min(max_scroll);
+    if let Some((f_start, f_end)) = focus_range {
+        adjust_scroll(&mut scroll, f_start, f_end, visible_rows, total_rows);
+    }
     ui.set_scroll(scroll);
 
     draw_tabs(
@@ -216,7 +234,18 @@ pub fn draw(
     let paragraph = Paragraph::new(lines).scroll((scroll, 0));
     frame.render_widget(paragraph, content_area);
 
-    draw_footer(frame, footer_area, data, theme);
+    draw_footer(frame, footer_area, data, ui, theme);
+
+    match ui.tab {
+        Tab::Schedule => ui.schedule.draw_popups(frame, area, theme),
+        Tab::Activity => {
+            if let Some(dialog) = &mut ui.activity.discard {
+                dialog.draw(frame, area, theme);
+            }
+        }
+        Tab::Settings => ui.settings.draw_popups(frame, area, theme),
+        _ => {}
+    }
 
     if ui.show_help {
         draw_help_popup(frame, area, theme);
@@ -225,7 +254,7 @@ pub fn draw(
 
 fn draw_too_small(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
     let msg = format!(
-        "Terminal too small ({}x{}). Resize to at least {}x{} (80x24 recommended). Press q to quit.",
+        "Terminal too small ({}x{}). Resize to at least {}x{} (80x24 recommended). Ctrl+C quits.",
         area.width, area.height, MIN_WIDTH, MIN_HEIGHT
     );
     let wrapped: Vec<Line<'static>> = wrap_line(&msg, usize::from(area.width.max(1)))
@@ -277,33 +306,37 @@ fn draw_tabs(
     let mut spans: Vec<Span<'static>> = Vec::new();
     let mut used_width = 0usize;
 
-    for (idx, tab) in Tab::ALL.iter().enumerate() {
-        if idx > 0 {
-            spans.push(Span::raw("  "));
-            used_width += 2;
+    if ui.settings.first_start {
+        let label = "[Setup: Providers]";
+        used_width += display_width(label);
+        spans.push(Span::styled(label, theme.active_tab()));
+    } else {
+        for (idx, tab) in Tab::ALL.iter().enumerate() {
+            if idx > 0 {
+                spans.push(Span::raw(" "));
+                used_width += 1;
+            }
+            let num = idx + 1;
+            let active = *tab == ui.tab;
+            let label = if active {
+                format!("[{num} {}]", tab.title())
+            } else {
+                format!(" {num} {} ", tab.title())
+            };
+            used_width += display_width(&label);
+            let style = if active {
+                theme.active_tab()
+            } else {
+                theme.inactive_tab()
+            };
+            spans.push(Span::styled(label, style));
         }
-        let num = idx + 1;
-        let active = *tab == ui.tab;
-        let label = if active {
-            format!("[{num} {}]", tab.title())
-        } else {
-            format!(" {num} {} ", tab.title())
-        };
-        used_width += display_width(&label);
-        let style = if active {
-            theme.active_tab()
-        } else {
-            theme.inactive_tab()
-        };
-        spans.push(Span::styled(label, style));
     }
 
-    let right_text = if let Some(note) = &ui.note {
-        Some((sanitize(note), theme.warn()))
-    } else if total_rows > visible_rows {
+    let right_text = if total_rows > visible_rows {
         let start = usize::from(scroll) + 1;
         let end = (usize::from(scroll) + visible_rows).min(total_rows);
-        Some((format!("lines {start}-{end}/{total_rows}"), theme.muted()))
+        Some((format!("{start}-{end}/{total_rows}"), theme.muted()))
     } else {
         None
     };
@@ -333,42 +366,75 @@ fn draw_notice_strip(frame: &mut Frame<'_>, area: Rect, data: &LiveData, theme: 
     };
     let count = data.notices.len();
     let prefix = if count > 1 {
-        format!("REMINDER (1/{count}): ")
+        format!("Reminder (1/{count}): ")
     } else {
-        "REMINDER: ".to_owned()
+        "Reminder: ".to_owned()
     };
-    let body = format!("{} {} [d dismiss]", sanitize(&oldest.text), oldest.instead);
-    let width = usize::from(area.width);
-    let prefix_w = display_width(&prefix);
-    let rest = truncate_width(&body, width.saturating_sub(prefix_w));
-    let line = Line::from(vec![Span::styled(prefix, theme.notice()), Span::raw(rest)]);
-    frame.render_widget(Paragraph::new(line), area);
+    let action = match oldest.event {
+        Remind::Start => "send first message",
+        Remind::Reset => "limit resets",
+        Remind::SignIn => "sign in again",
+        Remind::Blocked => "send manually (blocked)",
+    };
+    let zone_suffix = match data.zone.as_deref() {
+        Some(sys) if !oldest.zone.is_empty() && sys != oldest.zone => {
+            format!(" {}", sanitize(&oldest.zone))
+        }
+        None if !oldest.zone.is_empty() => format!(" {}", sanitize(&oldest.zone)),
+        _ => String::new(),
+    };
+    let summary = format!(
+        "{} · {action} {}{zone_suffix}",
+        provider_name(oldest.provider),
+        sanitize(&oldest.at.time),
+    );
+    let mut spans = Vec::new();
+    if display_width(&prefix) + display_width(&summary) <= usize::from(area.width) {
+        spans.push(Span::styled(prefix, theme.notice()));
+    }
+    spans.push(Span::styled(summary, theme.notice()));
+    frame.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-fn draw_footer(frame: &mut Frame<'_>, area: Rect, data: &LiveData, theme: Theme) {
-    let pause_label = if data.pause.is_paused() {
-        "resume"
+fn draw_footer(frame: &mut Frame<'_>, area: Rect, data: &LiveData, ui: &UiState, theme: Theme) {
+    let parts: Vec<(&str, &str)> = if ui.show_help {
+        vec![("Esc/?", "close help"), ("q", "quit")]
+    } else if ui.settings.first_start {
+        ui.settings.footer_hints(data)
+    } else if ui.blocks_global_shortcuts() {
+        match ui.tab {
+            Tab::Schedule => ui.schedule.footer_hints(data),
+            Tab::Activity => ui.activity.footer_hints(data),
+            Tab::Settings => ui.settings.footer_hints(data),
+            Tab::Overview => vec![("?", "help"), ("q", "quit")],
+        }
     } else {
-        "pause"
+        let pause_label = if data.pause.is_paused() {
+            "resume"
+        } else {
+            "pause"
+        };
+        let mut hints: Vec<(&str, &str)> = match ui.tab {
+            Tab::Overview => vec![("1-4/Tab", "tabs"), ("r", "refresh"), ("p", pause_label)],
+            Tab::Schedule => ui.schedule.footer_hints(data),
+            Tab::Activity => ui.activity.footer_hints(data),
+            Tab::Settings => ui.settings.footer_hints(data),
+        };
+        if !data.notices.is_empty() {
+            hints.retain(|(key, _)| *key != "O");
+            hints.push(("d", "dismiss"));
+        }
+        hints.push(("?", "help"));
+        hints.push(("q", "quit"));
+        hints
     };
-    let mut parts: Vec<(&str, &str)> = vec![
-        ("1-3/Tab", "tabs"),
-        ("j/k", "scroll"),
-        ("r", "refresh"),
-        ("p", pause_label),
-    ];
-    if !data.notices.is_empty() {
-        parts.push(("d", "dismiss"));
-    }
-    parts.push(("?", "help"));
-    parts.push(("q", "quit"));
 
     let width = usize::from(area.width);
     let mut spans = Vec::new();
     let mut used = 0usize;
     for (idx, (key, desc)) in parts.iter().enumerate() {
         let sep = if idx == 0 { "" } else { "  " };
-        let piece_w = sep.len() + key.len() + 1 + desc.len();
+        let piece_w = sep.len() + display_width(key) + 1 + display_width(desc);
         if used + piece_w > width {
             break;
         }
@@ -384,23 +450,32 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, data: &LiveData, theme: Theme)
 }
 
 fn draw_help_popup(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
-    let popup_w = area.width.clamp(36, 58);
-    let popup_h = area.height.clamp(10, 16);
+    let popup_w = area.width.clamp(38, 72);
+    let popup_h = area.height.clamp(12, 18);
     let x = area.x + (area.width.saturating_sub(popup_w)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_h)) / 2;
     let rect = Rect::new(x, y, popup_w, popup_h);
 
-    let rows: [(&str, &str); 10] = [
-        ("1 / 2 / 3", "Switch to Overview, Schedule, Activity"),
-        ("Tab / Shift+Tab", "Next / previous tab"),
-        ("Up/Down, j/k", "Scroll one line"),
-        ("PgUp / PgDn", "Scroll half a page"),
-        ("Home / End", "Jump to top / bottom"),
+    let rows: [(&str, &str); 13] = [
+        ("1 / 2 / 3 / 4", "Overview, Schedule, Activity, Settings"),
+        ("Tab / Shift+Tab", "Next / previous tab (or field in forms)"),
+        ("Up/Down, j/k", "Scroll or move selection"),
+        ("PgUp / PgDn", "Scroll half a page (and preview in forms)"),
         ("r", "Read all connected providers now"),
         ("p", "Pause or resume scheduling"),
         ("d", "Dismiss oldest open reminder"),
+        (
+            "Schedule tab",
+            "Enter edit · s skip/restore · o/O off · m message",
+        ),
+        ("Activity tab", "f filter · c clear filter · m show more"),
+        (
+            "Settings tab",
+            "c connect/check · x disconnect · u choose CLI",
+        ),
+        ("Esc", "Go back (asks before discarding edits)"),
         ("?", "Show or hide this help"),
-        ("q / Ctrl+C", "Quit cleanly"),
+        ("q / Ctrl+C", "Quit (letters type inside text fields)"),
     ];
 
     let inner_w = usize::from(popup_w.saturating_sub(2));
@@ -427,655 +502,5 @@ fn draw_help_popup(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
     frame.render_widget(Paragraph::new(lines).block(block), rect);
 }
 
-fn build_overview(
-    data: &LiveData,
-    now: UtcInstant,
-    width: usize,
-    theme: Theme,
-) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-
-    if data.subscriptions.subscriptions.is_empty() {
-        lines.push(Line::styled("No connected subscriptions.", theme.heading()));
-        for wrapped in wrap_line(
-            "Run `mms connect` in another terminal to connect a provider.",
-            width,
-        ) {
-            lines.push(Line::styled(wrapped, theme.muted()));
-        }
-    } else {
-        for (idx, sub) in data.subscriptions.subscriptions.iter().enumerate() {
-            if idx > 0 {
-                lines.push(Line::raw(""));
-            }
-            push_subscription(&mut lines, sub, now, data.zone.as_deref(), width, theme);
-        }
-    }
-
-    lines.push(Line::raw(""));
-    push_next_planned(&mut lines, data, width, theme);
-
-    if !data.suggestions.waiting.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled("While you wait", theme.heading()));
-        let text = suggest::format_suggestions(&data.suggestions, data.zone.as_deref());
-        push_plain_block(&mut lines, &text, width, Style::default());
-    }
-
-    if !data.notices.is_empty() {
-        lines.push(Line::raw(""));
-        lines.push(Line::styled(
-            "Open reminders (press d to dismiss oldest)",
-            theme.notice(),
-        ));
-        for notice in &data.notices {
-            let when = sanitize(&format_moment(&notice.at, None));
-            let text = sanitize(&notice.text);
-            let line = format!("  {when}  {text} {}", notice.instead);
-            for wrapped in wrap_line(&line, width) {
-                lines.push(Line::raw(wrapped));
-            }
-        }
-    }
-
-    lines
-}
-
-fn push_subscription(
-    lines: &mut Vec<Line<'static>>,
-    sub: &RefreshSub,
-    now: UtcInstant,
-    zone: Option<&str>,
-    width: usize,
-    theme: Theme,
-) {
-    let provider = provider_name(sub.provider);
-    let Some(snapshot) = &sub.snapshot else {
-        lines.push(Line::from(vec![
-            Span::styled(provider, theme.heading()),
-            Span::styled("  · waiting for reading", theme.muted()),
-        ]));
-        if let Some(problem) = sub.problem {
-            push_problem(lines, sub.provider, problem, width, theme);
-        }
-        return;
-    };
-
-    // Build header line: Provider · Plan · Account    age · source
-    let mut meta_parts: Vec<String> = Vec::new();
-    if let Field::Known(plan) = &snapshot.plan {
-        let clean = sanitize(plan);
-        if !clean.is_empty() {
-            meta_parts.push(clean);
-        }
-    }
-    if let Field::Known(label) = &snapshot.label {
-        let clean = sanitize(label);
-        if !clean.is_empty() {
-            meta_parts.push(clean);
-        }
-    }
-
-    let age_text = snapshot_age(snapshot, now);
-    let source = source_name(&snapshot.source);
-    let right = match age_text {
-        Some(age) => format!("{age} · {source}"),
-        None => source.to_owned(),
-    };
-
-    let meta_joined = if meta_parts.is_empty() {
-        String::new()
-    } else {
-        format!(" · {}", meta_parts.join(" · "))
-    };
-    let prov_w = display_width(provider);
-    let right_w = display_width(&right);
-
-    if prov_w + display_width(&meta_joined) + 2 + right_w <= width {
-        let gap = width - prov_w - display_width(&meta_joined) - right_w;
-        lines.push(Line::from(vec![
-            Span::styled(provider, theme.heading()),
-            Span::raw(meta_joined),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(right, theme.muted()),
-        ]));
-    } else if prov_w + 2 + right_w < width {
-        let avail_meta = width - prov_w - 2 - right_w;
-        let clipped_meta = truncate_width(&meta_joined, avail_meta);
-        let gap = width.saturating_sub(prov_w + display_width(&clipped_meta) + right_w);
-        lines.push(Line::from(vec![
-            Span::styled(provider, theme.heading()),
-            Span::raw(clipped_meta),
-            Span::raw(" ".repeat(gap)),
-            Span::styled(right, theme.muted()),
-        ]));
-    } else {
-        let clipped = truncate_width(&format!("{provider}{meta_joined}"), width);
-        lines.push(Line::styled(clipped, theme.heading()));
-        lines.push(Line::styled(
-            truncate_width(&format!("  {right}"), width),
-            theme.muted(),
-        ));
-    }
-
-    if matches!(snapshot.auth, Field::Known(Auth::SignedOut)) {
-        let msg = format!(
-            "  [SIGNED OUT] Sign in with `{}`, then press r to retry.",
-            login_command(sub.provider)
-        );
-        for wrapped in wrap_line(&msg, width) {
-            lines.push(Line::styled(wrapped, theme.alert()));
-        }
-    }
-
-    if let Some(problem) = sub.problem {
-        push_problem(lines, sub.provider, problem, width, theme);
-    }
-
-    if !sub.held.is_empty() {
-        let msg = "  [UNVERIFIED] Subscription identity is held until confirmed.";
-        for wrapped in wrap_line(msg, width) {
-            lines.push(Line::styled(wrapped, theme.warn()));
-        }
-    }
-
-    match &snapshot.pools {
-        Field::Missing(reason) => {
-            let msg = format!("  Limits: missing ({})", missing_reason(*reason));
-            for wrapped in wrap_line(&msg, width) {
-                lines.push(Line::styled(wrapped, theme.muted()));
-            }
-        }
-        Field::Known(pools) if pools.is_empty() => {
-            lines.push(Line::styled("  Limits: none", theme.muted()));
-        }
-        Field::Known(pools) => {
-            let multi = pools.len() > 1;
-            let held_shown = !sub.held.is_empty();
-            for (index, pool) in pools.iter().enumerate() {
-                push_pool(
-                    lines, pool, index, multi, held_shown, now, zone, width, theme,
-                );
-            }
-        }
-    }
-}
-
-fn push_problem(
-    lines: &mut Vec<Line<'static>>,
-    provider: mms_domain::ProviderId,
-    problem: mms_refresh::Problem,
-    width: usize,
-    theme: Theme,
-) {
-    let (desc, next_step) = problem_with_next_step(provider, problem);
-    let problem_line = format!("  [PROBLEM] {}", sanitize(&desc));
-    for wrapped in wrap_line(&problem_line, width) {
-        lines.push(Line::styled(wrapped, theme.alert()));
-    }
-    let next_line = format!("  Next: {}", sanitize(&next_step));
-    for wrapped in wrap_line(&next_line, width) {
-        lines.push(Line::styled(wrapped, theme.warn()));
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn push_pool(
-    lines: &mut Vec<Line<'static>>,
-    pool: &Pool,
-    index: usize,
-    multi: bool,
-    held_shown: bool,
-    now: UtcInstant,
-    zone: Option<&str>,
-    width: usize,
-    theme: Theme,
-) {
-    if multi {
-        let note = if pool.identity == Identity::Unresolved {
-            " (identity unverified)"
-        } else {
-            ""
-        };
-        lines.push(Line::styled(
-            format!("  Pool {}{note}:", index + 1),
-            theme.muted(),
-        ));
-    } else if pool.identity == Identity::Unresolved && !held_shown {
-        lines.push(Line::styled("  Identity: unverified", theme.muted()));
-    }
-
-    let indent = if multi { "    " } else { "  " };
-    match &pool.meters {
-        Field::Missing(reason) => {
-            let msg = format!("{indent}Limits: missing ({})", missing_reason(*reason));
-            for wrapped in wrap_line(&msg, width) {
-                lines.push(Line::styled(wrapped, theme.muted()));
-            }
-        }
-        Field::Known(meters) if meters.is_empty() => {
-            lines.push(Line::styled(format!("{indent}Limits: none"), theme.muted()));
-        }
-        Field::Known(meters) => {
-            for meter in meters {
-                push_meter(lines, indent, meter, now, zone, width, theme);
-            }
-        }
-    }
-}
-
-fn push_meter(
-    lines: &mut Vec<Line<'static>>,
-    indent: &str,
-    meter: &Meter,
-    now: UtcInstant,
-    zone: Option<&str>,
-    width: usize,
-    theme: Theme,
-) {
-    let raw_label = sanitize(&meter_label(meter));
-    let label_col = 14usize;
-    let label_display = if display_width(&raw_label) > label_col {
-        truncate_width(&raw_label, label_col)
-    } else {
-        let pad = label_col - display_width(&raw_label);
-        format!("{raw_label}{}", " ".repeat(pad))
-    };
-
-    let stale = !matches!(meter.freshness, Freshness::Fresh);
-    let mut row1: Vec<Span<'static>> = vec![
-        Span::raw(indent.to_owned()),
-        Span::styled(label_display, Style::default()),
-        Span::raw(" "),
-    ];
-
-    match &meter.reading {
-        Field::Known(Reading {
-            usage: Usage::Percentage { used, .. },
-            ..
-        }) => {
-            let pct = used.value();
-            let (filled, empty) = bar_segments(pct);
-            row1.push(Span::styled("[", theme.muted()));
-            row1.push(Span::styled(filled, theme.bar_fill(pct, stale)));
-            row1.push(Span::styled(empty, theme.muted()));
-            row1.push(Span::styled("]", theme.muted()));
-            let pct_label = if pct.fract() == 0.0 {
-                format!(" {pct:>3.0}% used")
-            } else {
-                format!(" {pct:>4.1}% used")
-            };
-            row1.push(Span::raw(pct_label));
-            if pct >= 100.0 {
-                row1.push(Span::styled(" [EXHAUSTED]", theme.alert()));
-            } else if pct >= 85.0 {
-                row1.push(Span::styled(" [HIGH]", theme.warn()));
-            }
-        }
-        other => {
-            let text = sanitize(&meter_usage(other));
-            let avail = width.saturating_sub(indent.len() + label_col + 1);
-            row1.push(Span::styled(truncate_width(&text, avail), theme.muted()));
-        }
-    }
-
-    if let Some(fresh_tag) = short_freshness_tag(&meter.freshness) {
-        row1.push(Span::styled(format!(" [{fresh_tag}]"), theme.warn()));
-    }
-    lines.push(Line::from(row1));
-
-    // Line 2: reset time, moving countdown, and detailed freshness note if stale.
-    let reset_text = format_live_reset(&meter.reset_at, now, zone);
-    let detail = match meter_freshness(&meter.freshness) {
-        Some(note) => format!("{reset_text} · {}", sanitize(&note)),
-        None => reset_text,
-    };
-    let sub_indent = format!("{indent}{}", " ".repeat(label_col + 1));
-    let full_detail = format!("{sub_indent}{detail}");
-    let style = if matches!(meter.reset_at, Field::Known(at) if at.value() <= now.value()) || stale
-    {
-        theme.warn()
-    } else {
-        theme.muted()
-    };
-    for wrapped in wrap_line(&full_detail, width) {
-        lines.push(Line::styled(wrapped, style));
-    }
-}
-
-fn bar_segments(percent: f64) -> (String, String) {
-    let clamped = percent.clamp(0.0, 100.0);
-    let filled = ((clamped * BAR_CELLS as f64) / 100.0).round() as usize;
-    let filled = filled.min(BAR_CELLS);
-    ("█".repeat(filled), "░".repeat(BAR_CELLS - filled))
-}
-
-fn short_freshness_tag(freshness: &Freshness) -> Option<&'static str> {
-    match freshness {
-        Freshness::Fresh => None,
-        Freshness::Stale(_) => Some("STALE"),
-        Freshness::Unavailable(_) => Some("UNAVAILABLE"),
-    }
-}
-
-fn format_live_reset(reset_at: &Field<UtcInstant>, now: UtcInstant, zone: Option<&str>) -> String {
-    let Field::Known(at) = *reset_at else {
-        let Field::Missing(reason) = *reset_at else {
-            unreachable!()
-        };
-        return format!("reset missing ({})", missing_reason(reason));
-    };
-    let clock = sanitize(&format_clock(at, zone));
-    let left_secs = (at.value() - now.value()).whole_seconds();
-    if left_secs > 0 {
-        format!("resets {clock} (in {})", format_countdown(left_secs as u64))
-    } else {
-        format!("reset due {clock}")
-    }
-}
-
-fn snapshot_age(snapshot: &Snapshot, now: UtcInstant) -> Option<String> {
-    let Field::Known(pools) = &snapshot.pools else {
-        return None;
-    };
-    let latest = pools
-        .iter()
-        .filter_map(|pool| match &pool.meters {
-            Field::Known(meters) => Some(meters.iter()),
-            Field::Missing(_) => None,
-        })
-        .flatten()
-        .filter_map(|meter| match meter.observed_at {
-            Field::Known(at) => Some(at),
-            Field::Missing(_) => None,
-        })
-        .max_by_key(|at| at.value())?;
-    Some(format_age(latest, now))
-}
-
-fn push_next_planned(lines: &mut Vec<Line<'static>>, data: &LiveData, width: usize, theme: Theme) {
-    lines.push(Line::styled("Next planned request", theme.heading()));
-    if !data.schedule_view.readable {
-        for wrapped in wrap_line(
-            "  Saved schedules can't be read. Scheduling is paused until storage is readable.",
-            width,
-        ) {
-            lines.push(Line::styled(wrapped, theme.alert()));
-        }
-        return;
-    }
-
-    let earliest_req = data
-        .schedule_view
-        .subscriptions
-        .iter()
-        .filter_map(|sub| {
-            let saved = sub.saved.as_ref()?;
-            let next = saved.next.as_ref()?;
-            Some((sub, saved, next))
-        })
-        .min_by_key(|(_, _, next)| next.request.at.value());
-
-    let earliest_rem = data
-        .schedule_view
-        .subscriptions
-        .iter()
-        .filter_map(|sub| {
-            let saved = sub.saved.as_ref()?;
-            let reminder = saved.reminder.as_ref().filter(|r| r.on)?;
-            let next = reminder.next.as_ref()?;
-            Some((sub, next))
-        })
-        .min_by_key(|(_, next)| next.at.value());
-
-    match earliest_req {
-        Some((sub, saved, next)) => {
-            let name = sanitize(&subscription_name(sub));
-            let when = sanitize(&format_moment(&next.request, None));
-            let state = if data.pause.is_paused() {
-                "paused"
-            } else if saved.enabled {
-                "automatic sending on"
-            } else {
-                "automatic sending off"
-            };
-            let line = format!("  {name}: {when} ({state})");
-            for wrapped in wrap_line(&line, width) {
-                lines.push(Line::raw(wrapped));
-            }
-        }
-        None => {
-            let has_saved = data
-                .schedule_view
-                .subscriptions
-                .iter()
-                .any(|sub| sub.saved.is_some());
-            let text = if has_saved {
-                "  None in the next workdays."
-            } else {
-                "  No schedules configured. Run `mms schedule` to view or edit."
-            };
-            for wrapped in wrap_line(text, width) {
-                lines.push(Line::styled(wrapped, theme.muted()));
-            }
-        }
-    }
-
-    if let Some((sub, when)) = earliest_rem {
-        let name = sanitize(&subscription_name(sub));
-        let moment = sanitize(&format_moment(when, None));
-        let line = format!("  Next reminder ({name}): {moment}");
-        for wrapped in wrap_line(&line, width) {
-            lines.push(Line::styled(wrapped, theme.muted()));
-        }
-    }
-}
-
-fn build_schedule(data: &LiveData, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    for wrapped in wrap_line(
-        "Automatic sending stays locked by permission checks in this version.",
-        width,
-    ) {
-        lines.push(Line::styled(wrapped, theme.warn()));
-    }
-    lines.push(Line::raw(""));
-
-    if !data.schedule_view.readable {
-        for wrapped in wrap_line(
-            "The saved schedules can't be read. Nothing is sent as long as they can't be read.",
-            width,
-        ) {
-            lines.push(Line::styled(wrapped, theme.alert()));
-        }
-        return lines;
-    }
-
-    let formatted =
-        schedule_format::format_view(&data.schedule_view, data.pause.is_paused(), false);
-    push_plain_block(&mut lines, &formatted, width, Style::default());
-    lines
-}
-
-fn build_activity(data: &LiveData, width: usize, theme: Theme) -> Vec<Line<'static>> {
-    let mut lines: Vec<Line<'static>> = Vec::new();
-    let Some(rows) = &data.activity else {
-        for wrapped in wrap_line("Activity couldn't be read. Check local storage.", width) {
-            lines.push(Line::styled(wrapped, theme.alert()));
-        }
-        return lines;
-    };
-
-    let formatted = activity::format_rows(
-        rows,
-        false,
-        "Run `mms activity --limit N` to see older entries.",
-    );
-    push_plain_block(&mut lines, &formatted, width, Style::default());
-    lines
-}
-
-fn push_plain_block(lines: &mut Vec<Line<'static>>, text: &str, width: usize, style: Style) {
-    for raw in sanitize_lines(text) {
-        if raw.is_empty() {
-            lines.push(Line::raw(""));
-        } else {
-            for wrapped in wrap_line(&raw, width) {
-                lines.push(Line::styled(wrapped, style));
-            }
-        }
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use mms_dispatch::{Suggestions, View};
-    use mms_domain::{ProviderId, Snapshot, UtcInstant, Version};
-    use mms_refresh::{Subscription as RefreshSub, Subscriptions};
-    use ratatui::{Terminal, backend::TestBackend};
-    use std::time::Duration;
-
-    #[test]
-    fn overview_at_80x24_shows_both_limits_reset_and_pause_state() {
-        let now = UtcInstant::try_from("2026-12-27T12:00:00Z".to_owned()).expect("now");
-        let short_reset = now.after(Duration::from_secs(2 * 3600 + 15 * 60 + 4));
-        let weekly_reset = now.after(Duration::from_secs(3 * 86_400 + 4 * 3600));
-
-        let snapshot: Snapshot = serde_json::from_value(serde_json::json!({
-            "version": "v1",
-            "installation": {
-                "id": "00000000-0000-4000-8000-000000000001",
-                "provider": "codex",
-                "cli_version": { "known": "1.0.0" }
-            },
-            "source": { "known": "app_server" },
-            "observed_at": { "known": String::from(now) },
-            "account": {
-                "known": {
-                    "billing_account": "00000000-0000-4000-8000-000000000002",
-                    "workspace": "00000000-0000-4000-8000-000000000003"
-                }
-            },
-            "label": { "known": "work@example.com" },
-            "plan": { "known": "Plus" },
-            "auth": { "known": "chat_gpt" },
-            "billing": { "known": "subscription" },
-            "pools": {
-                "known": [
-                    {
-                        "allowance": "00000000-0000-4000-8000-000000000004",
-                        "identity": "verified",
-                        "meters": {
-                            "known": [
-                                {
-                                    "id": "00000000-0000-4000-8000-000000000005",
-                                    "source": { "known": "app_server" },
-                                    "observed_at": { "known": String::from(now) },
-                                    "freshness": "fresh",
-                                    "period": { "known": "short" },
-                                    "scope": { "known": "account" },
-                                    "rule": { "known": "first_use" },
-                                    "duration_seconds": { "known": 18000 },
-                                    "reset_at": { "known": String::from(short_reset) },
-                                    "reading": {
-                                        "known": {
-                                            "usage": {
-                                                "percentage": {
-                                                    "used": 42.0,
-                                                    "native": { "missing": "not_reported" }
-                                                }
-                                            },
-                                            "window": "active"
-                                        }
-                                    }
-                                },
-                                {
-                                    "id": "00000000-0000-4000-8000-000000000006",
-                                    "source": { "known": "app_server" },
-                                    "observed_at": { "known": String::from(now) },
-                                    "freshness": "fresh",
-                                    "period": { "known": "weekly" },
-                                    "scope": { "known": "account" },
-                                    "rule": { "known": "rolling" },
-                                    "duration_seconds": { "known": 604800 },
-                                    "reset_at": { "known": String::from(weekly_reset) },
-                                    "reading": {
-                                        "known": {
-                                            "usage": {
-                                                "percentage": {
-                                                    "used": 17.0,
-                                                    "native": { "missing": "not_reported" }
-                                                }
-                                            },
-                                            "window": "active"
-                                        }
-                                    }
-                                }
-                            ]
-                        }
-                    }
-                ]
-            }
-        }))
-        .expect("fixture snapshot");
-
-        let data = LiveData {
-            subscriptions: Subscriptions {
-                version: Version::V1,
-                revision: 1,
-                subscriptions: vec![RefreshSub {
-                    provider: ProviderId::Codex,
-                    passive: false,
-                    snapshot: Some(snapshot),
-                    problem: None,
-                    held: vec![],
-                }],
-            },
-            schedule_view: View {
-                readable: true,
-                unsaved: false,
-                zone: Some("UTC".to_owned()),
-                grace_minutes: 10,
-                subscriptions: vec![],
-                unplanned: vec![],
-            },
-            suggestions: Suggestions {
-                waiting: vec![],
-                available: vec![],
-            },
-            activity: None,
-            notices: vec![],
-            pause: PauseState::Paused,
-            zone: Some("UTC".to_owned()),
-        };
-
-        let backend = TestBackend::new(80, 24);
-        let mut terminal = Terminal::new(backend).expect("terminal");
-        let mut ui = UiState::default();
-        let theme = Theme { no_color: true };
-
-        terminal
-            .draw(|frame| draw(frame, &data, &mut ui, now, theme))
-            .expect("draw");
-
-        let buffer = terminal.backend().buffer();
-        let mut screen = String::new();
-        for y in 0..24 {
-            for x in 0..80 {
-                screen.push_str(buffer[(x, y)].symbol());
-            }
-            screen.push('\n');
-        }
-
-        assert!(screen.contains("Scheduling: paused"), "screen:\n{screen}");
-        assert!(screen.contains("Codex"), "screen:\n{screen}");
-        assert!(screen.contains("5-hour"), "screen:\n{screen}");
-        assert!(screen.contains("42% used"), "screen:\n{screen}");
-        assert!(screen.contains("Weekly"), "screen:\n{screen}");
-        assert!(screen.contains("17% used"), "screen:\n{screen}");
-        assert!(screen.contains("resets "), "screen:\n{screen}");
-        assert!(screen.contains("in 2h 15m 4s"), "screen:\n{screen}");
-        assert!(screen.contains("in 3d 4h 0m"), "screen:\n{screen}");
-    }
-}
+mod tests;

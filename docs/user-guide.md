@@ -115,17 +115,18 @@ Run `mms` with no subcommand in a terminal:
 mms
 ```
 
-While `mms` is open, it refreshes connected providers on the same schedule as the desktop app, checks your schedules and reminders, and updates the screen as readings and countdowns change. Scheduling and reminders run only while `mms` (or the desktop app) is open. Automatic sending stays locked by permission checks in this version.
+On first start, `mms` checks all three provider CLIs and connects those that answer. Press `g` for **Overview**. Later starts go straight to Overview. A disconnected provider stays off until you ask to reconnect it.
 
-Keys inside `mms`:
+While `mms` is open, it refreshes connected providers and updates readings and countdowns. Scheduling and reminders run only while `mms` or the desktop app is open. Automatic sending isn't available in this version. mms reminds you, and you send the first message yourself.
 
-- `1`, `2`, `3`, `Tab`, `Shift+Tab`: switch between **Overview**, **Schedule** and **Activity**.
-- `Up`/`Down`, `j`/`k`, `PgUp`/`PgDn`, `Home`/`End`: scroll the current tab.
-- `r`: read all connected providers now.
-- `p`: pause or resume scheduling.
-- `d`: dismiss the oldest open reminder.
-- `?`: show or hide the key list.
-- `q` or `Ctrl+C`: stop the engine, end provider processes and restore the terminal.
+Use `1`–`4`, `Tab` or `Shift+Tab` to switch tabs. The bottom line shows the keys for the current selection.
+
+- **1 Overview** shows limits, resets and the next request. Press `r` to refresh, `p` to pause or resume scheduling, and `d` to dismiss the oldest reminder.
+- **2 Schedule** lets you select a subscription with the arrow keys. Press `Enter` to create or edit its schedule. Use `Up` and `Down` to move between fields. Page through the preview with `PgUp` and `PgDn`. Choose **Save schedule** or press `Ctrl+S`. If another session changed the schedule, your draft stays open until you choose to load the saved version or discard your changes. On the schedule list, use `s` to skip or restore the next request and `o` to switch off automatic sending.
+- **3 Activity** filters recorded requests by provider, outcome and dates. Press `f` to filter, `c` to clear the filter or `m` to show more.
+- **4 Settings** lets you check and connect a provider with `c`, disconnect with `x` or choose its CLI with `u`. Confirm a file outside known folders only if you recognize the resolved path. Move down and press `Enter` to change or test reminders, manage history, or view and save a diagnostics report. Shortening retention, clearing history and overwriting a report all ask first.
+
+Press `Esc` to go back. In a text field, letters are text and pasted line breaks are removed. Outside forms, press `?` for help or `q` to quit. `Ctrl+C` quits from any screen.
 
 Reminders appear on every tab until dismissed and ring the terminal bell once per new notice. Set `NO_COLOR=1` to run without color.
 
@@ -152,32 +153,15 @@ Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
 ### First setup
 
 1. Install at least one provider CLI and sign in with it. `mms` uses that sign-in and never asks for a password or token.
-2. Check which CLIs MilkMySub finds:
+2. Run `mms` and check the results on the setup screen. Press `g` to continue, then `4` for **Settings** if you need to change a connection.
 
-   ```sh
-   mms providers
-   ```
-
-3. Connect every signed-in provider that answers:
-
-   ```sh
-   mms connect
-   ```
-
-   To connect only one provider, name it: `mms connect codex`.
-4. Open the live terminal app:
-
-   ```sh
-   mms
-   ```
-
-   Or run `mms status` for a one-shot snapshot. Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
+For one-shot setup, run `mms providers` to list installations and `mms connect` to connect all providers that answer. To connect only one, name it with `mms connect codex`. Run `mms status` for a snapshot. Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
 
 ### Commands
 
 | Command | Example | What it does |
 | --- | --- | --- |
-| *(no command)* | `mms` | Opens the live terminal app (Overview, Schedule, Activity) and runs periodic checks and reminders while open. |
+| *(no command)* | `mms` | Opens the live terminal app (Overview, Schedule, Activity, Settings) and runs periodic checks and reminders while open. |
 | `providers` | `mms providers` | Lists providers, connection state and installed CLIs. |
 | `connect` | `mms connect codex` | Checks one provider (or all three) and connects those that answer. |
 | `disconnect` | `mms disconnect codex` | Stops MilkMySub from reading the provider. The CLI stays signed in and history stays. |

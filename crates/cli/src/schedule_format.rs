@@ -259,6 +259,31 @@ fn format_saved_details(
     }
 }
 
+/// Human-readable reason why a saved schedule has no upcoming planned request.
+pub fn no_next_request_reason(saved: &Current) -> String {
+    if !saved.complete {
+        return "The saved schedule is incomplete. Edit and save it to plan requests.".to_owned();
+    }
+    if let Some(preview) = &saved.preview {
+        if let Some(limits) = &preview.limits {
+            return format!("{} {}", limits.reason, limits.instead);
+        }
+        if let Some(note) = preview
+            .days
+            .iter()
+            .find(|d| d.free.is_none())
+            .and_then(|d| d.note.as_ref())
+        {
+            return format!("{} {}", note.reason, note.instead);
+        }
+    }
+    if let Some(skipped) = &saved.skipped {
+        format!("The request for {skipped} is skipped.")
+    } else {
+        "None of the next workdays has a request that would help.".to_owned()
+    }
+}
+
 pub fn format_next_after_save(out: &mut String, sub: &Subscription) {
     let Some(saved) = &sub.saved else {
         return;
@@ -282,29 +307,7 @@ pub fn format_next_after_save(out: &mut String, sub: &Subscription) {
         }
         None => {
             let _ = writeln!(out, "Next request: none");
-            if let Some(preview) = &saved.preview {
-                if let Some(limits) = &preview.limits {
-                    let _ = writeln!(out, "Why: {} {}", limits.reason, limits.instead);
-                    return;
-                }
-                if let Some(note) = preview
-                    .days
-                    .iter()
-                    .find(|d| d.free.is_none())
-                    .and_then(|d| d.note.as_ref())
-                {
-                    let _ = writeln!(out, "Why: {} {}", note.reason, note.instead);
-                    return;
-                }
-            }
-            if let Some(skipped) = &saved.skipped {
-                let _ = writeln!(out, "Why: The request for {skipped} is skipped.");
-            } else {
-                let _ = writeln!(
-                    out,
-                    "Why: None of the next workdays has a request that would help."
-                );
-            }
+            let _ = writeln!(out, "Why: {}", no_next_request_reason(saved));
         }
     }
 }
@@ -353,7 +356,12 @@ pub fn format_preview(name: &str, zone: &str, preview: &Preview, learn: bool) ->
 
     if learn {
         out.push('\n');
-        format_learning(&mut out, preview.learning.as_ref(), zone);
+        format_learning(
+            &mut out,
+            preview.learning.as_ref(),
+            zone,
+            "--active-minutes",
+        );
     }
 
     if let Some(check) = &preview.check {
@@ -364,7 +372,7 @@ pub fn format_preview(name: &str, zone: &str, preview: &Preview, learn: bool) ->
     out
 }
 
-fn format_day(out: &mut String, day: &Day) {
+pub fn format_day(out: &mut String, day: &Day) {
     let outcome = match day.free {
         Some(Free::DayOff) => "Day off, no request".to_owned(),
         Some(Free::Skipped) => "Skipped, no request".to_owned(),
@@ -422,12 +430,12 @@ fn format_day(out: &mut String, day: &Day) {
     }
 }
 
-fn format_learning(out: &mut String, learning: Option<&Learning>, zone: &str) {
+pub fn format_learning(out: &mut String, learning: Option<&Learning>, zone: &str, field: &str) {
     let _ = writeln!(out, "Local history:");
     let Some(learning) = learning else {
         let _ = writeln!(
             out,
-            "  Cannot compare local history with the current limits. Enter your own --active-minutes estimate."
+            "  Cannot compare local history with the current limits. Enter your own {field} estimate."
         );
         return;
     };
@@ -462,7 +470,7 @@ fn format_learning(out: &mut String, learning: Option<&Learning>, zone: &str) {
         None if learning.sessions < 5 => {
             let _ = writeln!(
                 out,
-                "  Needs five comparable sessions. Enter your own --active-minutes estimate."
+                "  Needs five comparable sessions. Enter your own {field} estimate."
             );
         }
         None => {
@@ -474,7 +482,7 @@ fn format_learning(out: &mut String, learning: Option<&Learning>, zone: &str) {
     }
 }
 
-fn format_savings_range((low, high): (i64, i64)) -> String {
+pub fn format_savings_range((low, high): (i64, i64)) -> String {
     if low < 0 {
         format!("{} min more to {high} min less waiting", -low)
     } else if low == high {
@@ -484,7 +492,7 @@ fn format_savings_range((low, high): (i64, i64)) -> String {
     }
 }
 
-fn format_check(out: &mut String, check: &Check) {
+pub fn format_check(out: &mut String, check: &Check) {
     let _ = writeln!(out, "Dry run for {}:", format_moment(&check.request, None));
     let _ = writeln!(
         out,
@@ -526,7 +534,7 @@ fn format_check(out: &mut String, check: &Check) {
     }
 }
 
-fn saved_status(saved: &Current) -> &'static str {
+pub fn saved_status(saved: &Current) -> &'static str {
     if !saved.complete {
         "Incomplete schedule, nothing is sent"
     } else if saved.enabled {
@@ -538,7 +546,7 @@ fn saved_status(saved: &Current) -> &'static str {
     }
 }
 
-fn format_reminder(saved: &Current, chosen: bool) -> String {
+pub fn format_reminder(saved: &Current, chosen: bool) -> String {
     if !chosen {
         return "off".to_owned();
     }
@@ -554,7 +562,7 @@ fn format_reminder(saved: &Current, chosen: bool) -> String {
     }
 }
 
-fn unique_locked(sub: &Subscription) -> Vec<&Explanation> {
+pub fn unique_locked(sub: &Subscription) -> Vec<&Explanation> {
     let mut found: Vec<&Explanation> = Vec::new();
     for why in sub.uses.iter().filter_map(|u| u.locked.as_ref()) {
         if !found.iter().any(|existing| existing.reason == why.reason) {
@@ -564,7 +572,7 @@ fn unique_locked(sub: &Subscription) -> Vec<&Explanation> {
     found
 }
 
-fn format_weekdays(days: [bool; 7]) -> String {
+pub fn format_weekdays(days: [bool; 7]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut i = 0;
     while i < 7 {
@@ -592,7 +600,7 @@ fn format_weekdays(days: [bool; 7]) -> String {
     }
 }
 
-fn format_wait_minutes(minutes: u64) -> String {
+pub fn format_wait_minutes(minutes: u64) -> String {
     if minutes == 0 {
         "no waiting".to_owned()
     } else {
@@ -600,7 +608,7 @@ fn format_wait_minutes(minutes: u64) -> String {
     }
 }
 
-fn format_minutes(minutes: u64) -> String {
+pub fn format_minutes(minutes: u64) -> String {
     let hours = minutes / 60;
     let rest = minutes % 60;
     match (hours, rest) {
@@ -610,7 +618,7 @@ fn format_minutes(minutes: u64) -> String {
     }
 }
 
-fn join_list(parts: &[&str]) -> String {
+pub fn join_list(parts: &[&str]) -> String {
     match parts {
         [] => String::new(),
         [only] => (*only).to_owned(),

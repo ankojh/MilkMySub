@@ -10,6 +10,16 @@ use mms_storage::{Filter, Outcome, TaskKind};
 use std::fmt::Write;
 use time::{Date, macros::format_description};
 
+pub const ALL_OUTCOMES: [Outcome; 7] = [
+    Outcome::Confirmed,
+    Outcome::Accepted,
+    Outcome::Uncertain,
+    Outcome::Skipped,
+    Outcome::Blocked,
+    Outcome::Failed,
+    Outcome::Open,
+];
+
 pub fn run(app: &App, filter: &Filter, limit: u32, json: bool) -> i32 {
     if let Err(err) = validate_date("--from", filter.from.as_deref())
         .and_then(|()| validate_date("--until", filter.until.as_deref()))
@@ -31,15 +41,19 @@ pub fn run(app: &App, filter: &Filter, limit: u32, json: bool) -> i32 {
         return output::print_json(&rows, "activity");
     }
 
-    let filtered = filter.provider.is_some()
-        || filter.outcome.is_some()
-        || filter.from.is_some()
-        || filter.until.is_some();
+    let filtered = is_filtered(filter);
     let text = format_rows(&rows, filtered, "More exist; pass --limit to see more.");
     output::print_stdout(&text)
 }
 
-fn validate_date(flag: &str, value: Option<&str>) -> Result<(), String> {
+pub fn is_filtered(filter: &Filter) -> bool {
+    filter.provider.is_some()
+        || filter.outcome.is_some()
+        || filter.from.is_some()
+        || filter.until.is_some()
+}
+
+pub fn validate_date(flag: &str, value: Option<&str>) -> Result<(), String> {
     let Some(raw) = value else {
         return Ok(());
     };
@@ -153,7 +167,7 @@ fn format_row(out: &mut String, row: &Row) {
     let _ = writeln!(out, "  Reason: {} {}", row.why.reason, row.why.instead);
 }
 
-fn outcome_text(outcome: Outcome) -> &'static str {
+pub fn outcome_text(outcome: Outcome) -> &'static str {
     match outcome {
         Outcome::Confirmed => "Accepted, reset observed",
         Outcome::Accepted => "Accepted",

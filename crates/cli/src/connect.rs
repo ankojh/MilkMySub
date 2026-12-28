@@ -9,10 +9,13 @@ use crate::{
 };
 use mms_domain::{
     Auth, Field, ProviderId, Snapshot, UtcInstant,
-    adapter::{AdapterError, Inspection, WallClock},
+    adapter::{AdapterError, WallClock},
 };
 use mms_providers::{Answer, Checked, Evidence, InstallPage, Listed, NoLimits, Unusable};
+
 use std::fmt::Write;
+
+use crate::provider_checks::{ProviderCheck, check_provider_raw, save_connection};
 
 pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
     let targets: &[ProviderId] = match &provider {
@@ -31,31 +34,34 @@ pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
         if index > 0 {
             out.push('\n');
         }
-        let connected = match id {
-            ProviderId::Codex => {
-                let result = run_check(
-                    app,
-                    id,
-                    || app.codex.check(),
-                    |error: &AdapterError| Some(*error),
-                );
-                format_codex(&mut out, result, now, zone.as_deref())
+        let check = check_provider_raw(&app.codex, &app.claude, &app.open_code, &app.refresher, id);
+        let connected = if app.refresher.is_on(id) {
+            match save_connection(&app.ledger, id, true) {
+                Ok(()) => true,
+                Err(reason) => {
+                    app::report_unavailable(reason);
+                    false
+                }
             }
-            ProviderId::ClaudeCode => {
-                let result = run_check(
-                    app,
-                    id,
-                    || app.claude.check(),
-                    |reason| match reason {
-                        NoLimits::Unavailable => Some(AdapterError::UnavailableField),
-                        _ => None,
-                    },
-                );
-                format_claude(&mut out, result, now, zone.as_deref())
+        } else {
+            false
+        };
+        let connected = match check {
+            ProviderCheck::Codex(checked) => {
+                format_codex(&mut out, Ok((checked, connected)), now, zone.as_deref())
             }
-            ProviderId::OpenCode => {
-                let result = run_check(app, id, || app.open_code.check(), |_| None);
-                format_opencode(&mut out, result, zone.as_deref())
+
+            ProviderCheck::Claude(checked) => {
+                format_claude(&mut out, Ok((checked, connected)), now, zone.as_deref())
+            }
+
+            ProviderCheck::OpenCode(checked) => {
+                format_opencode(&mut out, Ok((checked, connected)), zone.as_deref())
+            }
+
+            ProviderCheck::Paused(again) => {
+                write_paused(&mut out, id, again, zone.as_deref());
+                false
             }
         };
         if connected {
@@ -76,7 +82,7 @@ pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
 }
 
 pub fn disconnect(app: &App, provider: ProviderId) -> i32 {
-    if let Err(reason) = app.try_store(|store| store.save_connected(provider, false)) {
+    if let Err(reason) = save_connection(&app.ledger, provider, false) {
         app::report_unavailable(reason);
         return 1;
     }
@@ -88,43 +94,6 @@ pub fn disconnect(app: &App, provider: ProviderId) -> i32 {
     );
     out.push_str(output::DESKTOP_APP_NOTE);
     output::print_stdout(&out)
-}
-
-/// Runs the adapter check through `Refresher::check` and persists `connected`
-/// only after a result switches the source on, matching the desktop app.
-fn run_check<P>(
-    app: &App,
-    provider: ProviderId,
-    read: impl FnOnce() -> Checked<P>,
-    problem: fn(&P) -> Option<AdapterError>,
-) -> Result<(Checked<P>, bool), UtcInstant> {
-    let checked = app.refresher.check(provider, || {
-        let checked = read();
-        let reading = match &checked.answer {
-            Answer::NoCli(_) => Err(AdapterError::IncompatibleCli),
-            Answer::Failed(error) => Err(*error),
-            Answer::Read {
-                snapshot,
-                limits_problem,
-            } => Ok(Inspection {
-                snapshot: (**snapshot).clone(),
-                problem: limits_problem.as_ref().and_then(problem),
-            }),
-        };
-        (checked, reading)
-    })?;
-    let connected = if app.refresher.is_on(provider) {
-        match app.try_store(|store| store.save_connected(provider, true)) {
-            Ok(()) => true,
-            Err(reason) => {
-                app::report_unavailable(reason);
-                false
-            }
-        }
-    } else {
-        false
-    };
-    Ok((checked, connected))
 }
 
 fn write_header<P>(out: &mut String, provider: ProviderId, checked: &Checked<P>) {

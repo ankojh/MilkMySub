@@ -4,6 +4,7 @@ use crate::{
     output,
 };
 
+use crate::retention::{CLEAR_WARNING, format_days, retention_delete_warning};
 pub fn show(app: &App) -> i32 {
     let prefs = match app.try_store(|store| store.preferences()) {
         Ok(prefs) => prefs,
@@ -33,19 +34,7 @@ pub fn keep(app: &App, days: u16, yes: bool) -> i32 {
     };
 
     if days < current {
-        let notice = if days == 0 {
-            format!(
-                "Changing history retention from {} to 0 days will delete saved usage readings and blocked-start reasons at once, and stop recording new ones.\n",
-                format_days(current)
-            )
-        } else {
-            format!(
-                "Changing history retention from {} to {} will delete usage readings and blocked-start reasons older than {} at once.\n",
-                format_days(current),
-                format_days(days),
-                format_days(days)
-            )
-        };
+        let notice = format!("{}\n", retention_delete_warning(current, days));
         if output::print_stdout(&notice) != 0 {
             return 1;
         }
@@ -90,9 +79,8 @@ pub fn clear(app: &App, yes: bool) -> i32 {
         return 1;
     }
 
-    let notice = "This deletes all saved usage readings and reasons for blocked starts. This can't be undone.\n\
-What stays: your schedules, settings, CLI sign-ins, recorded requests under Activity, claimed reminders, and queued tasks with their data and results.\n";
-    if output::print_stdout(notice) != 0 {
+    let notice = format!("{CLEAR_WARNING}\n");
+    if output::print_stdout(&notice) != 0 {
         return 1;
     }
     if let Err(code) = output::require_confirm(
@@ -114,12 +102,4 @@ What stays: your schedules, settings, CLI sign-ins, recorded requests under Acti
     }
 
     output::print_stdout("History cleared.\n")
-}
-
-fn format_days(days: u16) -> String {
-    if days == 1 {
-        "1 day".to_owned()
-    } else {
-        format!("{days} days")
-    }
 }

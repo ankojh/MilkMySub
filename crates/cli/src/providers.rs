@@ -2,17 +2,15 @@
 use crate::{
     app::{self, App},
     format::{ALL_PROVIDERS, provider_name, unusable_text},
+    installations::{
+        commit_installation, confirm_path_notice, inspect_installation_path,
+        installation_status_text,
+    },
     output,
 };
 use mms_domain::ProviderId;
-use mms_providers::{Found, InstallPage, Problem as CliProblem, Selected, Status, Unusable};
-use mms_storage::Chosen;
-use std::{
-    env,
-    fmt::Write,
-    fs,
-    path::{Path, PathBuf},
-};
+use mms_providers::{Found, InstallPage, Status, Unusable};
+use std::{fmt::Write, path::PathBuf};
 
 pub fn list(app: &App, json: bool) -> i32 {
     let setup = match app.try_setup() {
@@ -82,46 +80,16 @@ fn format_installation(out: &mut String, number: usize, found: &Found) {
         let _ = writeln!(out, "     Resolved: {}", found.resolved.display());
     }
     let version = found.version.as_deref().unwrap_or("unknown");
-    let status = match found.status {
-        Status::Ready => "ready".to_owned(),
-        Status::NeedsConfirmation => "needs confirmation (outside known folders)".to_owned(),
-        Status::Broken(CliProblem::NodeMissing) => {
-            format!("needs Node.js ({})", InstallPage::Node.address())
-        }
-        Status::Broken(CliProblem::UnknownWrapper) => "broken (unrecognized wrapper)".to_owned(),
-    };
+    let status = installation_status_text(found.status);
     let _ = writeln!(out, "     Version: {version}, Status: {status}");
 }
 
 pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: bool) -> i32 {
-    let path = if path.is_absolute() {
-        path
-    } else {
-        match env::current_dir() {
-            Ok(dir) => dir.join(path),
-            Err(_) => path,
-        }
-    };
-
-    // Scan never executes any binary; locate only inspects the file.
-    let found = find_in_list(&app.catalog.scan(provider), &path);
-    let found = match found {
-        Some(found) => found,
-        None => {
-            if let Err(reason) = app.catalog.locate(provider, &path) {
-                output::write_stderr(&format!("{}\n", unusable_text(provider, reason)));
-                return 1;
-            }
-            match find_in_list(&app.catalog.scan(provider), &path) {
-                Some(found) => found,
-                None => {
-                    output::write_stderr(&format!(
-                        "{}\n",
-                        unusable_text(provider, Unusable::Missing)
-                    ));
-                    return 1;
-                }
-            }
+    let found = match inspect_installation_path(&app.catalog, provider, &path) {
+        Ok(found) => found,
+        Err(reason) => {
+            output::write_stderr(&format!("{}\n", unusable_text(provider, reason)));
+            return 1;
         }
     };
 
@@ -134,11 +102,7 @@ pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: boo
             return 1;
         }
         Status::NeedsConfirmation => {
-            let notice = format!(
-                "Resolved path: {}\nThis file is outside the folders MilkMySub knows. Only confirm it if you installed {} there.\n",
-                found.resolved.display(),
-                provider_name(provider),
-            );
+            let notice = format!("{}\n", confirm_path_notice(provider, &found));
             if output::print_stdout(&notice) != 0 {
                 return 1;
             }
@@ -153,27 +117,10 @@ pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: boo
         Status::Ready => {}
     }
 
-    let Selected { path, confirmed } = match app.catalog.select(provider, found.id) {
-        Ok(selected) => selected,
-        Err(reason) => {
-            output::write_stderr(&format!("{}\n", unusable_text(provider, reason)));
-            return 1;
-        }
-    };
-    app.refresher.switch(provider, false);
-
-    let to_string = |p: PathBuf| p.into_os_string().into_string();
-    let (Ok(path_str), Ok(confirmed_str)) = (to_string(path), confirmed.map(to_string).transpose())
-    else {
-        output::write_stderr("Could not save choice: path is not valid UTF-8.\n");
-        return 1;
-    };
-    let chosen = Chosen {
-        path: path_str,
-        confirmed: confirmed_str,
-    };
-    if let Err(reason) = app.try_store(|store| store.save_chosen(provider, &chosen)) {
-        app::report_unavailable(reason);
+    if let Err(err) =
+        commit_installation(&app.catalog, &app.refresher, &app.ledger, provider, &found)
+    {
+        output::write_stderr(&format!("{err}\n"));
         return 1;
     }
 
@@ -187,18 +134,4 @@ pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: boo
     }
     out.push_str(output::DESKTOP_APP_NOTE);
     output::print_stdout(&out)
-}
-
-fn find_in_list(found: &[Found], path: &Path) -> Option<Found> {
-    if let Some(item) = found
-        .iter()
-        .find(|item| item.path == path || item.resolved == path)
-    {
-        return Some(item.clone());
-    }
-    let canonical = fs::canonicalize(path).ok()?;
-    found
-        .iter()
-        .find(|item| fs::canonicalize(&item.resolved).ok().as_ref() == Some(&canonical))
-        .cloned()
 }

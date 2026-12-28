@@ -4,14 +4,17 @@
 //! reminders, and queue runner, and publishes plain [`LiveData`] snapshots to
 //! the UI thread so drawing never holds the ledger lock or queries SQLite.
 use crate::{app, format::ALL_PROVIDERS};
+mod messages;
+mod ops;
+pub use messages::*;
 use mms_dispatch::{
-    Access, Dispatcher, Host, Notice, Notifier, Queue, Reminders, Rows, Runner, Schedules, Signals,
-    Suggestions, View,
+    Access, Dispatcher, Host, Notifier, Queue, Reminders, Runner, Schedules, Signals,
 };
 use mms_domain::{JobPermission, Permission};
-use mms_providers::{Catalog, Selected};
-use mms_refresh::{Ledger, Refresher, Subscriptions};
+use mms_providers::{Catalog, Claude, Codex, OpenCode, Selected};
+use mms_refresh::{Ledger, Refresher};
 use mms_storage::{Chosen, Filter, Instance, Reminding, Saved, Setup, Unavailable};
+pub(crate) use ops::refused_summary;
 use std::{
     path::Path,
     sync::{
@@ -28,8 +31,6 @@ use std::{
 const SYNC_INTERVAL: Duration = Duration::from_millis(2_500);
 /// Matches desktop `keep_fresh`: retry failed disables and tick `Refresher`.
 const TICK_INTERVAL: Duration = Duration::from_secs(5);
-/// Maximum activity rows loaded into the live Activity tab snapshot.
-const ACTIVITY_LIMIT: u32 = 100;
 
 /// Why the live app could not start.
 #[derive(Debug)]
@@ -37,65 +38,6 @@ pub enum StartError {
     AlreadyRunning,
     Unavailable(Unavailable),
     ThreadFailed(std::io::Error),
-}
-
-/// Scheduling pause state shown in the live header.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PauseState {
-    Running,
-    Paused,
-    /// The store could not be read; counts as paused.
-    StoreUnavailable,
-}
-
-impl PauseState {
-    pub fn from_reading(paused: Option<bool>) -> Self {
-        match paused {
-            Some(false) => Self::Running,
-            Some(true) => Self::Paused,
-            None => Self::StoreUnavailable,
-        }
-    }
-
-    pub fn is_paused(self) -> bool {
-        !matches!(self, Self::Running)
-    }
-
-    fn tag(self) -> u8 {
-        match self {
-            Self::Running => 0,
-            Self::Paused => 1,
-            Self::StoreUnavailable => 2,
-        }
-    }
-}
-
-/// Plain, owned data snapshot consumed by the drawing thread.
-#[derive(Clone)]
-pub struct LiveData {
-    pub subscriptions: Subscriptions,
-    pub schedule_view: View,
-    pub suggestions: Suggestions,
-    pub activity: Option<Rows>,
-    pub notices: Vec<Notice>,
-    pub pause: PauseState,
-    pub zone: Option<String>,
-}
-
-/// Messages sent from the background engine worker to the UI thread.
-pub enum EngineEvent {
-    Data(Box<LiveData>),
-    Note(String),
-}
-
-/// Commands sent from the UI thread or internal callbacks to the worker.
-#[derive(Debug)]
-pub enum EngineCommand {
-    RefreshView,
-    RefreshAll,
-    TogglePause,
-    DismissOldestNotice,
-    Stop,
 }
 
 /// Acquires the shared single-instance lock without requesting an existing
@@ -244,16 +186,25 @@ impl Engine {
 
         let worker_ctx = Worker {
             catalog: runtime.catalog.clone(),
+            codex: runtime.codex,
+            claude: runtime.claude,
+            open_code: runtime.open_code,
             refresher: runtime.refresher.clone(),
             schedules: runtime.schedules.clone(),
             reminders: reminders.clone(),
             ledger: runtime.ledger.clone(),
             loops,
+            cmd_tx: cmd_tx.clone(),
             ui_tx,
             last_setup: initial_setup,
             last_paused: None,
             last_plans: None,
             last_reminding: None,
+            last_versions: [None, None, None],
+            provider_epochs: [0; 3],
+            unsaved_disconnect: [false; 3],
+            activity_filter: Filter::default(),
+            activity_limit: DEFAULT_ACTIVITY_LIMIT,
             last_fingerprint: None,
         };
         let worker = thread::Builder::new()
@@ -311,16 +262,25 @@ impl Drop for Engine {
 
 struct Worker {
     catalog: Arc<Catalog>,
+    codex: Arc<Codex>,
+    claude: Arc<Claude>,
+    open_code: Arc<OpenCode>,
     refresher: Arc<Refresher>,
     schedules: Arc<Schedules>,
     reminders: Arc<Reminders>,
     ledger: Ledger,
     loops: Arc<Loops>,
+    cmd_tx: Sender<EngineCommand>,
     ui_tx: Sender<EngineEvent>,
     last_setup: Setup,
     last_paused: Option<Option<bool>>,
     last_plans: Option<Vec<Saved>>,
     last_reminding: Option<Reminding>,
+    last_versions: [Option<String>; 3],
+    provider_epochs: [u64; 3],
+    unsaved_disconnect: [bool; 3],
+    activity_filter: Filter,
+    activity_limit: u32,
     last_fingerprint: Option<Vec<u8>>,
 }
 
@@ -338,35 +298,32 @@ impl Worker {
 
         loop {
             let wait = SYNC_INTERVAL.saturating_sub(last_sync.elapsed());
+            let mut batch: Vec<EngineCommand> = Vec::new();
+            match cmd_rx.recv_timeout(wait) {
+                Ok(cmd) => batch.push(cmd),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+            while let Ok(cmd) = cmd_rx.try_recv() {
+                batch.push(cmd);
+            }
+
             let mut stop = false;
             let mut refresh_view = false;
             let mut refresh_all = false;
             let mut toggle_pause = false;
             let mut dismiss_notice = false;
+            let mut ops: Vec<EngineCommand> = Vec::new();
 
-            match cmd_rx.recv_timeout(wait) {
-                Ok(cmd) => apply_command(
-                    cmd,
-                    &mut stop,
-                    &mut refresh_view,
-                    &mut refresh_all,
-                    &mut toggle_pause,
-                    &mut dismiss_notice,
-                ),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
-
-            // Drain any queued commands before doing expensive snapshot work.
-            while let Ok(cmd) = cmd_rx.try_recv() {
-                apply_command(
-                    cmd,
-                    &mut stop,
-                    &mut refresh_view,
-                    &mut refresh_all,
-                    &mut toggle_pause,
-                    &mut dismiss_notice,
-                );
+            for cmd in batch {
+                match cmd {
+                    EngineCommand::Stop => stop = true,
+                    EngineCommand::RefreshView => refresh_view = true,
+                    EngineCommand::RefreshAll => refresh_all = true,
+                    EngineCommand::TogglePause => toggle_pause = true,
+                    EngineCommand::DismissOldestNotice => dismiss_notice = true,
+                    other => ops.push(other),
+                }
             }
 
             if stop {
@@ -380,6 +337,9 @@ impl Worker {
             if dismiss_notice {
                 self.handle_dismiss_oldest();
                 refresh_view = true;
+            }
+            for op in ops {
+                self.handle_op(op, &mut refresh_view);
             }
             if refresh_all {
                 self.sync_external();
@@ -410,16 +370,11 @@ impl Worker {
     }
 
     fn handle_toggle_pause(&mut self) {
-        let result = {
-            let mut ledger = self.ledger.lock().unwrap_or_else(|e| e.into_inner());
-            match &mut *ledger {
-                Ok(store) => store.preferences().and_then(|mut prefs| {
-                    prefs.scheduling = !prefs.scheduling;
-                    store.set_preferences(&prefs).map(|()| prefs.scheduling)
-                }),
-                Err(_) => Err(std::io::Error::other("store unavailable").into()),
-            }
-        };
+        let result = app::with_ledger(&self.ledger, |store| {
+            let mut prefs = store.preferences()?;
+            prefs.scheduling = !prefs.scheduling;
+            store.set_preferences(&prefs).map(|()| prefs.scheduling)
+        });
         match result {
             Ok(scheduling) => {
                 self.last_paused = Some(Some(!scheduling));
@@ -462,36 +417,27 @@ impl Worker {
                     .iter()
                     .find(|d| d.provider == provider);
                 let new = setup.connections.iter().find(|d| d.provider == provider);
-                let old_connected = old.and_then(|d| d.connected) == Some(true);
-                let new_connected = new.and_then(|d| d.connected) == Some(true);
+                let idx = crate::format::provider_index(provider);
+                let new_connected =
+                    new.and_then(|d| d.connected) == Some(true) && !self.unsaved_disconnect[idx];
                 let old_chosen = old.and_then(|d| d.chosen.as_ref());
                 let new_chosen = new.and_then(|d| d.chosen.as_ref());
 
-                if old_chosen != new_chosen {
-                    match new_chosen {
-                        Some(Chosen { path, confirmed }) => {
-                            self.catalog.restore(
-                                provider,
-                                Selected {
-                                    path: path.into(),
-                                    confirmed: confirmed.as_ref().map(Into::into),
-                                },
-                            );
-                        }
-                        None => self.catalog.clear_choice(provider),
-                    }
-                    // Drop the cached reading from the old CLI before re-reading.
-                    if old_connected || new_connected {
-                        drop(self.refresher.switch(provider, false));
-                        if new_connected {
-                            drop(self.refresher.switch(provider, true));
-                        }
-                        wake_needed = true;
-                    }
-                } else if old_connected != new_connected {
-                    drop(self.refresher.switch(provider, new_connected));
-                    wake_needed = true;
+                if old == new {
+                    continue;
                 }
+                self.provider_epochs[idx] = self.provider_epochs[idx].wrapping_add(1);
+                self.last_versions[idx] = None;
+                let _ = self.ui_tx.send(EngineEvent::ProviderChanged(provider));
+                if old_chosen != new_chosen {
+                    Self::apply_choice(&self.catalog, provider, new_chosen);
+                    // Drop the cached reading from the old CLI before re-reading.
+                    drop(self.refresher.switch(provider, false));
+                }
+                if new_connected || old_chosen == new_chosen {
+                    drop(self.refresher.switch(provider, new_connected));
+                }
+                wake_needed = true;
             }
             self.last_setup = setup;
         }
@@ -519,6 +465,19 @@ impl Worker {
         }
     }
 
+    fn apply_choice(catalog: &Catalog, provider: mms_domain::ProviderId, choice: Option<&Chosen>) {
+        match choice {
+            Some(Chosen { path, confirmed }) => catalog.restore(
+                provider,
+                Selected {
+                    path: path.into(),
+                    confirmed: confirmed.as_ref().map(Into::into),
+                },
+            ),
+            None => catalog.clear_choice(provider),
+        }
+    }
+
     fn read_setup(&self) -> Option<Setup> {
         let ledger = self.ledger.lock().unwrap_or_else(|e| e.into_inner());
         ledger.as_ref().ok()?.setup().ok()
@@ -539,18 +498,43 @@ impl Worker {
         let subscriptions = self.refresher.subscriptions();
         let schedule_view = self.schedules.view();
         let suggestions = self.schedules.suggestions();
-        let activity = self.schedules.activity(&Filter::default(), ACTIVITY_LIMIT);
+        let activity = self
+            .schedules
+            .activity(&self.activity_filter, self.activity_limit);
         let notices = self.reminders.notices();
         let zone = app::system_zone();
+        let mut setup = SetupSnapshot::from_parts(
+            &self.last_setup,
+            &subscriptions,
+            &self.last_versions,
+            &self.catalog,
+        );
+        for (state, off) in setup.providers.iter_mut().zip(self.unsaved_disconnect) {
+            if off {
+                state.connected = Some(false);
+            }
+        }
+        let reminder_choices = self.reminders.choices();
+        let f = &self.activity_filter;
+        let fkey = (
+            f.provider,
+            &f.from,
+            &f.until,
+            f.outcome,
+            self.activity_limit,
+        );
 
         let fingerprint = serde_json::to_vec(&(
             &subscriptions,
             &schedule_view,
             &suggestions,
             &activity,
+            &fkey,
             &notices,
             pause.tag(),
             &zone,
+            &setup,
+            &reminder_choices,
         ))
         .ok();
 
@@ -565,29 +549,16 @@ impl Worker {
                 schedule_view,
                 suggestions,
                 activity,
+                activity_filter: self.activity_filter.clone(),
+                activity_limit: self.activity_limit,
                 notices,
                 pause,
                 zone,
+                setup,
+                reminder_choices,
             };
             let _ = self.ui_tx.send(EngineEvent::Data(Box::new(data)));
         }
-    }
-}
-
-fn apply_command(
-    cmd: EngineCommand,
-    stop: &mut bool,
-    refresh_view: &mut bool,
-    refresh_all: &mut bool,
-    toggle_pause: &mut bool,
-    dismiss_notice: &mut bool,
-) {
-    match cmd {
-        EngineCommand::RefreshView => *refresh_view = true,
-        EngineCommand::RefreshAll => *refresh_all = true,
-        EngineCommand::TogglePause => *toggle_pause = true,
-        EngineCommand::DismissOldestNotice => *dismiss_notice = true,
-        EngineCommand::Stop => *stop = true,
     }
 }
 

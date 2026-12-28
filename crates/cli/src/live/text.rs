@@ -1,5 +1,5 @@
-//! Terminal-safe text sanitization, display-width cutting/wrapping, and theme
-//! colors that respect `NO_COLOR`.
+//! Terminal-safe text sanitization, grapheme/width cursor math, wrapping, and
+//! theme colors that respect `NO_COLOR`.
 use ratatui::{
     style::{Color, Modifier, Style},
     text::Span,
@@ -21,6 +21,24 @@ pub fn sanitize(input: &str) -> String {
             continue;
         }
         if ch.is_control() || is_bidi_control(ch) {
+            continue;
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// Sanitizes pasted text for single-line inputs by dropping line breaks, escape
+/// sequences, control characters, and Unicode bidi overrides.
+pub fn sanitize_paste(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\x1b' {
+            skip_escape(&mut chars);
+            continue;
+        }
+        if matches!(ch, '\u{2028}' | '\u{2029}') || ch.is_control() || is_bidi_control(ch) {
             continue;
         }
         out.push(ch);
@@ -73,7 +91,7 @@ fn skip_escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) {
     }
 }
 
-fn is_bidi_control(ch: char) -> bool {
+pub fn is_bidi_control(ch: char) -> bool {
     matches!(
         ch,
         '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
@@ -83,6 +101,48 @@ fn is_bidi_control(ch: char) -> bool {
 /// Display width in terminal columns, matching ratatui cell rendering.
 pub fn display_width(text: &str) -> usize {
     Span::raw(text).width()
+}
+
+/// Byte offsets of every extended grapheme cluster in `text` (using ratatui's
+/// `unicode-segmentation` integration without adding a direct dependency).
+pub fn grapheme_starts(text: &str) -> Vec<usize> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let mut byte = 0;
+    let span = Span::raw(text);
+    span.styled_graphemes(Style::default())
+        .map(|g| {
+            let start = byte;
+            byte += g.symbol.len();
+            start
+        })
+        .collect()
+}
+
+/// Byte offset of the grapheme cluster immediately before `cursor`.
+pub fn prev_grapheme(text: &str, cursor: usize) -> usize {
+    let clamped = cursor.min(text.len());
+    if clamped == 0 {
+        return 0;
+    }
+    grapheme_starts(text)
+        .into_iter()
+        .take_while(|&start| start < clamped)
+        .last()
+        .unwrap_or(0)
+}
+
+/// Byte offset of the grapheme cluster immediately after `cursor`.
+pub fn next_grapheme(text: &str, cursor: usize) -> usize {
+    let clamped = cursor.min(text.len());
+    if clamped >= text.len() {
+        return text.len();
+    }
+    grapheme_starts(text)
+        .into_iter()
+        .find(|&start| start > clamped)
+        .unwrap_or(text.len())
 }
 
 /// Cuts sanitized text to at most `max_width` terminal columns, appending `…`
@@ -100,15 +160,16 @@ pub fn truncate_width(text: &str, max_width: usize) -> String {
     let limit = max_width - 1;
     let mut out = String::new();
     let mut width = 0;
-    let mut buf = [0u8; 4];
-    for ch in text.chars() {
-        let ch_str = ch.encode_utf8(&mut buf);
-        let ch_width = display_width(ch_str);
-        if width + ch_width > limit {
+    let starts = grapheme_starts(text);
+    for (idx, &start) in starts.iter().enumerate() {
+        let end = starts.get(idx + 1).copied().unwrap_or(text.len());
+        let grapheme = &text[start..end];
+        let g_width = display_width(grapheme);
+        if width + g_width > limit {
             break;
         }
-        out.push(ch);
-        width += ch_width;
+        out.push_str(grapheme);
+        width += g_width;
     }
     out.push('…');
     out
@@ -167,16 +228,18 @@ pub fn wrap_line(line: &str, max_width: usize) -> Vec<String> {
             first_word_on_line = false;
         } else {
             // Hard-split a single token wider than the available line width.
-            let mut buf = [0u8; 4];
-            for ch in word.chars() {
-                let ch_w = display_width(ch.encode_utf8(&mut buf));
-                if current_width + ch_w > max_width && current_width > cont_width {
+            let starts = grapheme_starts(word);
+            for (idx, &start) in starts.iter().enumerate() {
+                let end = starts.get(idx + 1).copied().unwrap_or(word.len());
+                let g = &word[start..end];
+                let gw = display_width(g);
+                if current_width + gw > max_width && current_width > cont_width {
                     result.push(current);
                     current = cont_indent.clone();
                     current_width = cont_width;
                 }
-                current.push(ch);
-                current_width += ch_w;
+                current.push_str(g);
+                current_width += gw;
                 first_word_on_line = false;
             }
         }
@@ -235,6 +298,55 @@ impl Theme {
 
     pub fn inactive_tab(self) -> Style {
         self.muted()
+    }
+
+    pub fn focus_label(self) -> Style {
+        if self.no_color {
+            Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+        } else {
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD)
+        }
+    }
+
+    pub fn input_focused(self) -> Style {
+        if self.no_color {
+            Style::default().add_modifier(Modifier::UNDERLINED)
+        } else {
+            Style::default()
+                .fg(Color::White)
+                .add_modifier(Modifier::UNDERLINED)
+        }
+    }
+
+    pub fn cursor(self) -> Style {
+        Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+    }
+
+    pub fn button_focused(self) -> Style {
+        if self.no_color {
+            Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD)
+        } else {
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(Modifier::BOLD)
+        }
+    }
+
+    pub fn button_idle(self) -> Style {
+        Style::default().add_modifier(Modifier::BOLD)
+    }
+
+    pub fn selected_row(self) -> Style {
+        if self.no_color {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD)
+        }
     }
 
     pub fn ok(self) -> Style {

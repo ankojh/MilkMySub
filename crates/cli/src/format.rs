@@ -15,6 +15,14 @@ pub const ALL_PROVIDERS: [ProviderId; 3] = [
     ProviderId::OpenCode,
 ];
 
+pub fn provider_index(id: ProviderId) -> usize {
+    match id {
+        ProviderId::Codex => 0,
+        ProviderId::ClaudeCode => 1,
+        ProviderId::OpenCode => 2,
+    }
+}
+
 pub fn provider_name(id: ProviderId) -> &'static str {
     match id {
         ProviderId::Codex => "Codex",
@@ -65,6 +73,17 @@ pub fn format_moment(moment: &Moment, day: Option<&str>) -> String {
         moment.time.clone()
     } else {
         format!("{} {}", moment.date, moment.time)
+    }
+}
+
+/// Formats a moment and appends its IANA time zone when it differs from the
+/// computer's time zone.
+pub fn format_moment_with_zone(moment: &Moment, zone: &str, system_zone: Option<&str>) -> String {
+    let base = format_moment(moment, None);
+    if !zone.is_empty() && system_zone != Some(zone) {
+        format!("{base} ({zone})")
+    } else {
+        base
     }
 }
 
@@ -365,24 +384,18 @@ pub fn problem_with_next_step(provider: ProviderId, problem: Problem) -> (String
         ),
         Problem::Provider(AdapterError::AccountChanged) => (
             "Account changed while reading.".to_owned(),
-            format!(
-                "Check the sign-in with `mms connect {}`, then press r to retry.",
-                provider_cli_name(provider)
-            ),
+            "Open Settings (press 4) to check the sign-in, then press r to retry.".to_owned(),
         ),
         Problem::Provider(AdapterError::IncompatibleCli) => (
             adapter_error_text(AdapterError::IncompatibleCli),
             format!(
-                "Run `mms providers` to check {} installations.",
+                "Open Settings (press 4) to check {} installations.",
                 provider_name(provider)
             ),
         ),
         Problem::Provider(other) => (
             adapter_error_text(other),
-            format!(
-                "Press r to retry, or run `mms connect {}` to inspect the CLI.",
-                provider_cli_name(provider)
-            ),
+            "Press r to retry, or open Settings (press 4) to check the CLI.".to_owned(),
         ),
     }
 }

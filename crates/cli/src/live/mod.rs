@@ -1,159 +1,41 @@
 //! Live terminal application for `mms` (run with no subcommand in a TTY).
+mod activity;
+mod dialogs;
+mod overview;
+mod schedule;
+mod schedule_form;
+mod settings;
+mod settings_forms;
+mod settings_modals;
+mod terminal;
+#[cfg(test)]
+mod tests;
 mod text;
+pub use terminal::run;
 mod ui;
+mod widgets;
+
+fn next_id() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
 
 use crate::{
-    app,
-    engine::{Engine, EngineCommand, EngineEvent, LiveData, PauseState, StartError},
+    engine::{
+        DEFAULT_ACTIVITY_LIMIT, EngineCommand, EngineEvent, LiveData, PauseState, SetupSnapshot,
+    },
     live::{
-        text::Theme,
+        settings::SettingsAction,
         ui::{Tab, UiState},
     },
-    output,
 };
-use crossterm::{
-    cursor::{Hide, Show},
-    event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers},
-    execute,
-    terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
-};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use mms_dispatch::{Suggestions, View};
-use mms_domain::{Version, adapter::WallClock};
-use mms_providers::{Catalog, SystemClock};
+use mms_domain::Version;
 use mms_refresh::Subscriptions;
-use ratatui::{Terminal, backend::CrosstermBackend};
-use std::{
-    collections::HashSet,
-    io::{self, Write},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-        mpsc::{Receiver, TryRecvError},
-    },
-    time::{Duration, Instant},
-};
-
-const POLL_INTERVAL: Duration = Duration::from_millis(100);
-const NOTE_DURATION: Duration = Duration::from_secs(4);
-
-/// Starts the live engine, opens the alternate-screen terminal UI, and runs
-/// until the user quits or a termination signal arrives.
-pub fn run() -> i32 {
-    let (mut engine, ui_rx) = match Engine::open() {
-        Ok(pair) => pair,
-        Err(StartError::AlreadyRunning) => {
-            output::write_stderr("MilkMySub is already running in another window or terminal.\n");
-            return 1;
-        }
-        Err(StartError::Unavailable(reason)) => {
-            app::report_unavailable(reason);
-            return 1;
-        }
-        Err(StartError::ThreadFailed(err)) => {
-            output::write_stderr(&format!("Couldn't start MilkMySub live view: {err}\n"));
-            return 1;
-        }
-    };
-
-    let stop = Arc::new(AtomicBool::new(false));
-    install_signal_handler(stop.clone());
-
-    let terminal_active = Arc::new(AtomicBool::new(false));
-    install_panic_hook(terminal_active.clone(), engine.catalog());
-
-    let mut guard = match TerminalGuard::enter(terminal_active.clone()) {
-        Ok(guard) => guard,
-        Err(err) => {
-            engine.stop();
-            output::write_stderr(&format!("Couldn't open terminal screen: {err}\n"));
-            return 1;
-        }
-    };
-
-    let theme = Theme::from_env();
-    let loop_result = run_loop(&mut guard.terminal, &engine, &ui_rx, &stop, theme);
-
-    // Stop the engine and child provider CLIs before restoring the terminal so
-    // the shell prompt never returns while background work is still running.
-    engine.stop();
-    guard.restore();
-
-    if let Err(err) = loop_result {
-        output::write_stderr(&format!("Terminal display error: {err}\n"));
-        return 1;
-    }
-    0
-}
-
-fn install_signal_handler(stop: Arc<AtomicBool>) {
-    // With `ctrlc`'s `termination` feature this catches SIGINT, SIGTERM and
-    // SIGHUP, letting the main loop exit cleanly instead of aborting.
-    let _ = ctrlc::set_handler(move || {
-        stop.store(true, Ordering::SeqCst);
-    });
-}
-
-fn install_panic_hook(terminal_active: Arc<AtomicBool>, catalog: Arc<Catalog>) {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if terminal_active.swap(false, Ordering::SeqCst) {
-            restore_terminal_best_effort();
-        }
-        catalog.shut_down();
-        previous(info);
-    }));
-}
-
-fn restore_terminal_best_effort() {
-    let mut stdout = io::stdout();
-    let _ = execute!(stdout, Show, LeaveAlternateScreen);
-    let _ = disable_raw_mode();
-    let _ = stdout.flush();
-}
-
-struct TerminalGuard {
-    terminal: Terminal<CrosstermBackend<io::Stdout>>,
-    active: Arc<AtomicBool>,
-}
-
-impl TerminalGuard {
-    fn enter(active: Arc<AtomicBool>) -> io::Result<Self> {
-        enable_raw_mode()?;
-        let mut stdout = io::stdout();
-        if let Err(err) = execute!(stdout, EnterAlternateScreen, Hide) {
-            let _ = disable_raw_mode();
-            return Err(err);
-        }
-        active.store(true, Ordering::SeqCst);
-        let backend = CrosstermBackend::new(stdout);
-        match Terminal::new(backend) {
-            Ok(mut terminal) => {
-                let _ = terminal.clear();
-                Ok(Self { terminal, active })
-            }
-            Err(err) => {
-                if active.swap(false, Ordering::SeqCst) {
-                    restore_terminal_best_effort();
-                }
-                Err(err)
-            }
-        }
-    }
-
-    fn restore(&mut self) {
-        if self.active.swap(false, Ordering::SeqCst) {
-            let _ = execute!(self.terminal.backend_mut(), Show, LeaveAlternateScreen);
-            let _ = disable_raw_mode();
-            let _ = self.terminal.backend_mut().flush();
-        }
-    }
-}
-
-impl Drop for TerminalGuard {
-    fn drop(&mut self) {
-        self.restore();
-    }
-}
+use mms_storage::Filter;
+use std::collections::HashSet;
 
 fn empty_data() -> LiveData {
     LiveData {
@@ -165,7 +47,7 @@ fn empty_data() -> LiveData {
         schedule_view: View {
             readable: true,
             unsaved: false,
-            zone: app::system_zone(),
+            zone: None,
             grace_minutes: 10,
             subscriptions: Vec::new(),
             unplanned: Vec::new(),
@@ -175,104 +57,203 @@ fn empty_data() -> LiveData {
             available: Vec::new(),
         },
         activity: None,
+        activity_filter: Filter::default(),
+        activity_limit: DEFAULT_ACTIVITY_LIMIT,
         notices: Vec::new(),
         pause: PauseState::Paused,
-        zone: app::system_zone(),
+        zone: None,
+        setup: SetupSnapshot::empty(),
+        reminder_choices: None,
     }
 }
 
-fn run_loop(
-    terminal: &mut Terminal<CrosstermBackend<io::Stdout>>,
-    engine: &Engine,
-    ui_rx: &Receiver<EngineEvent>,
-    stop: &Arc<AtomicBool>,
-    theme: Theme,
-) -> io::Result<()> {
-    let mut data = match ui_rx.recv_timeout(Duration::from_millis(200)) {
-        Ok(EngineEvent::Data(initial)) => *initial,
-        _ => empty_data(),
-    };
-    let mut ui = UiState::default();
-    let mut note_until: Option<Instant> = None;
-    let mut rung_notices: HashSet<u64> = HashSet::new();
+fn handle_engine_event(
+    event: EngineEvent,
+    data: &mut LiveData,
+    ui: &mut UiState,
+    rung_notices: &mut HashSet<u64>,
+    cmds: &mut Vec<EngineCommand>,
+    note_out: &mut Option<String>,
+    ring: &mut bool,
+) {
+    match event {
+        EngineEvent::ProviderChanged(provider) => ui.settings.reset_provider(provider),
+        EngineEvent::Data(next) => {
+            if let Some(ed) = &mut ui.schedule.editor
+                && (next.subscriptions.revision != data.subscriptions.revision
+                    || next.pause != data.pause
+                    || next
+                        .schedule_view
+                        .subscriptions
+                        .iter()
+                        .find(|s| s.pool == ed.pool)
+                        .and_then(|s| s.saved.as_ref())
+                        != data
+                            .schedule_view
+                            .subscriptions
+                            .iter()
+                            .find(|s| s.pool == ed.pool)
+                            .and_then(|s| s.saved.as_ref()))
+            {
+                ed.refresh_preview();
+            }
+            *data = *next;
 
-    if ring_for_new_notices(&data, &mut rung_notices) {
-        ring_bell();
-    }
-
-    let mut dirty = true;
-    let mut last_time_key: Option<i64> = None;
-
-    while !stop.load(Ordering::SeqCst) {
-        let mut disconnected = false;
-        loop {
-            match ui_rx.try_recv() {
-                Ok(EngineEvent::Data(next)) => {
-                    data = *next;
-                    if ring_for_new_notices(&data, &mut rung_notices) {
-                        ring_bell();
-                    }
-                    dirty = true;
-                }
-                Ok(EngineEvent::Note(note)) => {
-                    ui.note = Some(note);
-                    note_until = Some(Instant::now() + NOTE_DURATION);
-                    dirty = true;
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    disconnected = true;
-                    break;
-                }
+            if ring_for_new_notices(data, rung_notices) {
+                *ring = true;
             }
         }
-        if disconnected {
-            break;
+        EngineEvent::Note(note) => {
+            *note_out = Some(note);
         }
-
-        if let Some(deadline) = note_until
-            && Instant::now() >= deadline
-        {
-            ui.note = None;
-            note_until = None;
-            dirty = true;
+        EngineEvent::ProviderChecked {
+            provider,
+            request_id,
+            summary,
+        } => {
+            ui.settings
+                .on_provider_checked(provider, request_id, summary);
         }
-
-        let now = SystemClock.now();
-        let time_key = if ui::has_live_seconds(&data, ui.tab, now) {
-            now.value().unix_timestamp()
-        } else {
-            now.value().unix_timestamp() / 60
-        };
-        if last_time_key != Some(time_key) {
-            dirty = true;
+        EngineEvent::ProviderDisconnected {
+            provider,
+            request_id,
+            result,
+        } => {
+            *note_out = ui
+                .settings
+                .on_provider_disconnected(provider, request_id, result);
         }
-
-        if dirty {
-            terminal.draw(|frame| ui::draw(frame, &data, &mut ui, now, theme))?;
-            last_time_key = Some(time_key);
-            dirty = false;
+        EngineEvent::InstallationsFound {
+            provider,
+            request_id,
+            installations,
+        } => {
+            ui.settings
+                .modals
+                .on_installations_found(provider, request_id, installations);
         }
-
-        match event::poll(POLL_INTERVAL) {
-            Ok(true) => match event::read() {
-                Ok(Event::Key(key)) if key.kind == KeyEventKind::Press => {
-                    if handle_key(key, &data, &mut ui, engine, &mut dirty) {
-                        break;
-                    }
-                }
-                Ok(Event::Resize(_, _)) => {
-                    dirty = true;
-                }
-                Ok(_) => {}
-                Err(_) => break,
-            },
-            Ok(false) => {}
-            Err(_) => break,
+        EngineEvent::PathInspected {
+            provider,
+            request_id,
+            result,
+        } => {
+            let action = ui
+                .settings
+                .modals
+                .on_path_inspected(provider, request_id, result);
+            let action = ui.settings.modal_result(action);
+            apply_settings_action(action, ui, cmds, note_out);
+        }
+        EngineEvent::InstallationChosen {
+            provider,
+            request_id,
+            result,
+        } => {
+            let (cmd, msg) = ui
+                .settings
+                .on_installation_chosen(provider, request_id, result, data);
+            if let Some(cmd) = cmd {
+                cmds.push(cmd);
+            }
+            *note_out = msg;
+        }
+        EngineEvent::SchedulePreviewed {
+            pool,
+            request_id,
+            result,
+        } => {
+            if let Some(ed) = &mut ui.schedule.editor {
+                ed.apply_preview_result(pool, request_id, result);
+            }
+        }
+        EngineEvent::ScheduleSaved {
+            pool,
+            request_id,
+            result,
+        } => {
+            if let Some(ed) = &mut ui.schedule.editor
+                && let Some(msg) = ed.apply_save_result(pool, request_id, result)
+            {
+                ui.schedule.editor = None;
+                ui.schedule.scroll_to_selection = true;
+                *note_out = Some(msg);
+            }
+        }
+        EngineEvent::ScheduleActionDone { result } => {
+            *note_out = Some(match result {
+                Ok(msg) | Err(msg) => msg,
+            });
+        }
+        EngineEvent::RemindersSaved { request_id, saved } => {
+            if let Some(msg) = ui.settings.saved(
+                request_id,
+                if saved {
+                    Ok("Reminder settings saved.".into())
+                } else {
+                    Err("Could not save reminders. Check local storage.".into())
+                },
+            ) {
+                *note_out = Some(msg);
+            }
+        }
+        EngineEvent::ReminderTested { handed } => {
+            *ring = true;
+            *note_out = Some(if handed {
+                "Test reminder sent.".to_owned()
+            } else {
+                "Test reminder: terminal bell rung (reminders also appear in the top bar)."
+                    .to_owned()
+            });
+        }
+        EngineEvent::HistoryUpdated { request_id, result } => {
+            if let Some(msg) = ui.settings.saved(request_id, result) {
+                *note_out = Some(msg);
+            }
+        }
+        EngineEvent::ReportLoaded { request_id, text } => {
+            ui.settings.modals.on_report_loaded(request_id, text);
+        }
+        EngineEvent::ReportSaved {
+            request_id,
+            path,
+            result,
+        } => {
+            let action = ui.settings.modals.on_report_saved(request_id, path, result);
+            let action = ui.settings.modal_result(action);
+            apply_settings_action(action, ui, cmds, note_out);
         }
     }
+}
 
-    Ok(())
+fn apply_settings_action(
+    action: SettingsAction,
+    ui: &mut UiState,
+    cmds: &mut Vec<EngineCommand>,
+    note_out: &mut Option<String>,
+) {
+    match action {
+        SettingsAction::None => {}
+        SettingsAction::Send(cmd) => cmds.push(cmd),
+        SettingsAction::FinishFirstStart => {
+            cmds.push(EngineCommand::FinishSetup);
+            ui.tab = Tab::Overview;
+        }
+        SettingsAction::Note(msg) => {
+            *note_out = Some(msg);
+        }
+    }
+}
+
+fn handle_paste(raw: &str, ui: &mut UiState) -> bool {
+    if ui.show_help {
+        return false;
+    }
+    match ui.tab {
+        Tab::Overview => false,
+        Tab::Schedule => ui.schedule.paste(raw),
+        Tab::Activity => ui.activity.paste(raw),
+        Tab::Settings => ui.settings.paste(raw),
+    }
 }
 
 fn ring_for_new_notices(data: &LiveData, rung: &mut HashSet<u64>) -> bool {
@@ -285,18 +266,13 @@ fn ring_for_new_notices(data: &LiveData, rung: &mut HashSet<u64>) -> bool {
     ring
 }
 
-fn ring_bell() {
-    let mut stdout = io::stdout();
-    let _ = stdout.write_all(b"\x07");
-    let _ = stdout.flush();
-}
-
 /// Handles a single pressed key. Returns `true` when the app should quit.
-fn handle_key(
+pub(crate) fn handle_key_event(
     key: KeyEvent,
     data: &LiveData,
     ui: &mut UiState,
-    engine: &Engine,
+    commands: &mut Vec<EngineCommand>,
+    note_out: &mut Option<String>,
     dirty: &mut bool,
 ) -> bool {
     if key.modifiers.contains(KeyModifiers::CONTROL) && matches!(key.code, KeyCode::Char('c' | 'C'))
@@ -312,6 +288,45 @@ fn handle_key(
                 *dirty = true;
             }
             _ => {}
+        }
+        return false;
+    }
+
+    // Route tab-specific interactions first; active forms/text inputs consume
+    // all keys so letters like `q`, `p`, `r`, `d`, `1-4` never act as commands.
+    let mut handled = false;
+
+    match ui.tab {
+        Tab::Overview => {}
+        Tab::Schedule => {
+            if let Some(cmd) = ui.schedule.handle_key(key, data, &mut handled, note_out) {
+                commands.push(cmd);
+            }
+        }
+        Tab::Activity => {
+            if let Some(cmd) = ui.activity.handle_key(key, data, &mut handled) {
+                commands.push(cmd);
+            }
+        }
+        Tab::Settings => {
+            let action = ui.settings.handle_key(key, data, &mut handled);
+            apply_settings_action(action, ui, commands, note_out);
+        }
+    }
+
+    if handled {
+        *dirty = true;
+        return false;
+    }
+
+    if ui.blocks_global_shortcuts() {
+        return false;
+    }
+
+    // On first start, stay on the providers setup screen until finished/skipped.
+    if ui.settings.first_start {
+        if key.code == KeyCode::Char('q') {
+            return true;
         }
         return false;
     }
@@ -340,6 +355,12 @@ fn handle_key(
                 *dirty = true;
             }
         }
+        KeyCode::Char('4') => {
+            if ui.tab != Tab::Settings {
+                ui.tab = Tab::Settings;
+                *dirty = true;
+            }
+        }
         KeyCode::Tab => {
             ui.tab = ui.tab.next();
             *dirty = true;
@@ -347,6 +368,12 @@ fn handle_key(
         KeyCode::BackTab => {
             ui.tab = ui.tab.prev();
             *dirty = true;
+        }
+        KeyCode::Esc => {
+            if ui.tab != Tab::Overview {
+                ui.tab = Tab::Overview;
+                *dirty = true;
+            }
         }
         KeyCode::Up | KeyCode::Char('k') => {
             ui.scroll_by(-1);
@@ -375,13 +402,13 @@ fn handle_key(
             *dirty = true;
         }
         KeyCode::Char('r') => {
-            engine.send(EngineCommand::RefreshAll);
+            commands.push(EngineCommand::RefreshAll);
         }
         KeyCode::Char('p') => {
-            engine.send(EngineCommand::TogglePause);
+            commands.push(EngineCommand::TogglePause);
         }
         KeyCode::Char('d') if !data.notices.is_empty() => {
-            engine.send(EngineCommand::DismissOldestNotice);
+            commands.push(EngineCommand::DismissOldestNotice);
         }
         _ => {}
     }

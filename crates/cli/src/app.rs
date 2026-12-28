@@ -38,7 +38,7 @@ pub struct App {
     pub open_code: Arc<OpenCode>,
     pub refresher: Arc<Refresher>,
     pub schedules: Arc<Schedules>,
-    ledger: Ledger,
+    pub ledger: Ledger,
     pub clock: Arc<SystemClock>,
     interrupted: Arc<AtomicBool>,
 }
@@ -76,6 +76,18 @@ pub fn cache_dir() -> Result<PathBuf, Unavailable> {
 /// System IANA time zone, if available.
 pub fn system_zone() -> Option<String> {
     iana_time_zone::get_timezone().ok()
+}
+
+/// Runs `work` against the shared ledger, surfacing any storage error.
+pub fn with_ledger<T>(
+    ledger: &Ledger,
+    work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
+) -> Result<T, Unavailable> {
+    let mut guard = ledger.lock().unwrap_or_else(|e| e.into_inner());
+    match &mut *guard {
+        Ok(store) => work(store).map_err(Unavailable::from),
+        Err(reason) => Err(*reason),
+    }
 }
 
 /// Reads the saved pause preference from the ledger. `None` when the store
@@ -191,11 +203,7 @@ impl App {
         &self,
         work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
     ) -> Result<T, Unavailable> {
-        let mut ledger = self.ledger.lock().unwrap_or_else(|e| e.into_inner());
-        match &mut *ledger {
-            Ok(store) => work(store).map_err(Unavailable::from),
-            Err(reason) => Err(*reason),
-        }
+        with_ledger(&self.ledger, work)
     }
 
     pub fn interrupted(&self) -> bool {
@@ -238,8 +246,12 @@ fn install_interrupt(catalog: Arc<Catalog>, interrupted: Arc<AtomicBool>) {
 
 /// Writes the human-readable reason and recovery step for an unavailable store to stderr.
 pub fn report_unavailable(reason: Unavailable) {
+    output::write_stderr(&format!("{}\n", unavailable_text(reason)));
+}
+
+pub fn unavailable_text(reason: Unavailable) -> String {
     let (why, recovery) = unavailable_message(reason);
-    output::write_stderr(&format!("{why} {recovery}\n"));
+    format!("{why} {recovery}")
 }
 
 fn unavailable_message(reason: Unavailable) -> (&'static str, &'static str) {

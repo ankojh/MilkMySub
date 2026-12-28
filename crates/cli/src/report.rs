@@ -52,7 +52,9 @@ pub fn run(app: &App, output_path: Option<&Path>, force: bool) -> i32 {
     ))
 }
 
-fn write_report(path: &Path, text: &str, force: bool) -> io::Result<()> {
+/// Writes `text` to `path`, refusing to overwrite an existing file unless
+/// `force` is `true`.
+pub fn write_report(path: &Path, text: &str, force: bool) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true);
     if force {

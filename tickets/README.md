@@ -125,6 +125,7 @@ The first request can change the waiting time. It cannot increase the subscripti
 | [MMS-031](07-cli/MMS-031-activity.md) | Activity, history, report and the guide | MMS-030 |
 | [MMS-032](07-cli/MMS-032-claude-limits.md) | Read Claude limits without a status line | MMS-031 |
 | [MMS-033](07-cli/MMS-033-live.md) | Open `mms` as a running app | MMS-032 |
+| [MMS-034](07-cli/MMS-034-live-edit.md) | Change providers, schedules, reminders and history inside `mms` | MMS-033 |
 
 ## Completion requirements for every ticket
 
