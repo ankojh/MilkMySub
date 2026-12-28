@@ -8,14 +8,14 @@ pub const DESKTOP_APP_NOTE: &str =
     "Note: If the MilkMySub desktop app is open, restart it to pick up this change.\n";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Confirm {
+enum Confirm {
     Yes,
     No,
     NoTerminal,
 }
 
 /// Writes to stdout without panicking when the reader closes the pipe.
-pub fn write_stdout(text: &str) -> io::Result<()> {
+fn write_stdout(text: &str) -> io::Result<()> {
     let mut out = io::stdout().lock();
     match out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
         Ok(()) => Ok(()),
@@ -54,8 +54,24 @@ pub fn write_stderr(text: &str) {
     let _ = err.write_all(text.as_bytes()).and_then(|()| err.flush());
 }
 
+/// Confirms an action unless `yes` is set. Refuses without a terminal and
+/// reports cancellation or refusal, returning `Err(1)` when not confirmed.
+pub fn require_confirm(prompt: &str, refusal: &str, yes: bool) -> Result<(), i32> {
+    match confirm(prompt, yes) {
+        Confirm::Yes => Ok(()),
+        Confirm::NoTerminal => {
+            write_stderr(&format!("{refusal}\n"));
+            Err(1)
+        }
+        Confirm::No => {
+            let _ = print_stdout("Cancelled. Nothing was changed.\n");
+            Err(1)
+        }
+    }
+}
+
 /// Confirms an action when `yes` is not set. Refuses when stdin is not a terminal.
-pub fn confirm(prompt: &str, yes: bool) -> Confirm {
+fn confirm(prompt: &str, yes: bool) -> Confirm {
     if yes {
         return Confirm::Yes;
     }

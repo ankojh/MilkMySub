@@ -1,6 +1,6 @@
 //! `mms connect` and `mms disconnect`: check provider CLIs and save connection decisions.
 use crate::{
-    app::App,
+    app::{self, App},
     format::{
         ALL_PROVIDERS, adapter_error_text, auth_name, format_local_time, format_pools,
         login_command, provider_cli_name, provider_name, text_field, unusable_text,
@@ -60,8 +60,7 @@ pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
         out.push_str(output::DESKTOP_APP_NOTE);
     }
 
-    if let Err(err) = output::write_stdout(&out) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
+    if output::print_stdout(&out) != 0 {
         return 1;
     }
 
@@ -69,14 +68,8 @@ pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
 }
 
 pub fn disconnect(app: &App, provider: ProviderId) -> i32 {
-    if app
-        .with_store(|store| store.save_connected(provider, false))
-        .is_none()
-    {
-        output::write_stderr(&format!(
-            "Could not save disconnect decision for {}.\n",
-            provider_name(provider)
-        ));
+    if let Err(reason) = app.try_store(|store| store.save_connected(provider, false)) {
+        app::report_unavailable(reason);
         return 1;
     }
     app.refresher.switch(provider, false);
@@ -89,11 +82,7 @@ pub fn disconnect(app: &App, provider: ProviderId) -> i32 {
         out.push_str("If the Claude Code status line helper is installed, remove it separately with `mms status-line remove`.\n");
     }
     out.push_str(output::DESKTOP_APP_NOTE);
-    if let Err(err) = output::write_stdout(&out) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
-        return 1;
-    }
-    0
+    output::print_stdout(&out)
 }
 
 /// Runs the adapter check through `Refresher::check` and persists `connected`
@@ -120,17 +109,12 @@ fn run_check<P>(
         (checked, reading)
     })?;
     let connected = if app.refresher.is_on(provider) {
-        if app
-            .with_store(|store| store.save_connected(provider, true))
-            .is_some()
-        {
-            true
-        } else {
-            output::write_stderr(&format!(
-                "Could not save connection for {}.\n",
-                provider_name(provider)
-            ));
-            false
+        match app.try_store(|store| store.save_connected(provider, true)) {
+            Ok(()) => true,
+            Err(reason) => {
+                app::report_unavailable(reason);
+                false
+            }
         }
     } else {
         false

@@ -1,5 +1,6 @@
 //! Shared start-up for CLI commands: storage, provider catalog, refresh service,
 //! schedules and clean shutdown of child process groups.
+use crate::output;
 use mms_dispatch::{Schedules, Sources};
 use mms_domain::{Permission, ProviderId, adapter::Adapter};
 use mms_providers::{Catalog, Claude, Codex, OpenCode, Search, Selected, StatusLine, SystemClock};
@@ -24,7 +25,7 @@ pub struct App {
     pub open_code: Arc<OpenCode>,
     pub refresher: Arc<Refresher>,
     pub schedules: Arc<Schedules>,
-    pub ledger: Ledger,
+    ledger: Ledger,
     pub clock: Arc<SystemClock>,
     interrupted: Arc<AtomicBool>,
 }
@@ -103,30 +104,15 @@ impl App {
         })
     }
 
-    pub fn setup(&self) -> Setup {
-        self.with_store(|store| store.setup()).unwrap_or_default()
-    }
-
     /// Reads setup state from the store without hiding storage errors.
     pub fn try_setup(&self) -> Result<Setup, Unavailable> {
         self.try_store(|store| store.setup())
     }
 
     /// Switches on saved connected providers (or just `only`) and waits for
-    /// their readings to finish.
-    pub fn resume(&self, only: Option<ProviderId>) {
-        let setup = self.setup();
-        self.resume_with(setup, only);
-    }
-
-    /// Like [`Self::resume`], but returns an error if the store cannot be read.
+    /// their readings to finish, returning an error if the store cannot be read.
     pub fn try_resume(&self, only: Option<ProviderId>) -> Result<(), Unavailable> {
         let setup = self.try_setup()?;
-        self.resume_with(setup, only);
-        Ok(())
-    }
-
-    fn resume_with(&self, setup: Setup, only: Option<ProviderId>) {
         let pendings: Vec<Pending> = setup
             .connections
             .into_iter()
@@ -137,13 +123,7 @@ impl App {
         for pending in pendings {
             pending.wait();
         }
-    }
-
-    pub fn with_store<T>(
-        &self,
-        work: impl FnOnce(&mut Store) -> mms_storage::Result<T>,
-    ) -> Option<T> {
-        self.try_store(work).ok()
+        Ok(())
     }
 
     /// Runs `work` against the store, surfacing any storage error.
@@ -196,8 +176,13 @@ fn install_interrupt(catalog: Arc<Catalog>, interrupted: Arc<AtomicBool>) {
     });
 }
 
-/// Human-readable reason and recovery step for a store that could not open.
-pub fn unavailable_message(reason: Unavailable) -> (&'static str, &'static str) {
+/// Writes the human-readable reason and recovery step for an unavailable store to stderr.
+pub fn report_unavailable(reason: Unavailable) {
+    let (why, recovery) = unavailable_message(reason);
+    output::write_stderr(&format!("{why} {recovery}\n"));
+}
+
+fn unavailable_message(reason: Unavailable) -> (&'static str, &'static str) {
     match reason {
         Unavailable::NewerVersion => (
             "Your data was saved by a newer version of MilkMySub.",

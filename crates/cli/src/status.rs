@@ -1,6 +1,6 @@
 //! `mms status`: formats connected subscriptions as text or JSON.
 use crate::{
-    app::App,
+    app::{self, App},
     format::{format_snapshot, problem_text, provider_cli_name, provider_name},
     output,
 };
@@ -9,21 +9,16 @@ use mms_refresh::Subscription;
 use std::fmt::Write;
 
 pub fn run(app: &App, provider: Option<ProviderId>, json: bool) -> i32 {
-    app.resume(provider);
+    if let Err(reason) = app.try_resume(provider) {
+        app::report_unavailable(reason);
+        return 1;
+    }
+    if app.interrupted() {
+        return 130;
+    }
     let view = app.refresher.subscriptions();
-    if json {
-        let mut text = match serde_json::to_string_pretty(&view) {
-            Ok(text) => text,
-            Err(err) => {
-                output::write_stderr(&format!("Could not serialize status: {err}\n"));
-                return 1;
-            }
-        };
-        text.push('\n');
-        if let Err(err) = output::write_stdout(&text) {
-            output::write_stderr(&format!("Could not write output: {err}\n"));
-            return 1;
-        }
+    let write_code = if json {
+        output::print_json(&view, "status")
     } else if view.subscriptions.is_empty() {
         let line = match provider {
             Some(id) => format!(
@@ -35,11 +30,7 @@ pub fn run(app: &App, provider: Option<ProviderId>, json: bool) -> i32 {
                 "No subscriptions connected. Run `mms connect` to connect a provider.\n".to_owned()
             }
         };
-        if let Err(err) = output::write_stdout(&line) {
-            output::write_stderr(&format!("Could not write output: {err}\n"));
-            return 1;
-        }
-        return 0;
+        return output::print_stdout(&line);
     } else {
         let now = app.clock.now();
         let zone = iana_time_zone::get_timezone().ok();
@@ -50,10 +41,10 @@ pub fn run(app: &App, provider: Option<ProviderId>, json: bool) -> i32 {
             }
             format_subscription(&mut out, sub, now, zone.as_deref());
         }
-        if let Err(err) = output::write_stdout(&out) {
-            output::write_stderr(&format!("Could not write output: {err}\n"));
-            return 1;
-        }
+        output::print_stdout(&out)
+    };
+    if write_code != 0 {
+        return write_code;
     }
 
     if view.subscriptions.iter().any(|s| s.problem.is_some()) {

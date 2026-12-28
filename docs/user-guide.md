@@ -103,6 +103,104 @@ If a later version is cleared for a provider, tasks run in this way:
 - It never runs a task again. Add the task again if you still need it.
 - To read the answer, select **Show result**. A model wrote this text, so check it before you use it. The app deletes the result after seven days. To change this, go to **Settings** → **Task queue**.
 
+## Use the command line
+
+`mms` runs in a terminal without opening the desktop window. Installing it from source needs Rust and Cargo. It does not need Node.js or WebKit.
+
+### Install `mms`
+
+From the repository root, run:
+
+```sh
+cargo install --locked --path crates/cli
+```
+
+Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
+
+### First setup
+
+1. Install at least one provider CLI and sign in with it. `mms` uses that sign-in and never asks for a password or token.
+2. Check which CLIs MilkMySub finds:
+
+   ```sh
+   mms providers
+   ```
+
+3. Connect every signed-in provider that answers:
+
+   ```sh
+   mms connect
+   ```
+
+   To connect only one provider, name it: `mms connect codex`.
+4. Read your connected subscriptions:
+
+   ```sh
+   mms status
+   ```
+
+5. For Claude Code limits, inspect and add the optional status line helper:
+
+   ```sh
+   mms status-line
+   mms status-line add
+   ```
+
+   `mms` previews the change to Claude Code's settings and asks before writing. It copies itself into the data folder as `cli-helper/milkmysub-status-line`, unless a desktop app helper already runs for this data folder. Running `mms status-line add` again after an update replaces that copy without changing Claude Code's settings.
+
+### Commands
+
+| Command | Example | What it does |
+| --- | --- | --- |
+| `providers` | `mms providers` | Lists providers, connection state and installed CLIs. |
+| `connect` | `mms connect codex` | Checks one provider (or all three) and connects those that answer. |
+| `disconnect` | `mms disconnect codex` | Stops MilkMySub from reading the provider. The CLI stays signed in and history stays. |
+| `use` | `mms use codex /path/to/codex --yes` | Picks a specific CLI executable. Paths outside known install folders ask first (or need `--yes`). |
+| `status-line` | `mms status-line remove` | Inspects, adds or removes the Claude Code status line helper. Removal also deletes the CLI helper copy. |
+| `status` | `mms status` | Reads connected providers and prints plans, usage and reset times. Name a provider to read only that one. |
+| `schedule` | `mms schedule` | Shows the pause state, saved schedules, next possible requests and unplanned subscriptions. Pass `--message` to include saved message text. |
+| `schedule set` | `mms schedule set codex --start 09:00 --end 18:00 --zone UTC --days mon-fri --break 12:00-13:00 --active-minutes 180 --reserve 15 --reminder on` | Creates or updates only the options you pass. Pass `--allowance ID-START` if a provider has more than one subscription. |
+| `schedule preview` | `mms schedule preview codex --active-minutes 180 --learn` | Previews workdays, calculated first resets, waiting times, local history (`--learn`) and dry-run checks without saving. |
+| `schedule skip` / `unskip` | `mms schedule skip codex` | Skips or restores the next planned request for one workday (`mms schedule unskip codex`). |
+| `schedule off` | `mms schedule off --all` | Switches automatic sending off for one subscription (`mms schedule off codex`) or all of them. |
+| `pause` / `resume` | `mms pause` | Pauses or resumes scheduling (`mms resume`). Automatic sending stays unavailable after `resume`. |
+| `suggest` | `mms suggest` | Names another connected subscription with confirmed capacity when a limit is used up. |
+| `activity` | `mms activity --provider codex --limit 10` | Shows recorded requests and blocked starts, newest first (20 by default). Reads no provider. Supports `--provider`, `--outcome`, `--from YYYY-MM-DD`, `--until YYYY-MM-DD` and `--limit`. |
+| `history` | `mms history` | Shows how many days usage readings are kept. Reads no provider. |
+| `history keep` | `mms history keep 14` | Sets how many days readings are kept (`0` stops recording). Shortening retention deletes older readings at once and asks first (or needs `--yes`). |
+| `history clear` | `mms history clear` | Deletes saved usage readings and blocked-start reasons while keeping schedules, settings, sign-ins, Activity requests, claimed reminders and queued tasks. Asks first (or needs `--yes`). |
+| `report` | `mms report --output diagnostics.txt` | Reads connected providers and prints or saves a diagnostics report without personal data. Refuses to overwrite an existing file without `--force`. |
+
+Pass `--help` after `mms` or any command to see all options.
+
+### Scripts and `--json`
+
+`status`, `providers`, `schedule`, `schedule preview`, `suggest` and `activity` accept `--json` for machine-readable output:
+
+```sh
+mms status codex --json
+mms activity --provider codex --outcome blocked --from 2026-01-01 --until 2026-12-31 --limit 10 --json
+```
+
+Commands that edit files or delete data (`use` for an unfamiliar path, `status-line add`, `status-line remove`, `history keep` with fewer days, `history clear`) refuse to run without a terminal unless you pass `--yes`.
+
+Exit codes:
+
+- `0`: command succeeded.
+- `1`: command failed, was cancelled or refused, or storage could not be read.
+- `2`: invalid arguments, options or dates.
+- `130`: stopped with Ctrl+C.
+
+Each `mms status` run reads the connected provider CLIs. If you call it from a script or status bar, do not run it more often than every five minutes.
+
+### Running alongside the desktop app
+
+`mms` and the desktop app share the same [data folder](#data-folders) and can run at the same time.
+
+- **Connections and CLI choices:** an open desktop app keeps its own connection list until it restarts.
+- **Pause and resume:** `mms pause` also holds in an open desktop app because the scheduler checks the saved pause before each start, though the window may show the old state until it restarts. `mms resume` does not unpause a paused open desktop app until you resume it there or restart it.
+- **Automatic sending and reminders:** automatic sending is locked for every provider. Reminders run only while the desktop app is open.
+
 ## What to know
 
 - **Automatic sending is not available.** It is locked for every provider. A saved schedule sends nothing.

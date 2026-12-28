@@ -1,11 +1,10 @@
 //! `mms schedule`, `mms pause`, and `mms resume` commands.
 use crate::{
     app::{self, App},
-    format::{provider_cli_name, provider_name},
+    format::{format_moment, provider_cli_name, provider_name},
     output,
     schedule_format::{
-        format_moment, format_next_after_save, format_preview, format_view, short_allowance_id,
-        subscription_name,
+        format_next_after_save, format_preview, format_view, short_allowance_id, subscription_name,
     },
 };
 use clap::{Args, ValueEnum};
@@ -90,23 +89,17 @@ impl EditArgs {
 }
 
 pub fn show(app: &App, show_message: bool, json: bool) -> i32 {
-    if let Some(code) = resume_connected(app) {
-        return code;
-    }
-    let view = app.schedules.view();
-    if !view.readable {
-        output::write_stderr(
-            "The saved schedules can't be read. Nothing is sent as long as they can't be read.\n",
-        );
-        return 1;
-    }
+    let view = match load_readable_view(app) {
+        Ok(view) => view,
+        Err(code) => return code,
+    };
     if json {
         return output::print_json(&view, "schedules");
     }
     let paused = match app.try_store(|store| store.preferences()) {
         Ok(prefs) => !prefs.scheduling,
         Err(reason) => {
-            report_unavailable(reason);
+            app::report_unavailable(reason);
             return 1;
         }
     };
@@ -317,31 +310,27 @@ pub fn set_paused(app: &App, pause: bool) -> i32 {
         store.set_preferences(&prefs)
     });
     if let Err(reason) = saved {
-        report_unavailable(reason);
+        app::report_unavailable(reason);
         return 1;
     }
+    // `send.rs` checks the saved pause before every start, so a saved pause
+    // also holds in an open desktop app; `resume` cannot clear an open app's
+    // own in-memory pause until resumed there or restarted.
     let text = if pause {
-        "Scheduling paused.\nNote: If the MilkMySub desktop app is open, it keeps its own pause until it is paused there.\n"
+        "Scheduling paused.\nNote: The pause also holds in an open MilkMySub desktop app, though its window may show the old state until it restarts.\n"
     } else {
-        "Scheduling resumed.\nAutomatic sending is still not available.\nNote: If the MilkMySub desktop app is open, it keeps its own pause until it is resumed there.\n"
+        "Scheduling resumed.\nAutomatic sending is still not available.\nNote: If the MilkMySub desktop app is open and paused, it stays paused until you resume it there or restart it.\n"
     };
     output::print_stdout(text)
 }
 
-fn resume_connected(app: &App) -> Option<i32> {
+fn load_readable_view(app: &App) -> Result<View, i32> {
     if let Err(reason) = app.try_resume(None) {
-        report_unavailable(reason);
-        return Some(1);
+        app::report_unavailable(reason);
+        return Err(1);
     }
     if app.interrupted() {
-        return Some(130);
-    }
-    None
-}
-
-fn load_readable_view(app: &App) -> Result<View, i32> {
-    if let Some(code) = resume_connected(app) {
-        return Err(code);
+        return Err(130);
     }
     let view = app.schedules.view();
     if !view.readable {
@@ -649,9 +638,4 @@ fn field_to_option(field: &str) -> String {
             }
         }
     }
-}
-
-fn report_unavailable(reason: mms_storage::Unavailable) {
-    let (why, recovery) = app::unavailable_message(reason);
-    output::write_stderr(&format!("{why} {recovery}\n"));
 }

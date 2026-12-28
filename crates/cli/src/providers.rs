@@ -1,8 +1,8 @@
 //! `mms providers` and `mms use`: discover installed CLIs and choose which one to run.
 use crate::{
-    app::App,
+    app::{self, App},
     format::{ALL_PROVIDERS, provider_name, unusable_text},
-    output::{self, Confirm},
+    output,
 };
 use mms_domain::ProviderId;
 use mms_providers::{Found, InstallPage, Problem as CliProblem, Selected, Status, Unusable};
@@ -15,7 +15,13 @@ use std::{
 };
 
 pub fn list(app: &App, json: bool) -> i32 {
-    let setup = app.setup();
+    let setup = match app.try_setup() {
+        Ok(setup) => setup,
+        Err(reason) => {
+            app::report_unavailable(reason);
+            return 1;
+        }
+    };
     let mut entries = Vec::with_capacity(ALL_PROVIDERS.len());
     for provider in ALL_PROVIDERS {
         if app.interrupted() {
@@ -40,19 +46,7 @@ pub fn list(app: &App, json: bool) -> i32 {
                 })
             })
             .collect();
-        let mut text = match serde_json::to_string_pretty(&payload) {
-            Ok(text) => text,
-            Err(err) => {
-                output::write_stderr(&format!("Could not serialize providers: {err}\n"));
-                return 1;
-            }
-        };
-        text.push('\n');
-        if let Err(err) = output::write_stdout(&text) {
-            output::write_stderr(&format!("Could not write output: {err}\n"));
-            return 1;
-        }
-        return 0;
+        return output::print_json(&payload, "providers");
     }
 
     let mut out = String::new();
@@ -78,11 +72,7 @@ pub fn list(app: &App, json: bool) -> i32 {
             format_installation(&mut out, idx + 1, found);
         }
     }
-    if let Err(err) = output::write_stdout(&out) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
-        return 1;
-    }
-    0
+    output::print_stdout(&out)
 }
 
 fn format_installation(out: &mut String, number: usize, found: &Found) {
@@ -149,23 +139,15 @@ pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: boo
                 found.resolved.display(),
                 provider_name(provider),
             );
-            if let Err(err) = output::write_stdout(&notice) {
-                output::write_stderr(&format!("Could not write output: {err}\n"));
+            if output::print_stdout(&notice) != 0 {
                 return 1;
             }
-            match output::confirm("Use this file?", yes) {
-                Confirm::Yes => {}
-                Confirm::NoTerminal => {
-                    output::write_stderr(&format!(
-                        "Refused: {} is outside the known install folders. Re-run in a terminal to confirm or pass --yes.\n",
-                        found.resolved.display()
-                    ));
-                    return 1;
-                }
-                Confirm::No => {
-                    let _ = output::write_stdout("Cancelled. Nothing was changed.\n");
-                    return 1;
-                }
+            let refusal = format!(
+                "Refused: {} is outside the known install folders. Re-run in a terminal to confirm or pass --yes.",
+                found.resolved.display()
+            );
+            if let Err(code) = output::require_confirm("Use this file?", &refusal, yes) {
+                return code;
             }
         }
         Status::Ready => {}
@@ -190,11 +172,8 @@ pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: boo
         path: path_str,
         confirmed: confirmed_str,
     };
-    if app
-        .with_store(|store| store.save_chosen(provider, &chosen))
-        .is_none()
-    {
-        output::write_stderr("Could not save choice to local storage.\n");
+    if let Err(reason) = app.try_store(|store| store.save_chosen(provider, &chosen)) {
+        app::report_unavailable(reason);
         return 1;
     }
 
@@ -207,11 +186,7 @@ pub fn use_installation(app: &App, provider: ProviderId, path: PathBuf, yes: boo
         let _ = writeln!(out, "Path: {}", found.path.display());
     }
     out.push_str(output::DESKTOP_APP_NOTE);
-    if let Err(err) = output::write_stdout(&out) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
-        return 1;
-    }
-    0
+    output::print_stdout(&out)
 }
 
 fn find_in_list(found: &[Found], path: &Path) -> Option<Found> {

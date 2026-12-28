@@ -116,6 +116,21 @@ fn status_line_add_and_remove_preserves_settings_and_helper_stores_sample() {
     assert!(after_add.contains("milkmysub-status-line"));
     assert!(after_add.contains("echo existing"));
 
+    // Replacing the helper copy with older bytes, then running `add` again,
+    // updates the copy without touching settings.json.
+    fs::write(&helper, b"old-helper").unwrap();
+    let update = run_mms(home.path(), &["status-line", "add"]);
+    assert!(
+        update.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&update.stderr)
+    );
+    assert!(
+        fs::read(&helper).unwrap() != b"old-helper"
+            && fs::read_to_string(&settings_file).unwrap() == after_add,
+        "add did not replace the helper copy without changing settings"
+    );
+
     // Connect Claude so `sign-in.json` exists for this sign-in and config folder.
     let connect = run_mms(home.path(), &["connect", "claude"]);
     assert!(
@@ -174,4 +189,5 @@ fn status_line_add_and_remove_preserves_settings_and_helper_stores_sample() {
         String::from_utf8_lossy(&remove.stderr)
     );
     assert_eq!(fs::read_to_string(&settings_file).unwrap(), original);
+    assert!(!helper.exists(), "remove did not delete the helper copy");
 }

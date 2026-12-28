@@ -1,8 +1,5 @@
 //! `mms status-line [add|remove] [--yes]`: inspect and manage the Claude Code status line helper.
-use crate::{
-    app::App,
-    output::{self, Confirm},
-};
+use crate::{app::App, output};
 use mms_providers::{Change, Installed, Manual, Refused, Setup};
 use std::fmt::Write;
 
@@ -58,33 +55,38 @@ fn show(setup: &Setup, other_runs: bool) -> i32 {
         );
     }
 
-    if let Err(err) = output::write_stdout(&out) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
-        return 1;
-    }
-    0
+    output::print_stdout(&out)
 }
 
 fn add(line: &mms_providers::StatusLine, setup: &Setup, other_runs: bool, yes: bool) -> i32 {
     if setup.installed == Installed::Yes {
-        let _ = output::write_stdout(&format!(
-            "Claude Code status line helper is already set up in {}. Nothing changed.\n",
-            setup.file
-        ));
-        return 0;
+        return match line.update_copy() {
+            Ok(true) => output::print_stdout(&format!(
+                "Updated the Claude Code status line helper copy. {} was not changed.\n",
+                setup.file
+            )),
+            Ok(false) => output::print_stdout(&format!(
+                "Claude Code status line helper is already set up in {}. Nothing changed.\n",
+                setup.file
+            )),
+            Err(_) => {
+                output::write_stderr(
+                    "The helper copy couldn't be updated. Check permissions and free space, then try again.\n",
+                );
+                1
+            }
+        };
     }
     if other_runs {
-        let _ = output::write_stdout(
+        return output::print_stdout(
             "A MilkMySub status line helper (such as the desktop app's) already runs and writes to this data folder. Nothing changed.\n",
         );
-        return 0;
     }
     if setup.installed == Installed::ByHand {
-        let _ = output::write_stdout(&format!(
+        return output::print_stdout(&format!(
             "MilkMySub's status line helper is already set up by hand in {}. Nothing changed.\n",
             setup.file
         ));
-        return 0;
     }
     if !setup.can_add {
         let mut err = String::new();
@@ -105,41 +107,21 @@ fn add(line: &mms_providers::StatusLine, setup: &Setup, other_runs: bool, yes: b
         return 1;
     }
 
-    let mut preview = String::new();
-    let _ = writeln!(preview, "File: {}", setup.file);
-    format_command(&mut preview, "Current command", setup.current.as_deref());
-    format_command(&mut preview, "After change", setup.with_helper.as_deref());
-    let _ = writeln!(
-        preview,
-        "The helper saves only the two rate-limit percentages, their reset times and observation times on this computer."
-    );
-    if let Err(err) = output::write_stdout(&preview) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
-        return 1;
-    }
-
-    match output::confirm("Apply this change?", yes) {
-        Confirm::Yes => {}
-        Confirm::NoTerminal => {
-            output::write_stderr(
-                "Refused: confirmation required to edit Claude Code settings. Re-run in a terminal or pass --yes.\n",
-            );
-            return 1;
-        }
-        Confirm::No => {
-            let _ = output::write_stdout("Cancelled. Nothing was changed.\n");
-            return 1;
-        }
+    if let Err(code) = confirm_change(
+        &setup.file,
+        setup.current.as_deref(),
+        setup.with_helper.as_deref(),
+        "The helper saves only the two rate-limit percentages, their reset times and observation times on this computer.",
+        yes,
+    ) {
+        return code;
     }
 
     match line.change(Change::Add, setup.shown) {
-        Ok(_) => {
-            let _ = output::write_stdout(&format!(
-                "Claude Code status line helper installed in {}.\nStart a new Claude Code session to collect limits.\n",
-                setup.file
-            ));
-            0
-        }
+        Ok(_) => output::print_stdout(&format!(
+            "Claude Code status line helper installed in {}.\nStart a new Claude Code session to collect limits.\n",
+            setup.file
+        )),
         Err(refused) => {
             output::write_stderr(&format!("{}\n", refused_text(refused)));
             1
@@ -149,10 +131,9 @@ fn add(line: &mms_providers::StatusLine, setup: &Setup, other_runs: bool, yes: b
 
 fn remove(line: &mms_providers::StatusLine, setup: &Setup, yes: bool) -> i32 {
     if setup.installed == Installed::No {
-        let _ = output::write_stdout(
+        return output::print_stdout(
             "Claude Code status line helper is not installed. Nothing changed.\n",
         );
-        return 0;
     }
     if setup.installed == Installed::ByHand {
         output::write_stderr(&format!(
@@ -178,50 +159,49 @@ fn remove(line: &mms_providers::StatusLine, setup: &Setup, yes: bool) -> i32 {
         return 1;
     }
 
-    let mut preview = String::new();
-    let _ = writeln!(preview, "File: {}", setup.file);
-    format_command(&mut preview, "Current command", setup.current.as_deref());
-    format_command(
-        &mut preview,
-        "After change",
+    if let Err(code) = confirm_change(
+        &setup.file,
+        setup.current.as_deref(),
         setup.without_helper.as_deref(),
-    );
-    let _ = writeln!(
-        preview,
-        "Saved Claude Code limit samples will also be deleted."
-    );
-    if let Err(err) = output::write_stdout(&preview) {
-        output::write_stderr(&format!("Could not write output: {err}\n"));
-        return 1;
-    }
-
-    match output::confirm("Apply this change?", yes) {
-        Confirm::Yes => {}
-        Confirm::NoTerminal => {
-            output::write_stderr(
-                "Refused: confirmation required to edit Claude Code settings. Re-run in a terminal or pass --yes.\n",
-            );
-            return 1;
-        }
-        Confirm::No => {
-            let _ = output::write_stdout("Cancelled. Nothing was changed.\n");
-            return 1;
-        }
+        "Saved Claude Code limit samples will also be deleted.",
+        yes,
+    ) {
+        return code;
     }
 
     match line.change(Change::Remove, setup.shown) {
-        Ok(_) => {
-            let _ = output::write_stdout(&format!(
-                "Claude Code status line helper removed from {}.\n",
-                setup.file
-            ));
-            0
-        }
+        Ok(_) => output::print_stdout(&format!(
+            "Claude Code status line helper removed from {}.\n",
+            setup.file
+        )),
         Err(refused) => {
             output::write_stderr(&format!("{}\n", refused_text(refused)));
             1
         }
     }
+}
+
+/// Prints the settings preview shared by `add` and `remove`, then asks for confirmation.
+fn confirm_change(
+    file: &str,
+    current: Option<&str>,
+    after: Option<&str>,
+    note: &str,
+    yes: bool,
+) -> Result<(), i32> {
+    let mut preview = String::new();
+    let _ = writeln!(preview, "File: {file}");
+    format_command(&mut preview, "Current command", current);
+    format_command(&mut preview, "After change", after);
+    let _ = writeln!(preview, "{note}");
+    if output::print_stdout(&preview) != 0 {
+        return Err(1);
+    }
+    output::require_confirm(
+        "Apply this change?",
+        "Refused: confirmation required to edit Claude Code settings. Re-run in a terminal or pass --yes.",
+        yes,
+    )
 }
 
 fn format_command(out: &mut String, label: &str, command: Option<&str>) {

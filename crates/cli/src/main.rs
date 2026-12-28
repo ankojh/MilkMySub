@@ -1,9 +1,12 @@
 //! Headless command-line interface for MilkMySub (`mms`).
+mod activity;
 mod app;
 mod connect;
 mod format;
+mod history;
 mod output;
 mod providers;
+mod report;
 mod schedule;
 mod schedule_format;
 mod status;
@@ -12,6 +15,7 @@ mod suggest;
 
 use clap::{Parser, Subcommand, ValueEnum, error::ErrorKind};
 use mms_domain::ProviderId;
+use mms_storage::{Filter, Outcome};
 use std::{
     env,
     path::{Path, PathBuf},
@@ -22,7 +26,7 @@ use std::{
 #[command(
     name = "mms",
     version,
-    about = "Read AI subscription usage and reset times from the terminal"
+    about = "Read AI subscription limits, plan schedules and inspect activity from the terminal"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -93,6 +97,41 @@ enum Command {
         /// Print the serialized Suggestions payload as JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Show recorded requests and blocked starts without reading providers
+    Activity {
+        /// Show only this provider
+        #[arg(long)]
+        provider: Option<ProviderArg>,
+        /// Show only this outcome
+        #[arg(long)]
+        outcome: Option<OutcomeArg>,
+        /// Show entries from this workday onward (YYYY-MM-DD)
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        from: Option<String>,
+        /// Show entries up to this workday (YYYY-MM-DD)
+        #[arg(long, value_name = "YYYY-MM-DD")]
+        until: Option<String>,
+        /// Maximum number of entries to show
+        #[arg(long, default_value_t = 20, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+        limit: u32,
+        /// Print the serialized Rows payload as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show or manage saved usage history without reading providers
+    History {
+        #[command(subcommand)]
+        action: Option<HistoryAction>,
+    },
+    /// Print or save a diagnostics report without personal data
+    Report {
+        /// Save the report to this file instead of printing it
+        #[arg(long, value_name = "FILE")]
+        output: Option<PathBuf>,
+        /// Overwrite the output file if it already exists
+        #[arg(long, requires = "output")]
+        force: bool,
     },
 }
 
@@ -171,6 +210,24 @@ enum ScheduleAction {
     },
 }
 
+#[derive(Subcommand)]
+enum HistoryAction {
+    /// Set how many days usage readings are kept (0 stops recording)
+    Keep {
+        /// Number of days to keep usage readings
+        days: u16,
+        /// Confirm deleting older readings at once without prompting
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Delete saved usage readings and blocked-start reasons
+    Clear {
+        /// Confirm clearing history without prompting
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
 #[derive(Clone, Copy, ValueEnum)]
 enum ProviderArg {
     Codex,
@@ -185,6 +242,31 @@ impl From<ProviderArg> for ProviderId {
             ProviderArg::Codex => Self::Codex,
             ProviderArg::Claude => Self::ClaudeCode,
             ProviderArg::OpenCode => Self::OpenCode,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum OutcomeArg {
+    Open,
+    Accepted,
+    Confirmed,
+    Uncertain,
+    Skipped,
+    Failed,
+    Blocked,
+}
+
+impl From<OutcomeArg> for Outcome {
+    fn from(arg: OutcomeArg) -> Self {
+        match arg {
+            OutcomeArg::Open => Self::Open,
+            OutcomeArg::Accepted => Self::Accepted,
+            OutcomeArg::Confirmed => Self::Confirmed,
+            OutcomeArg::Uncertain => Self::Uncertain,
+            OutcomeArg::Skipped => Self::Skipped,
+            OutcomeArg::Failed => Self::Failed,
+            OutcomeArg::Blocked => Self::Blocked,
         }
     }
 }
@@ -215,8 +297,7 @@ fn main() -> ExitCode {
             let rendered = err.render().to_string();
             match err.kind() {
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-                    let _ = output::write_stdout(&rendered);
-                    return ExitCode::SUCCESS;
+                    return ExitCode::from(output::print_stdout(&rendered) as u8);
                 }
                 _ => {
                     output::write_stderr(&rendered);
@@ -229,8 +310,7 @@ fn main() -> ExitCode {
     let app = match app::App::open() {
         Ok(app) => app,
         Err(reason) => {
-            let (why, recovery) = app::unavailable_message(reason);
-            output::write_stderr(&format!("{why} {recovery}\n"));
+            app::report_unavailable(reason);
             return ExitCode::from(1);
         }
     };
@@ -309,6 +389,28 @@ fn main() -> ExitCode {
         Command::Pause => schedule::set_paused(&app, true),
         Command::Resume => schedule::set_paused(&app, false),
         Command::Suggest { json } => suggest::run(&app, json),
+        Command::Activity {
+            provider,
+            outcome,
+            from,
+            until,
+            limit,
+            json,
+        } => {
+            let filter = Filter {
+                provider: provider.map(Into::into),
+                from,
+                until,
+                outcome: outcome.map(Into::into),
+            };
+            activity::run(&app, &filter, limit, json)
+        }
+        Command::History { action } => match action {
+            None => history::show(&app),
+            Some(HistoryAction::Keep { days, yes }) => history::keep(&app, days, yes),
+            Some(HistoryAction::Clear { yes }) => history::clear(&app, yes),
+        },
+        Command::Report { output, force } => report::run(&app, output.as_deref(), force),
     };
 
     app.shut_down();

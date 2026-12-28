@@ -1,6 +1,6 @@
 //! Human-readable formatting for schedule views, previews and dry-run checks.
-use crate::format::{format_local_time, provider_name};
-use mms_dispatch::{Check, Current, Day, Free, Learning, Moment, Preview, Subscription, View};
+use crate::format::{format_local_time, format_moment, provider_name};
+use mms_dispatch::{Check, Current, Day, Free, Learning, Preview, Subscription, View};
 use mms_domain::{AllowanceId, Field};
 use mms_scheduler::decide::Explanation;
 use std::fmt::Write;
@@ -562,14 +562,6 @@ fn unique_locked(sub: &Subscription) -> Vec<&Explanation> {
         }
     }
     found
-}
-
-pub fn format_moment(moment: &Moment, day: Option<&str>) -> String {
-    if day == Some(moment.date.as_str()) {
-        moment.time.clone()
-    } else {
-        format!("{} {}", moment.date, moment.time)
-    }
 }
 
 fn format_weekdays(days: [bool; 7]) -> String {

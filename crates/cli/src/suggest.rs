@@ -9,8 +9,7 @@ use std::fmt::Write;
 
 pub fn run(app: &App, json: bool) -> i32 {
     if let Err(reason) = app.try_resume(None) {
-        let (why, recovery) = app::unavailable_message(reason);
-        output::write_stderr(&format!("{why} {recovery}\n"));
+        app::report_unavailable(reason);
         return 1;
     }
     if app.interrupted() {
@@ -18,8 +17,7 @@ pub fn run(app: &App, json: bool) -> i32 {
     }
     // Check that plans can be read so an unreadable store isn't hidden as empty reserves.
     if let Err(reason) = app.try_store(|store| store.plans().map(|_| ())) {
-        let (why, recovery) = app::unavailable_message(reason);
-        output::write_stderr(&format!("{why} {recovery}\n"));
+        app::report_unavailable(reason);
         return 1;
     }
 

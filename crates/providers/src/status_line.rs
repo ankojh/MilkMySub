@@ -259,6 +259,17 @@ impl StatusLine {
         self.plan().0
     }
 
+    /// Replaces the kept CLI helper copy if the running binary differs from it.
+    /// Returns `Ok(true)` if the copy was replaced, `Ok(false)` if it already
+    /// matched or no copy is managed.
+    pub fn update_copy(&self) -> io::Result<bool> {
+        let _busy = self.lock();
+        let (Some(source), Some(app_data)) = (&self.copy_from, self.data.parent()) else {
+            return Ok(false);
+        };
+        keep_in(source, app_data, "cli-helper").map(|(_, replaced)| replaced)
+    }
+
     /// Only the change that `look` showed, and only if it still applies.
     pub fn change(&self, change: Change, shown: Uuid) -> Result<Setup, Refused> {
         let _busy = self.lock();
@@ -284,6 +295,12 @@ impl StatusLine {
         if change == Change::Remove {
             // Nothing adds limits any more. A check also clears leftovers.
             let _ = self.samples().clear();
+            if self.copy_from.is_some()
+                && let Some(helper) = &self.helper
+            {
+                // A running program can't be deleted on Windows, so never fail removal.
+                let _ = fs::remove_file(helper);
+            }
         }
         Ok(self.look())
     }
@@ -424,8 +441,8 @@ impl StatusLine {
 }
 
 /// Copies `helper` into `app_data/<subdir>/milkmysub-status-line` if missing
-/// or changed, preserving permissions.
-fn keep_in(helper: &Path, app_data: &Path, subdir: &str) -> io::Result<PathBuf> {
+/// or changed, preserving permissions. Also reports whether the copy changed.
+fn keep_in(helper: &Path, app_data: &Path, subdir: &str) -> io::Result<(PathBuf, bool)> {
     if !app_data.is_absolute() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -433,17 +450,17 @@ fn keep_in(helper: &Path, app_data: &Path, subdir: &str) -> io::Result<PathBuf> 
     let kept = folder.join(helper_file_name());
     let content = fs::read(helper)?;
     if fs::read(&kept).is_ok_and(|old| old == content) {
-        return Ok(kept);
+        return Ok((kept, false));
     }
     fs::create_dir_all(&folder)?;
     write(&kept, &content, Some(fs::metadata(helper)?.permissions()))?;
-    Ok(kept)
+    Ok((kept, true))
 }
 
 /// Copies the helper if this release has another one. After a failure an older
 /// copy still works, and without one the app reports a missing helper.
 fn keep(helper: &Path, app_data: &Path) -> PathBuf {
-    let _: io::Result<PathBuf> = keep_in(helper, app_data, "helper");
+    let _ = keep_in(helper, app_data, "helper");
     app_data.join("helper").join(helper_file_name())
 }
 

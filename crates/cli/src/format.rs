@@ -1,4 +1,5 @@
 //! Shared provider names, snapshot formatting and human-readable error texts.
+use mms_dispatch::Moment;
 use mms_domain::{
     Auth, Field, Freshness, Identity, Meter, Missing, Period, ProviderId, Reading, Scope, Snapshot,
     Unit, Usage, UtcInstant, adapter::AdapterError,
@@ -47,6 +48,14 @@ pub fn auth_name(auth: Auth) -> &'static str {
         Auth::Gateway => "Gateway",
         Auth::SignedOut => "Signed out",
         Auth::Other => "Other",
+    }
+}
+
+pub fn format_moment(moment: &Moment, day: Option<&str>) -> String {
+    if day == Some(moment.date.as_str()) {
+        moment.time.clone()
+    } else {
+        format!("{} {}", moment.date, moment.time)
     }
 }
 
