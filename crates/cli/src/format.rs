@@ -2,7 +2,7 @@
 use mms_dispatch::Moment;
 use mms_domain::{
     Auth, Field, Freshness, Identity, Meter, Missing, Period, ProviderId, Reading, Scope, Snapshot,
-    Unit, Usage, UtcInstant, adapter::AdapterError,
+    Source, Unit, Usage, UtcInstant, adapter::AdapterError,
 };
 use mms_providers::{InstallPage, Problem as CliProblem, Unusable};
 use mms_refresh::Problem;
@@ -48,6 +48,15 @@ pub fn auth_name(auth: Auth) -> &'static str {
         Auth::Gateway => "Gateway",
         Auth::SignedOut => "Signed out",
         Auth::Other => "Other",
+    }
+}
+
+pub fn source_name(source: &Field<Source>) -> &'static str {
+    match source {
+        Field::Known(Source::Cli) => "CLI",
+        Field::Known(Source::AppServer) => "App server",
+        Field::Known(Source::StatusLine) => "Status line",
+        Field::Missing(_) => "Source not reported",
     }
 }
 
@@ -134,7 +143,7 @@ fn format_meter(
     }
 }
 
-fn meter_label(meter: &Meter) -> String {
+pub fn meter_label(meter: &Meter) -> String {
     let base = match (&meter.period, &meter.duration_seconds) {
         (Field::Known(Period::Weekly), _) => "Weekly".to_owned(),
         (Field::Known(Period::Monthly), _) => "Monthly".to_owned(),
@@ -164,7 +173,7 @@ fn meter_label(meter: &Meter) -> String {
     }
 }
 
-fn meter_usage(reading: &Field<Reading>) -> String {
+pub fn meter_usage(reading: &Field<Reading>) -> String {
     match reading {
         Field::Known(Reading {
             usage: Usage::Percentage { used, .. },
@@ -226,6 +235,19 @@ pub fn format_local_time(at: UtcInstant, zone: Option<&str>) -> String {
     utc.format(format_utc).unwrap_or_else(|_| String::from(at))
 }
 
+/// Compact local clock for the live header.
+pub fn format_clock(now: UtcInstant, zone: Option<&str>) -> String {
+    let format_local = format_description!("[year]-[month]-[day] [hour]:[minute]");
+    let format_utc = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
+    if let Some(local) = zone.and_then(|z| mms_scheduler::local(z, now))
+        && let Ok(text) = local.format(format_local)
+    {
+        return text;
+    }
+    let utc: OffsetDateTime = now.value();
+    utc.format(format_utc).unwrap_or_else(|_| String::from(now))
+}
+
 fn format_duration(secs: u64) -> String {
     let days = secs / 86_400;
     let hours = (secs % 86_400) / 3_600;
@@ -242,7 +264,42 @@ fn format_duration(secs: u64) -> String {
     }
 }
 
-fn meter_freshness(freshness: &Freshness) -> Option<String> {
+/// Live countdown matching the desktop Overview: includes seconds under 24 hours.
+pub fn format_countdown(secs: u64) -> String {
+    let days = secs / 86_400;
+    let hours = (secs % 86_400) / 3_600;
+    let mins = (secs % 3_600) / 60;
+    let rem_secs = secs % 60;
+    if days > 0 {
+        format!("{days}d {hours}h {mins}m")
+    } else if hours > 0 {
+        format!("{hours}h {mins}m {rem_secs}s")
+    } else if mins > 0 {
+        format!("{mins}m {rem_secs}s")
+    } else {
+        format!("{rem_secs}s")
+    }
+}
+
+/// Human-readable reading age relative to `now`.
+pub fn format_age(observed_at: UtcInstant, now: UtcInstant) -> String {
+    let diff = (now.value() - observed_at.value()).whole_seconds();
+    if diff < 0 {
+        return "clock ahead (check system clock)".to_owned();
+    }
+    let secs = diff as u64;
+    if secs < 60 {
+        "just now".to_owned()
+    } else if secs < 3_600 {
+        format!("{}m ago", secs / 60)
+    } else if secs < 86_400 {
+        format!("{}h {}m ago", secs / 3_600, (secs % 3_600) / 60)
+    } else {
+        format!("{}d {}h ago", secs / 86_400, (secs % 86_400) / 3_600)
+    }
+}
+
+pub fn meter_freshness(freshness: &Freshness) -> Option<String> {
     match freshness {
         Freshness::Fresh => None,
         Freshness::Stale(reason) => {
@@ -266,7 +323,7 @@ pub fn text_field(field: &Field<String>) -> String {
     }
 }
 
-fn missing_reason(reason: Missing) -> &'static str {
+pub fn missing_reason(reason: Missing) -> &'static str {
     match reason {
         Missing::NotReported => "not reported",
         Missing::NotApplicable => "not applicable",
@@ -284,6 +341,49 @@ pub fn problem_text(problem: Problem) -> String {
             "Couldn't save this reading. Check local storage, then retry.".to_owned()
         }
         Problem::Provider(error) => adapter_error_text(error),
+    }
+}
+
+/// Problem description paired with a concrete next step for the live Overview.
+pub fn problem_with_next_step(provider: ProviderId, problem: Problem) -> (String, String) {
+    match problem {
+        Problem::NotSaved => (
+            "Couldn't save this reading.".to_owned(),
+            "Check local storage and free space, then press r to retry.".to_owned(),
+        ),
+        Problem::Provider(AdapterError::ExpiredLogin) => (
+            "Sign-in expired.".to_owned(),
+            format!("Run `{}`, then press r to retry.", login_command(provider)),
+        ),
+        Problem::Provider(AdapterError::Throttled { retry_after }) => (
+            adapter_error_text(AdapterError::Throttled { retry_after }),
+            "Wait until the provider allows checks again.".to_owned(),
+        ),
+        Problem::Provider(AdapterError::Offline) => (
+            "Offline.".to_owned(),
+            "Check your network connection, then press r to retry.".to_owned(),
+        ),
+        Problem::Provider(AdapterError::AccountChanged) => (
+            "Account changed while reading.".to_owned(),
+            format!(
+                "Check the sign-in with `mms connect {}`, then press r to retry.",
+                provider_cli_name(provider)
+            ),
+        ),
+        Problem::Provider(AdapterError::IncompatibleCli) => (
+            adapter_error_text(AdapterError::IncompatibleCli),
+            format!(
+                "Run `mms providers` to check {} installations.",
+                provider_name(provider)
+            ),
+        ),
+        Problem::Provider(other) => (
+            adapter_error_text(other),
+            format!(
+                "Press r to retry, or run `mms connect {}` to inspect the CLI.",
+                provider_cli_name(provider)
+            ),
+        ),
     }
 }
 

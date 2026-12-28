@@ -35,7 +35,7 @@ pub fn run(app: &App, filter: &Filter, limit: u32, json: bool) -> i32 {
         || filter.outcome.is_some()
         || filter.from.is_some()
         || filter.until.is_some();
-    let text = format_rows(&rows, filtered);
+    let text = format_rows(&rows, filtered, "More exist; pass --limit to see more.");
     output::print_stdout(&text)
 }
 
@@ -49,7 +49,7 @@ fn validate_date(flag: &str, value: Option<&str>) -> Result<(), String> {
         .map_err(|_| format!("{flag}: Invalid date `{raw}`. Use YYYY-MM-DD."))
 }
 
-fn format_rows(rows: &Rows, filtered: bool) -> String {
+pub fn format_rows(rows: &Rows, filtered: bool, more_hint: &str) -> String {
     if rows.rows.is_empty() {
         return if filtered {
             "Nothing matches this filter.\n".to_owned()
@@ -69,7 +69,7 @@ fn format_rows(rows: &Rows, filtered: bool) -> String {
     if rows.more {
         let _ = writeln!(
             out,
-            "\nThe newest {} are shown. More exist; pass --limit to see more.",
+            "\nThe newest {} are shown. {more_hint}",
             rows.rows.len()
         );
     }

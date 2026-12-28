@@ -2,7 +2,6 @@
 
 mod activity;
 mod controls;
-mod instance;
 mod login;
 mod queue;
 mod schedule;
@@ -17,7 +16,7 @@ use mms_providers::{
     Setup, StatusLine, SystemClock,
 };
 use mms_refresh::{Ledger, Refresher, Subscriptions};
-use mms_storage::{Store, Unavailable};
+use mms_storage::{Instance, Store, Unavailable};
 use serde::Serialize;
 use setup::{Connections, Outside};
 use std::{
@@ -257,7 +256,7 @@ fn outside(app: AppHandle) -> Outside {
 struct Stop(std::sync::mpsc::Sender<()>);
 
 /// Keep receiving focus requests even when periodic reads are suspended.
-fn keep_fresh<R: Runtime>(app: AppHandle<R>, instance: instance::Instance) {
+fn keep_fresh<R: Runtime>(app: AppHandle<R>, instance: Instance) {
     let (stop, stopped) = std::sync::mpsc::channel();
     app.manage(Stop(stop));
     app.manage(instance);
@@ -266,7 +265,7 @@ fn keep_fresh<R: Runtime>(app: AppHandle<R>, instance: instance::Instance) {
         while let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
             stopped.recv_timeout(Duration::from_millis(500))
         {
-            if app.state::<instance::Instance>().requested() {
+            if app.state::<Instance>().requested() {
                 controls::open(&app);
             }
             ticks += 1;
@@ -356,7 +355,7 @@ fn context<R: Runtime>() -> tauri::Context<R> {
 fn main() {
     // Resolve ownership before Tauri can open a second window or touch SQLite.
     let instance = match dirs::cache_dir()
-        .map(|dir| instance::Instance::acquire(&dir.join("com.ankojh.milkmysub")))
+        .map(|dir| Instance::acquire(&dir.join("com.ankojh.milkmysub")))
     {
         Some(Ok(None)) => return,
         Some(Ok(Some(owner))) => owner,

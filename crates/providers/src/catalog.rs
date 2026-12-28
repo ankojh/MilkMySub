@@ -287,6 +287,11 @@ impl Catalog {
         self.state().choices.insert(provider, choice);
     }
 
+    /// Drops a remembered choice when saved setup no longer names one.
+    pub fn clear_choice(&self, provider: ProviderId) {
+        self.state().choices.remove(&provider);
+    }
+
     /// Use this file for a provider. An unfamiliar one is refused until
     /// `confirmed` names the resolved path that the user was shown.
     pub fn choose(

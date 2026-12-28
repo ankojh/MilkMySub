@@ -1,9 +1,11 @@
-//! Headless command-line interface for MilkMySub (`mms`).
+//! Headless command-line interface and live terminal app for MilkMySub (`mms`).
 mod activity;
 mod app;
 mod connect;
+mod engine;
 mod format;
 mod history;
+mod live;
 mod output;
 mod providers;
 mod report;
@@ -12,20 +14,24 @@ mod schedule_format;
 mod status;
 mod suggest;
 
-use clap::{Parser, Subcommand, ValueEnum, error::ErrorKind};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use mms_domain::ProviderId;
 use mms_storage::{Filter, Outcome};
-use std::{path::PathBuf, process::ExitCode};
+use std::{
+    io::{self, IsTerminal},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 #[derive(Parser)]
 #[command(
     name = "mms",
     version,
-    about = "Read AI subscription limits, plan schedules and inspect activity from the terminal"
+    about = "Open MilkMySub in the terminal, or run one-shot status, schedule and activity commands"
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -267,6 +273,15 @@ fn main() -> ExitCode {
         }
     };
 
+    let Some(command) = cli.command else {
+        if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+            let help = Cli::command().render_help().to_string();
+            output::write_stderr(&help);
+            return ExitCode::from(2);
+        }
+        return ExitCode::from(live::run() as u8);
+    };
+
     let app = match app::App::open() {
         Ok(app) => app,
         Err(reason) => {
@@ -275,7 +290,7 @@ fn main() -> ExitCode {
         }
     };
 
-    let code = match cli.command {
+    let code = match command {
         Command::Status { provider, json } => status::run(&app, provider.map(Into::into), json),
         Command::Providers { json } => providers::list(&app, json),
         Command::Connect { provider } => connect::connect(&app, provider.map(Into::into)),

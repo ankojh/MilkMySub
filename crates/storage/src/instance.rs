@@ -1,4 +1,4 @@
-//! The OS releases this lock even on a crash. A second launch leaves a
+//! The OS releases this lock even on a crash. A second desktop launch leaves a
 //! coalesced focus request, including during startup or without a session bus.
 //! Neither process needs to open SQLite to communicate.
 use std::{
@@ -13,7 +13,19 @@ pub struct Instance {
 }
 
 impl Instance {
+    /// Takes the lock for the desktop app. When another copy already holds it,
+    /// leaves a `show-window` focus request so the running window comes forward.
     pub fn acquire(dir: &Path) -> io::Result<Option<Self>> {
+        Self::acquire_inner(dir, true)
+    }
+
+    /// Takes the same lock for the live CLI without leaving a `show-window`
+    /// request when another copy already holds it.
+    pub fn acquire_quiet(dir: &Path) -> io::Result<Option<Self>> {
+        Self::acquire_inner(dir, false)
+    }
+
+    fn acquire_inner(dir: &Path, request_focus: bool) -> io::Result<Option<Self>> {
         fs::create_dir_all(dir)?;
         let lock = File::options()
             .create(true)
@@ -24,10 +36,12 @@ impl Instance {
         match lock.try_lock() {
             Ok(()) => Ok(Some(Self { lock, request })),
             Err(fs::TryLockError::WouldBlock) => {
-                match File::create_new(request) {
-                    Ok(_) => (),
-                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
-                    Err(e) => return Err(e),
+                if request_focus {
+                    match File::create_new(request) {
+                        Ok(_) => (),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                        Err(e) => return Err(e),
+                    }
                 }
                 Ok(None)
             }

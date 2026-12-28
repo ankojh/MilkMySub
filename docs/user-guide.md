@@ -105,7 +105,39 @@ If a later version is cleared for a provider, tasks run in this way:
 
 ## Use the command line
 
-`mms` runs in a terminal without opening the desktop window. Installing it from source needs Rust and Cargo. It does not need Node.js or WebKit.
+`mms` runs as a live terminal app or as one-shot commands without opening the desktop window. Installing it from source needs Rust and Cargo. It does not need Node.js or WebKit.
+
+### Open `mms` as a running app
+
+Run `mms` with no subcommand in a terminal:
+
+```sh
+mms
+```
+
+While `mms` is open, it refreshes connected providers on the same schedule as the desktop app, checks your schedules and reminders, and updates the screen as readings and countdowns change. Scheduling and reminders run only while `mms` (or the desktop app) is open. Automatic sending stays locked by permission checks in this version.
+
+Keys inside `mms`:
+
+- `1`, `2`, `3`, `Tab`, `Shift+Tab`: switch between **Overview**, **Schedule** and **Activity**.
+- `Up`/`Down`, `j`/`k`, `PgUp`/`PgDn`, `Home`/`End`: scroll the current tab.
+- `r`: read all connected providers now.
+- `p`: pause or resume scheduling.
+- `d`: dismiss the oldest open reminder.
+- `?`: show or hide the key list.
+- `q` or `Ctrl+C`: stop the engine, end provider processes and restore the terminal.
+
+Reminders appear on every tab until dismissed and ring the terminal bell once per new notice. Set `NO_COLOR=1` to run without color.
+
+To keep `mms` running on a remote machine after you disconnect from SSH, open it inside `tmux`:
+
+```sh
+tmux new -s mms mms
+```
+
+Detach with `Ctrl+B` then `D`, and return later with `tmux attach -t mms`.
+
+Running `mms` with no subcommand outside a terminal (for example in a pipe or cron job) prints help to stderr and exits with `2`.
 
 ### Install `mms`
 
@@ -133,18 +165,19 @@ Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
    ```
 
    To connect only one provider, name it: `mms connect codex`.
-4. Read your connected subscriptions:
+4. Open the live terminal app:
 
    ```sh
-   mms status
+   mms
    ```
 
-   Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
+   Or run `mms status` for a one-shot snapshot. Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
 
 ### Commands
 
 | Command | Example | What it does |
 | --- | --- | --- |
+| *(no command)* | `mms` | Opens the live terminal app (Overview, Schedule, Activity) and runs periodic checks and reminders while open. |
 | `providers` | `mms providers` | Lists providers, connection state and installed CLIs. |
 | `connect` | `mms connect codex` | Checks one provider (or all three) and connects those that answer. |
 | `disconnect` | `mms disconnect codex` | Stops MilkMySub from reading the provider. The CLI stays signed in and history stays. |
@@ -178,20 +211,21 @@ Commands that edit files or delete data (`use` for an unfamiliar path, `history 
 
 Exit codes:
 
-- `0`: command succeeded.
-- `1`: command failed, was cancelled or refused, or storage could not be read.
-- `2`: invalid arguments, options or dates.
-- `130`: stopped with Ctrl+C.
+- `0`: command succeeded, or live `mms` quit cleanly.
+- `1`: command failed, was cancelled or refused, storage could not be read, or another running MilkMySub already holds the lock.
+- `2`: invalid arguments, options or dates, or `mms` with no command run without a terminal.
+- `130`: one-shot command stopped with Ctrl+C.
 
 Each `mms status` run reads the connected provider CLIs. If you call it from a script or status bar, do not run it more often than every five minutes.
 
 ### Running alongside the desktop app
 
-`mms` and the desktop app share the same [data folder](#data-folders) and can run at the same time.
+Live `mms` and the desktop app share the same [data folder](#data-folders) and single-instance lock, so only one running app may be open at a time.
 
-- **Connections and CLI choices:** an open desktop app keeps its own connection list until it restarts.
-- **Pause and resume:** `mms pause` also holds in an open desktop app because the scheduler checks the saved pause before each start, though the window may show the old state until it restarts. `mms resume` does not unpause a paused open desktop app until you resume it there or restart it.
-- **Automatic sending and reminders:** automatic sending is locked for every provider. Reminders run only while the desktop app is open.
+- **One running copy:** if the desktop app (or another live `mms`) is already open, starting `mms` prints a short notice and exits with `1` without bringing the desktop window forward. Quit one before opening the other.
+- **One-shot commands while live `mms` is open:** one-shot commands (`mms pause`, `mms resume`, `mms connect`, `mms disconnect`, `mms use`, `mms schedule set`, `mms status`, `mms activity`) take no instance lock and run anytime. Changes they save take effect in an open live `mms` within a few seconds.
+- **One-shot commands while the desktop app is open:** an open desktop app keeps its own connection list until it restarts. `mms pause` still holds in an open desktop app because the scheduler checks the saved pause before each start, though the window may show the old state until it restarts; `mms resume` does not unpause a paused open desktop app until you resume it there or restart it.
+- **Automatic sending and reminders:** automatic sending is locked for every provider. Reminders run only while either live `mms` or the desktop app is open.
 
 ## What to know
 

@@ -31,7 +31,7 @@ pub fn run(app: &App, json: bool) -> i32 {
     output::print_stdout(&text)
 }
 
-fn format_suggestions(suggestions: &Suggestions, zone: Option<&str>) -> String {
+pub fn format_suggestions(suggestions: &Suggestions, zone: Option<&str>) -> String {
     if suggestions.waiting.is_empty() {
         return "No connected subscription has a used-up limit right now.\n".to_owned();
     }

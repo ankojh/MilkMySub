@@ -4,10 +4,10 @@ use crate::output;
 use mms_dispatch::{Schedules, Sources};
 use mms_domain::{Permission, ProviderId, adapter::Adapter};
 use mms_providers::{Catalog, Claude, Codex, OpenCode, Search, Selected, StatusLine, SystemClock};
-use mms_refresh::{Ledger, Pending, Refresher};
+use mms_refresh::{Ledger, Pending, Refresher, Subscriptions};
 use mms_storage::{Chosen, Setup, Store, Unavailable};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -15,8 +15,21 @@ use std::{
 };
 
 /// Matches `identifier` in `src-tauri/tauri.conf.json`, so the CLI and desktop
-/// app share one data folder.
+/// app share one data folder and one instance lock folder.
 const APP_ID: &str = "com.ankojh.milkmysub";
+
+/// Shared core services constructed for both one-shot commands and the live engine.
+pub struct Runtime {
+    pub catalog: Arc<Catalog>,
+    pub codex: Arc<Codex>,
+    pub claude: Arc<Claude>,
+    pub open_code: Arc<OpenCode>,
+    pub adapters: Vec<(ProviderId, Arc<dyn Adapter>)>,
+    pub refresher: Arc<Refresher>,
+    pub schedules: Arc<Schedules>,
+    pub ledger: Ledger,
+    pub clock: Arc<SystemClock>,
+}
 
 pub struct App {
     pub catalog: Arc<Catalog>,
@@ -46,60 +59,107 @@ pub fn data_dir() -> Result<PathBuf, Unavailable> {
         .ok_or(Unavailable::Inaccessible)
 }
 
+/// Where MilkMySub keeps its single-instance lock, matching the desktop app.
+pub fn cache_dir() -> Result<PathBuf, Unavailable> {
+    #[cfg(all(windows, debug_assertions))]
+    if let Some(dir) = std::env::var_os("LOCALAPPDATA").filter(|d| !d.is_empty()) {
+        let dir = PathBuf::from(dir);
+        if dir.is_absolute() {
+            return Ok(dir.join(APP_ID));
+        }
+    }
+    dirs::cache_dir()
+        .map(|dir| dir.join(APP_ID))
+        .ok_or(Unavailable::Inaccessible)
+}
+
+/// System IANA time zone, if available.
+pub fn system_zone() -> Option<String> {
+    iana_time_zone::get_timezone().ok()
+}
+
+/// Reads the saved pause preference from the ledger. `None` when the store
+/// cannot be read, which counts as paused.
+pub fn read_paused(ledger: &Ledger) -> Option<bool> {
+    let ledger = ledger.lock().unwrap_or_else(|e| e.into_inner());
+    let prefs = ledger.as_ref().ok()?.preferences().ok()?;
+    Some(!prefs.scheduling)
+}
+
+/// Opens the store, creates the provider catalog, adapters, refresher and
+/// schedules, and restores saved CLI choices. Does not install any signal
+/// handler or read any provider.
+pub fn build_runtime(
+    dir: &Path,
+    publish: impl Fn(Subscriptions) + Send + Sync + 'static,
+) -> Result<(Runtime, Setup), Unavailable> {
+    let mut store = Store::open(dir).map_err(Unavailable::from)?;
+    // Expired samples are harmless. The next launch retries cleanup.
+    let _ = store.cleanup_now();
+    let setup = store.setup().map_err(Unavailable::from)?;
+    let ledger: Ledger = Arc::new(Mutex::new(Ok(store)));
+
+    let catalog = Arc::new(Catalog::new(Search::system()));
+    let clock = Arc::new(SystemClock);
+    let status_line = StatusLine::system(dir, false);
+    let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
+    let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
+    let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));
+    let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![
+        (ProviderId::Codex, codex.clone()),
+        (ProviderId::ClaudeCode, claude.clone()),
+        (ProviderId::OpenCode, open_code.clone()),
+    ];
+    let refresher = Refresher::new(adapters.clone(), ledger.clone(), clock.clone(), publish);
+
+    let paused_ledger = ledger.clone();
+    let schedules = Arc::new(Schedules::new(Sources {
+        refresher: refresher.clone(),
+        adapters: adapters.clone(),
+        ledger: ledger.clone(),
+        clock: clock.clone(),
+        paused: Box::new(move || read_paused(&paused_ledger)),
+        zone: Box::new(system_zone),
+        permission: Permission::of,
+        evidence: mms_providers::start_evidence,
+    }));
+
+    restore_choices(&catalog, &setup);
+
+    Ok((
+        Runtime {
+            catalog,
+            codex,
+            claude,
+            open_code,
+            adapters,
+            refresher,
+            schedules,
+            ledger,
+            clock,
+        },
+        setup,
+    ))
+}
+
 impl App {
     /// Opens the shared store, builds the provider adapters, restores saved
     /// CLI choices and installs the Ctrl+C handler. Does not read any provider.
     pub fn open() -> Result<Self, Unavailable> {
         let dir = data_dir()?;
-        let mut store = Store::open(&dir).map_err(Unavailable::from)?;
-        // Expired samples are harmless. The next launch retries cleanup.
-        let _ = store.cleanup_now();
-        let setup = store.setup().map_err(Unavailable::from)?;
-        let ledger: Ledger = Arc::new(Mutex::new(Ok(store)));
-
-        let catalog = Arc::new(Catalog::new(Search::system()));
+        let (runtime, _) = build_runtime(&dir, |_| {})?;
         let interrupted = Arc::new(AtomicBool::new(false));
-        install_interrupt(catalog.clone(), interrupted.clone());
-
-        let clock = Arc::new(SystemClock);
-        let status_line = StatusLine::system(&dir, false);
-        let codex = Arc::new(Codex::new(catalog.clone(), clock.clone()));
-        let claude = Arc::new(Claude::new(catalog.clone(), clock.clone(), status_line));
-        let open_code = Arc::new(OpenCode::new(catalog.clone(), clock.clone()));
-        let adapters: Vec<(ProviderId, Arc<dyn Adapter>)> = vec![
-            (ProviderId::Codex, codex.clone()),
-            (ProviderId::ClaudeCode, claude.clone()),
-            (ProviderId::OpenCode, open_code.clone()),
-        ];
-        let refresher = Refresher::new(adapters.clone(), ledger.clone(), clock.clone(), |_| {});
-
-        let paused_ledger = ledger.clone();
-        let schedules = Arc::new(Schedules::new(Sources {
-            refresher: refresher.clone(),
-            adapters,
-            ledger: ledger.clone(),
-            clock: clock.clone(),
-            paused: Box::new(move || {
-                let ledger = paused_ledger.lock().unwrap_or_else(|e| e.into_inner());
-                let prefs = ledger.as_ref().ok()?.preferences().ok()?;
-                Some(!prefs.scheduling)
-            }),
-            zone: Box::new(|| iana_time_zone::get_timezone().ok()),
-            permission: Permission::of,
-            evidence: mms_providers::start_evidence,
-        }));
-
-        restore_choices(&catalog, &setup);
+        install_interrupt(runtime.catalog.clone(), interrupted.clone());
 
         Ok(Self {
-            catalog,
-            codex,
-            claude,
-            open_code,
-            refresher,
-            schedules,
-            ledger,
-            clock,
+            catalog: runtime.catalog,
+            codex: runtime.codex,
+            claude: runtime.claude,
+            open_code: runtime.open_code,
+            refresher: runtime.refresher,
+            schedules: runtime.schedules,
+            ledger: runtime.ledger,
+            clock: runtime.clock,
             interrupted,
         })
     }
@@ -154,7 +214,7 @@ impl Drop for App {
     }
 }
 
-fn restore_choices(catalog: &Catalog, setup: &Setup) {
+pub fn restore_choices(catalog: &Catalog, setup: &Setup) {
     for decided in &setup.connections {
         if let Some(Chosen { path, confirmed }) = &decided.chosen {
             let selected = Selected {

@@ -1,6 +1,7 @@
 //! Local storage. Errors never grant permission to dispatch.
 mod activity;
 mod history;
+mod instance;
 mod jobs;
 mod ledger;
 mod links;
@@ -9,6 +10,7 @@ mod queue;
 mod setup;
 pub use activity::*;
 pub use history::History;
+pub use instance::Instance;
 pub use jobs::{MAX_RESULT, Run, TaskResult};
 pub use ledger::*;
 pub use links::PoolUse;

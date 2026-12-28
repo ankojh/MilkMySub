@@ -9,7 +9,8 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
-ctrlc = "3"
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
+ctrlc = { version = "3", features = ["termination"] }
 dirs = "6"
 iana-time-zone = "0.1"
 mms-dispatch = { path = "../dispatch" }
@@ -18,6 +19,7 @@ mms-providers = { path = "../providers" }
 mms-refresh = { path = "../refresh" }
 mms-scheduler = { path = "../scheduler" }
 mms-storage = { path = "../storage" }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm_0_29"] }
 serde = "1"
 serde_json = "1"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
