@@ -127,6 +127,7 @@ impl SetupSnapshot {
 /// Plain, owned data snapshot consumed by the drawing thread.
 #[derive(Clone)]
 pub struct LiveData {
+    pub queue: Option<mms_dispatch::QueueView>,
     pub subscriptions: Subscriptions,
     pub schedule_view: View,
     pub suggestions: Suggestions,
@@ -150,6 +151,10 @@ pub enum SaveReportResult {
 
 /// Messages sent from the background engine worker to the UI thread.
 pub enum EngineEvent {
+    QueueDone {
+        request_id: u64,
+        result: Result<super::QueueReply, Refused>,
+    },
     Data(Box<LiveData>),
     Note(String),
     ProviderChanged(ProviderId),
@@ -215,10 +220,14 @@ pub enum EngineEvent {
 
 /// Commands sent from the UI thread or internal callbacks to the worker.
 pub enum EngineCommand {
+    Queue {
+        request_id: u64,
+        op: super::QueueOp,
+    },
     RefreshView,
     RefreshAll,
     TogglePause,
-    DismissOldestNotice,
+    DismissNotice(u64),
     FinishSetup,
     CheckProvider {
         explicit: bool,

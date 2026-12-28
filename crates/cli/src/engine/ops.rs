@@ -14,6 +14,11 @@ use std::{io, thread};
 impl Worker {
     pub(crate) fn handle_op(&mut self, cmd: EngineCommand, refresh_view: &mut bool) {
         match cmd {
+            EngineCommand::Queue { request_id, op } => self.queue_op(request_id, op),
+            EngineCommand::DismissNotice(number) => {
+                self.reminders.dismiss(number);
+                *refresh_view = true;
+            }
             EngineCommand::FinishSetup => {
                 match app::with_ledger(&self.ledger, |store| store.finish_setup()) {
                     Ok(()) => self.last_setup.finished = true,
@@ -317,8 +322,38 @@ impl Worker {
             EngineCommand::RefreshView
             | EngineCommand::RefreshAll
             | EngineCommand::TogglePause
-            | EngineCommand::DismissOldestNotice
             | EngineCommand::Stop => {}
+        }
+    }
+
+    // Passive and failed reads can return the same expired reading.
+    // Request at most one refresh per reset, grouping meters by provider.
+    pub(super) fn refresh_expired(&mut self, readings: &mms_refresh::Subscriptions) {
+        use mms_domain::{Field, Freshness, Missing};
+        for sub in &readings.subscriptions {
+            let Some(snapshot) = &sub.snapshot else {
+                continue;
+            };
+            let Field::Known(pools) = &snapshot.pools else {
+                continue;
+            };
+            let mut expired = false;
+            for pool in pools {
+                let Field::Known(meters) = &pool.meters else {
+                    continue;
+                };
+                for meter in meters {
+                    if meter.freshness == Freshness::Stale(Missing::Expired)
+                        && let Field::Known(at) = meter.reset_at
+                        && self.refreshed_resets.insert(meter.id, at) != Some(at)
+                    {
+                        expired = true;
+                    }
+                }
+            }
+            if expired {
+                drop(self.refresher.refresh(sub.provider));
+            }
         }
     }
 

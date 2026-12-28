@@ -15,7 +15,7 @@ use mms_providers::{Answer, Checked, Evidence, InstallPage, Listed, NoLimits, Un
 
 use std::fmt::Write;
 
-use crate::provider_checks::{ProviderCheck, check_provider_raw, save_connection};
+use crate::provider_checks::{ProviderCheck, check_provider_raw, listed_names, save_connection};
 
 pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
     let targets: &[ProviderId] = match &provider {
@@ -46,24 +46,20 @@ pub fn connect(app: &App, provider: Option<ProviderId>) -> i32 {
         } else {
             false
         };
-        let connected = match check {
-            ProviderCheck::Codex(checked) => {
-                format_codex(&mut out, Ok((checked, connected)), now, zone.as_deref())
-            }
+        match check {
+            ProviderCheck::Codex(checked) => format_codex(&mut out, checked, now, zone.as_deref()),
 
             ProviderCheck::Claude(checked) => {
-                format_claude(&mut out, Ok((checked, connected)), now, zone.as_deref())
+                format_claude(&mut out, checked, now, zone.as_deref())
             }
 
-            ProviderCheck::OpenCode(checked) => {
-                format_opencode(&mut out, Ok((checked, connected)), zone.as_deref())
-            }
+            ProviderCheck::OpenCode(checked) => format_opencode(&mut out, checked),
 
             ProviderCheck::Paused(again) => {
                 write_paused(&mut out, id, again, zone.as_deref());
-                false
+                continue;
             }
-        };
+        }
         if connected {
             connected_count += 1;
         }
@@ -173,17 +169,10 @@ fn write_sign_in_and_plan(out: &mut String, snapshot: &Snapshot, show_account: b
 
 fn format_codex(
     out: &mut String,
-    result: Result<(Checked<AdapterError>, bool), UtcInstant>,
+    checked: Checked<AdapterError>,
     now: UtcInstant,
     zone: Option<&str>,
-) -> bool {
-    let Ok((checked, connected)) = result else {
-        let Err(again_at) = result else {
-            unreachable!()
-        };
-        write_paused(out, ProviderId::Codex, again_at, zone);
-        return false;
-    };
+) {
     write_header(out, ProviderId::Codex, &checked);
     match &checked.answer {
         Answer::NoCli(reason) => write_no_cli(out, ProviderId::Codex, *reason),
@@ -229,22 +218,14 @@ fn format_codex(
             }
         },
     }
-    connected
 }
 
 fn format_claude(
     out: &mut String,
-    result: Result<(Checked<NoLimits>, bool), UtcInstant>,
+    checked: Checked<NoLimits>,
     now: UtcInstant,
     zone: Option<&str>,
-) -> bool {
-    let Ok((checked, connected)) = result else {
-        let Err(again_at) = result else {
-            unreachable!()
-        };
-        write_paused(out, ProviderId::ClaudeCode, again_at, zone);
-        return false;
-    };
+) {
     write_header(out, ProviderId::ClaudeCode, &checked);
     match &checked.answer {
         Answer::NoCli(reason) => write_no_cli(out, ProviderId::ClaudeCode, *reason),
@@ -290,7 +271,6 @@ fn format_claude(
             }
         },
     }
-    connected
 }
 
 fn write_claude_no_limits(out: &mut String, reason: NoLimits) {
@@ -343,18 +323,7 @@ fn write_claude_no_limits(out: &mut String, reason: NoLimits) {
     }
 }
 
-fn format_opencode(
-    out: &mut String,
-    result: Result<(Checked<Listed>, bool), UtcInstant>,
-    zone: Option<&str>,
-) -> bool {
-    let Ok((checked, connected)) = result else {
-        let Err(again_at) = result else {
-            unreachable!()
-        };
-        write_paused(out, ProviderId::OpenCode, again_at, zone);
-        return false;
-    };
+fn format_opencode(out: &mut String, checked: Checked<Listed>) {
     write_header(out, ProviderId::OpenCode, &checked);
     match &checked.answer {
         Answer::NoCli(reason) => write_no_cli(out, ProviderId::OpenCode, *reason),
@@ -363,15 +332,7 @@ fn format_opencode(
         }
         Answer::Read { limits_problem, .. } => match limits_problem {
             Some(listed) => {
-                let mut names: Vec<&str> = Vec::new();
-                if listed.go {
-                    names.push("OpenCode Go");
-                }
-                if listed.zen {
-                    names.push("OpenCode Zen");
-                }
-                names.extend(listed.others.iter().map(String::as_str));
-                let _ = writeln!(out, "  Providers set up: {}", names.join(", "));
+                let _ = writeln!(out, "  Providers set up: {}", listed_names(listed));
                 if listed.go {
                     let _ = writeln!(out, "  Limits: Not available from the OpenCode CLI.");
                     let _ = writeln!(out, "  Next step: {}", checked.limits.instead);
@@ -391,5 +352,4 @@ fn format_opencode(
             }
         },
     }
-    connected
 }

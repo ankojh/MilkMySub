@@ -1,6 +1,6 @@
 //! Provider checks shared by setup and the command line.
 use crate::format::{
-    adapter_error_text, format_local_time, login_command, provider_name, unusable_text,
+    adapter_error_text, auth_name, format_local_time, login_command, provider_name, unusable_text,
 };
 use mms_domain::{
     Auth, Field, ProviderId, Snapshot, UtcInstant,
@@ -207,14 +207,6 @@ pub fn summarize_check(
             ),
             Answer::Read { limits_problem, .. } => match limits_problem {
                 Some(listed) => {
-                    let mut names: Vec<&str> = Vec::new();
-                    if listed.go {
-                        names.push("OpenCode Go");
-                    }
-                    if listed.zen {
-                        names.push("OpenCode Zen");
-                    }
-                    names.extend(listed.others.iter().map(String::as_str));
                     let next_step = if listed.go {
                         Some(format!(
                             "Limits not available from CLI. {}",
@@ -227,7 +219,7 @@ pub fn summarize_check(
                     };
                     CheckSummary {
                         version: checked.version.clone(),
-                        headline: format!("Providers set up: {}", names.join(", ")),
+                        headline: format!("Providers set up: {}", listed_names(listed)),
                         next_step,
                     }
                 }
@@ -246,6 +238,9 @@ pub fn summarize_check(
 
 fn connected_headline(snapshot: &Snapshot) -> String {
     let mut parts = Vec::new();
+    if let Field::Known(auth) = snapshot.auth {
+        parts.push(auth_name(auth));
+    }
     if let Field::Known(plan) = &snapshot.plan
         && !plan.is_empty()
     {
@@ -335,4 +330,16 @@ fn claude_no_limits_short(reason: NoLimits) -> String {
             "MilkMySub could not write to its data folder to store limits.".to_owned()
         }
     }
+}
+
+pub fn listed_names(listed: &Listed) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    if listed.go {
+        names.push("OpenCode Go");
+    }
+    if listed.zen {
+        names.push("OpenCode Zen");
+    }
+    names.extend(listed.others.iter().map(String::as_str));
+    names.join(", ")
 }

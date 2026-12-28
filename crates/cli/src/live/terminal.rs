@@ -324,6 +324,14 @@ fn run_loop(
                     if !initialized && !matches!(key.code, KeyCode::Char('q' | 'c')) {
                         continue;
                     }
+                    // A press may arrive before the resize notification.
+                    if ui.tab == Tab::Queue
+                        && key.code == KeyCode::Char('a')
+                        && terminal.size()? != terminal.get_frame().area().as_size()
+                    {
+                        ui.queue.reset_review();
+                        dirty = true;
+                    }
                     let mut cmds = Vec::new();
                     let mut new_note = None;
                     if ui.note.take().is_some() {
@@ -349,6 +357,7 @@ fn run_loop(
                     }
                 }
                 Ok(Event::Resize(_, _)) => {
+                    ui.queue.reset_review();
                     dirty = true;
                 }
                 Ok(_) => {}

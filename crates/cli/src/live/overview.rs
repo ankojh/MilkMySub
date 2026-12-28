@@ -2,8 +2,8 @@
 use crate::{
     engine::LiveData,
     format::{
-        format_age, format_clock, format_countdown, format_moment_with_zone, login_command,
-        meter_freshness, meter_label, meter_usage, missing_reason, problem_with_next_step,
+        format_age, format_clock, format_moment_with_zone, login_command, meter_freshness,
+        meter_label, meter_reset, meter_usage, missing_reason, problem_with_next_step,
         provider_name, source_name,
     },
     live::text::{Theme, display_width, sanitize, sanitize_lines, truncate_width, wrap_line},
@@ -11,7 +11,8 @@ use crate::{
     suggest,
 };
 use mms_domain::{
-    Auth, Field, Freshness, Identity, Meter, Pool, Reading, Snapshot, Usage, UtcInstant,
+    Auth, Field, Freshness, Identity, Meter, Pool, Reading, Rule, Scope, Snapshot, Usage,
+    UtcInstant, Window,
 };
 use mms_refresh::Subscription as RefreshSub;
 use ratatui::{
@@ -103,17 +104,23 @@ pub fn build_overview(
     if !data.notices.is_empty() {
         lines.push(Line::raw(""));
         lines.push(Line::styled(
-            "Open reminders (press d to dismiss oldest)",
+            "Open reminders (←→ select · d dismiss shown reminder)",
             theme.notice(),
         ));
-        for notice in &data.notices {
+        for (idx, notice) in data.notices.iter().enumerate() {
             let when = sanitize(&format_moment_with_zone(
                 &notice.at,
                 &notice.zone,
                 data.zone.as_deref(),
             ));
             let text = sanitize(&notice.text);
-            let line = format!("  {when}  {text} {}", notice.instead);
+            let provider = provider_name(notice.provider);
+            let account = sanitize(&crate::format::text_field(&notice.label));
+            let line = format!(
+                "  {}. {provider} · {account} · {when}  {text} {}",
+                idx + 1,
+                notice.instead
+            );
             for wrapped in wrap_line(&line, width) {
                 lines.push(Line::raw(wrapped));
             }
@@ -327,7 +334,10 @@ fn push_meter(
         format!("{raw_label}{}", " ".repeat(pad))
     };
 
-    let stale = !matches!(meter.freshness, Freshness::Fresh);
+    let stale = !matches!(meter.freshness, Freshness::Fresh)
+        || matches!(meter.reset_at, Field::Known(at) if at.value() <= now.value());
+    let mut exhausted = meter.window() == Window::Exhausted;
+    let mut left = "Remaining capacity not reported".to_owned();
     let mut row1: Vec<Span<'static>> = vec![
         Span::raw(indent.to_owned()),
         Span::styled(label_display, Style::default()),
@@ -351,13 +361,24 @@ fn push_meter(
                 format!(" {pct:>4.1}% used")
             };
             row1.push(Span::raw(pct_label));
-            if pct >= 100.0 {
-                row1.push(Span::styled(" [EXHAUSTED]", theme.alert()));
-            } else if pct >= 85.0 {
+            left = format!("{:.1}% remaining", 100.0 - pct);
+            exhausted |= pct >= 100.0;
+            if !stale && !exhausted && pct >= 85.0 {
                 row1.push(Span::styled(" [HIGH]", theme.warn()));
             }
         }
         other => {
+            if let Field::Known(Reading {
+                usage: Usage::Native { units, .. },
+                ..
+            }) = other
+                && let Field::Known(limit) = units.limit
+            {
+                left = format!(
+                    "{} remaining",
+                    (limit.value() - units.used.value()).max(0.0)
+                );
+            }
             let text = sanitize(&meter_usage(other));
             let avail = width.saturating_sub(indent.len() + label_col + 1);
             row1.push(Span::styled(truncate_width(&text, avail), theme.muted()));
@@ -369,21 +390,54 @@ fn push_meter(
     }
     lines.push(Line::from(row1));
 
-    let reset_text = format_live_reset(&meter.reset_at, now, zone);
+    if stale {
+        left = "Current capacity unknown".into();
+    } else if exhausted {
+        left = "Exhausted. Further use may draw on paid credits.".into();
+    }
+    let scope = match &meter.scope {
+        Field::Known(Scope::Account) => "Account".to_owned(),
+        Field::Known(Scope::Workspace) => "Workspace".to_owned(),
+        Field::Known(Scope::Shared) => "Shared".to_owned(),
+        Field::Known(Scope::ModelGroup(name)) => format!("Model group {}", sanitize(name)),
+        Field::Missing(_) => "Scope not reported".into(),
+    };
+    let rule = match meter.rule {
+        Field::Known(Rule::FirstUse) => "First use",
+        Field::Known(Rule::Fixed) => "Fixed",
+        Field::Known(Rule::Rolling) => "Rolling",
+        _ => "Reset rule not reported",
+    };
+    let seen = match meter.observed_at {
+        Field::Known(at) => format_clock(at, zone),
+        _ => "unknown time".into(),
+    };
+    let reset_text = meter_reset(&meter.reset_at, now, zone, true);
     let detail = match meter_freshness(&meter.freshness) {
         Some(note) => format!("{reset_text} · {}", sanitize(&note)),
         None => reset_text,
     };
     let sub_indent = format!("{indent}{}", " ".repeat(label_col + 1));
-    let full_detail = format!("{sub_indent}{detail}");
-    let style = if matches!(meter.reset_at, Field::Known(at) if at.value() <= now.value()) || stale
-    {
-        theme.warn()
-    } else {
-        theme.muted()
-    };
-    for wrapped in wrap_line(&full_detail, width) {
-        lines.push(Line::styled(wrapped, style));
+    for (text, style) in [
+        (
+            format!("{scope} · {left}"),
+            if exhausted && !stale {
+                theme.alert()
+            } else {
+                theme.muted()
+            },
+        ),
+        (detail, if stale { theme.warn() } else { theme.muted() }),
+        (
+            format!("{rule} · {} · Supplied {seen}", source_name(&meter.source)),
+            theme.muted(),
+        ),
+    ] {
+        lines.extend(
+            wrap_line(&format!("{sub_indent}{text}"), width)
+                .into_iter()
+                .map(|s| Line::styled(s, style)),
+        );
     }
 }
 
@@ -399,22 +453,6 @@ fn short_freshness_tag(freshness: &Freshness) -> Option<&'static str> {
         Freshness::Fresh => None,
         Freshness::Stale(_) => Some("STALE"),
         Freshness::Unavailable(_) => Some("UNAVAILABLE"),
-    }
-}
-
-fn format_live_reset(reset_at: &Field<UtcInstant>, now: UtcInstant, zone: Option<&str>) -> String {
-    let Field::Known(at) = *reset_at else {
-        let Field::Missing(reason) = *reset_at else {
-            unreachable!()
-        };
-        return format!("reset missing ({})", missing_reason(reason));
-    };
-    let clock = sanitize(&format_clock(at, zone));
-    let left_secs = (at.value() - now.value()).whole_seconds();
-    if left_secs > 0 {
-        format!("resets {clock} (in {})", format_countdown(left_secs as u64))
-    } else {
-        format!("reset due {clock}")
     }
 }
 

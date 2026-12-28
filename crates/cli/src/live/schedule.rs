@@ -8,8 +8,8 @@ use crate::{
         text::{Theme, sanitize, wrap_line},
     },
     schedule_format::{
-        format_reminder, format_weekdays, join_list, no_next_request_reason, saved_status,
-        short_allowance_id, subscription_name, unique_locked,
+        format_obstacles, format_reminder, format_weekdays, join_list, no_next_request_reason,
+        saved_status, shares_provider, short_allowance_id, subscription_name, unique_locked,
     },
 };
 use crossterm::event::{KeyCode, KeyEvent};
@@ -126,7 +126,7 @@ impl ScheduleState {
                     pool: Some(sub.pool),
                 })
             }
-            KeyCode::Char('O') if !subs.is_empty() => {
+            KeyCode::Char('O') => {
                 *handled = true;
                 Some(EngineCommand::DisableSchedule { pool: None })
             }
@@ -145,7 +145,7 @@ impl ScheduleState {
         }
         let subs = &data.schedule_view.subscriptions;
         let Some(sub) = subs.get(self.selected) else {
-            return vec![("4", "settings")];
+            return vec![("4", "settings"), ("O", "off all")];
         };
         let mut hints = Vec::new();
         if subs.len() > 1 {
@@ -298,14 +298,7 @@ fn push_subscription_card(
         },
     ));
 
-    let shares_provider = sub.uses.iter().any(|u| {
-        all_subs
-            .iter()
-            .filter(|other| other.uses.iter().any(|ou| ou.provider == u.provider))
-            .count()
-            > 1
-    });
-    if shares_provider {
+    if shares_provider(sub, all_subs) {
         lines.push(Line::styled(
             format!(
                 "  Allowance: {}",
@@ -471,5 +464,14 @@ fn push_subscription_card(
             format!("  Skipped: {skipped} (press s to restore)"),
             theme.warn(),
         ));
+    }
+    let mut obstacles = String::new();
+    format_obstacles(&mut obstacles, saved);
+    for text in obstacles.lines() {
+        lines.extend(
+            wrap_line(&sanitize(text), width)
+                .into_iter()
+                .map(|s| Line::styled(s, theme.muted())),
+        );
     }
 }

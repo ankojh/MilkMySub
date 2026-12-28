@@ -179,7 +179,7 @@ pub fn outcome_text(outcome: Outcome) -> &'static str {
     }
 }
 
-fn task_text(task: TaskKind) -> &'static str {
+pub fn task_text(task: TaskKind) -> &'static str {
     match task {
         TaskKind::ReviewDiff => "Review a diff",
         TaskKind::SummarizeReport => "Summarize a test report",

@@ -9,6 +9,7 @@ use crate::{
     live::{
         activity::ActivityState,
         overview,
+        queue::QueueState,
         schedule::ScheduleState,
         settings::SettingsState,
         text::{Theme, display_width, sanitize, truncate_width, wrap_line},
@@ -33,14 +34,16 @@ pub enum Tab {
     Schedule,
     Activity,
     Settings,
+    Queue,
 }
 
 impl Tab {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Overview,
         Self::Schedule,
         Self::Activity,
         Self::Settings,
+        Self::Queue,
     ];
 
     pub fn index(self) -> usize {
@@ -49,6 +52,7 @@ impl Tab {
             Self::Schedule => 1,
             Self::Activity => 2,
             Self::Settings => 3,
+            Self::Queue => 4,
         }
     }
 
@@ -58,6 +62,7 @@ impl Tab {
             Self::Schedule => "Schedule",
             Self::Activity => "Activity",
             Self::Settings => "Settings",
+            Self::Queue => "Queue",
         }
     }
 
@@ -72,11 +77,13 @@ impl Tab {
 
 pub struct UiState {
     pub tab: Tab,
-    scroll: [u16; 4],
+    scroll: [u16; Tab::ALL.len()],
     pub show_help: bool,
     pub note: Option<String>,
+    pub notice: Option<u64>,
     pub page_height: u16,
     max_scroll: u16,
+    pub queue: QueueState,
     pub schedule: ScheduleState,
     pub activity: ActivityState,
     pub settings: SettingsState,
@@ -86,11 +93,13 @@ impl Default for UiState {
     fn default() -> Self {
         Self {
             tab: Tab::Overview,
-            scroll: [0; 4],
+            scroll: [0; Tab::ALL.len()],
             show_help: false,
             note: None,
+            notice: None,
             page_height: 18,
             max_scroll: 0,
+            queue: QueueState::default(),
             schedule: ScheduleState::default(),
             activity: ActivityState::default(),
             settings: SettingsState::default(),
@@ -99,8 +108,16 @@ impl Default for UiState {
 }
 
 impl UiState {
+    pub fn notice_index(&self, data: &LiveData) -> usize {
+        data.notices
+            .iter()
+            .position(|n| Some(n.number) == self.notice)
+            .unwrap_or(0)
+    }
+
     pub fn blocks_global_shortcuts(&self) -> bool {
         self.show_help
+            || (self.tab == Tab::Queue && self.queue.busy())
             || (self.tab == Tab::Schedule && self.schedule.is_editing())
             || (self.tab == Tab::Activity && self.activity.editing_filter)
             || (self.tab == Tab::Settings && self.settings.has_popup())
@@ -144,6 +161,7 @@ pub fn draw(
 ) {
     let area = frame.area();
     if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+        ui.queue.reset_review();
         draw_too_small(frame, area, theme);
         return;
     }
@@ -184,7 +202,7 @@ pub fn draw(
         draw_divider(frame, divider_area, theme);
     }
     if let Some(area) = notice_area {
-        draw_notice_strip(frame, area, data, theme);
+        draw_notice_strip(frame, area, data, ui.notice_index(data), theme);
     }
 
     if ui.tab == Tab::Schedule
@@ -196,9 +214,15 @@ pub fn draw(
         ui.schedule.draw_popups(frame, area, theme);
         return;
     }
+    if ui.tab == Tab::Queue && ui.queue.draw_review(frame, content_area, data, theme) {
+        draw_tabs(frame, tabs_area, ui, 0, 0, 0, theme);
+        draw_footer(frame, footer_area, data, ui, theme);
+        return;
+    }
     let width = usize::from(content_area.width);
     let (lines, focus_range) = match ui.tab {
         Tab::Overview => (overview::build_overview(data, now, width, theme), None),
+        Tab::Queue => ui.queue.build_lines(data, width, theme),
         Tab::Schedule => ui.schedule.build_lines(data, width, theme),
         Tab::Activity => ui.activity.build_lines(data, width, theme),
         Tab::Settings => {
@@ -237,6 +261,7 @@ pub fn draw(
     draw_footer(frame, footer_area, data, ui, theme);
 
     match ui.tab {
+        Tab::Queue => ui.queue.draw_popups(frame, area, theme),
         Tab::Schedule => ui.schedule.draw_popups(frame, area, theme),
         Tab::Activity => {
             if let Some(dialog) = &mut ui.activity.discard {
@@ -360,33 +385,39 @@ fn draw_divider(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
     frame.render_widget(Paragraph::new(Line::styled(rule, theme.border())), area);
 }
 
-fn draw_notice_strip(frame: &mut Frame<'_>, area: Rect, data: &LiveData, theme: Theme) {
-    let Some(oldest) = data.notices.first() else {
+fn draw_notice_strip(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    data: &LiveData,
+    index: usize,
+    theme: Theme,
+) {
+    let Some(notice) = data.notices.get(index) else {
         return;
     };
     let count = data.notices.len();
     let prefix = if count > 1 {
-        format!("Reminder (1/{count}): ")
+        format!("←→ Reminder ({}/{count}): ", index + 1)
     } else {
         "Reminder: ".to_owned()
     };
-    let action = match oldest.event {
+    let action = match notice.event {
         Remind::Start => "send first message",
         Remind::Reset => "limit resets",
         Remind::SignIn => "sign in again",
         Remind::Blocked => "send manually (blocked)",
     };
     let zone_suffix = match data.zone.as_deref() {
-        Some(sys) if !oldest.zone.is_empty() && sys != oldest.zone => {
-            format!(" {}", sanitize(&oldest.zone))
+        Some(sys) if !notice.zone.is_empty() && sys != notice.zone => {
+            format!(" {}", sanitize(&notice.zone))
         }
-        None if !oldest.zone.is_empty() => format!(" {}", sanitize(&oldest.zone)),
+        None if !notice.zone.is_empty() => format!(" {}", sanitize(&notice.zone)),
         _ => String::new(),
     };
     let summary = format!(
         "{} · {action} {}{zone_suffix}",
-        provider_name(oldest.provider),
-        sanitize(&oldest.at.time),
+        provider_name(notice.provider),
+        sanitize(&notice.at.time),
     );
     let mut spans = Vec::new();
     if display_width(&prefix) + display_width(&summary) <= usize::from(area.width) {
@@ -406,6 +437,7 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, data: &LiveData, ui: &UiState,
             Tab::Schedule => ui.schedule.footer_hints(data),
             Tab::Activity => ui.activity.footer_hints(data),
             Tab::Settings => ui.settings.footer_hints(data),
+            Tab::Queue => ui.queue.hints(data),
             Tab::Overview => vec![("?", "help"), ("q", "quit")],
         }
     } else {
@@ -415,10 +447,11 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, data: &LiveData, ui: &UiState,
             "pause"
         };
         let mut hints: Vec<(&str, &str)> = match ui.tab {
-            Tab::Overview => vec![("1-4/Tab", "tabs"), ("r", "refresh"), ("p", pause_label)],
+            Tab::Overview => vec![("1-5/Tab", "tabs"), ("r", "refresh"), ("p", pause_label)],
             Tab::Schedule => ui.schedule.footer_hints(data),
             Tab::Activity => ui.activity.footer_hints(data),
             Tab::Settings => ui.settings.footer_hints(data),
+            Tab::Queue => ui.queue.hints(data),
         };
         if !data.notices.is_empty() {
             hints.retain(|(key, _)| *key != "O");
@@ -451,19 +484,22 @@ fn draw_footer(frame: &mut Frame<'_>, area: Rect, data: &LiveData, ui: &UiState,
 
 fn draw_help_popup(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
     let popup_w = area.width.clamp(38, 72);
-    let popup_h = area.height.clamp(12, 18);
+    let popup_h = area.height.clamp(12, 22);
     let x = area.x + (area.width.saturating_sub(popup_w)) / 2;
     let y = area.y + (area.height.saturating_sub(popup_h)) / 2;
     let rect = Rect::new(x, y, popup_w, popup_h);
 
-    let rows: [(&str, &str); 13] = [
-        ("1 / 2 / 3 / 4", "Overview, Schedule, Activity, Settings"),
+    let rows: [(&str, &str); 18] = [
+        (
+            "1 / 2 / 3 / 4 / 5",
+            "Overview, Schedule, Activity, Settings, Queue",
+        ),
         ("Tab / Shift+Tab", "Next / previous tab (or field in forms)"),
         ("Up/Down, j/k", "Scroll or move selection"),
         ("PgUp / PgDn", "Scroll half a page (and preview in forms)"),
         ("r", "Read all connected providers now"),
         ("p", "Pause or resume scheduling"),
-        ("d", "Dismiss oldest open reminder"),
+        ("←→ / d", "Overview: select reminder / dismiss shown"),
         (
             "Schedule tab",
             "Enter edit · s skip/restore · o/O off · m message",
@@ -473,6 +509,11 @@ fn draw_help_popup(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
             "Settings tab",
             "c connect/check · x disconnect · u choose CLI",
         ),
+        ("Queue tab", "t switch queue · l limits · n new task"),
+        ("↑↓ / Enter", "Select task / review text · PgUp/Dn scroll"),
+        ("K / J", "Move up / down · e edit · f replace file"),
+        ("Space / x / D", "Pause or resume / stop / remove with data"),
+        ("a / v / X", "Approve at end / show result / delete result"),
         ("Esc", "Go back (asks before discarding edits)"),
         ("?", "Show or hide this help"),
         ("q / Ctrl+C", "Quit (letters type inside text fields)"),
@@ -496,7 +537,11 @@ fn draw_help_popup(frame: &mut Frame<'_>, area: Rect, theme: Theme) {
 
     frame.render_widget(Clear, rect);
     let block = Block::default()
-        .title(" Keys ")
+        .title(concat!(
+            " Keys · MilkMySub v",
+            env!("CARGO_PKG_VERSION"),
+            " "
+        ))
         .borders(Borders::ALL)
         .border_style(theme.border());
     frame.render_widget(Paragraph::new(lines).block(block), rect);

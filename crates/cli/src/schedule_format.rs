@@ -95,14 +95,7 @@ fn format_subscription(
 ) {
     let _ = writeln!(out, "{}", subscription_name(sub));
 
-    let shares_provider = sub.uses.iter().any(|u| {
-        all_subs
-            .iter()
-            .filter(|other| other.uses.iter().any(|ou| ou.provider == u.provider))
-            .count()
-            > 1
-    });
-    if shares_provider {
+    if shares_provider(sub, all_subs) {
         let _ = writeln!(
             out,
             "  Allowance: {}",
@@ -243,6 +236,10 @@ fn format_saved_details(
         let _ = writeln!(out, "  Skipped: {skipped}");
     }
 
+    format_obstacles(out, saved);
+}
+
+pub fn format_obstacles(out: &mut String, saved: &Current) {
     if !saved.enabled {
         if !saved.obstacles.is_empty() {
             let _ = writeln!(out, "  Automatic sending unavailable:");
@@ -624,4 +621,12 @@ pub fn join_list(parts: &[&str]) -> String {
         [only] => (*only).to_owned(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
+}
+
+pub fn shares_provider(sub: &Subscription, all_subs: &[&Subscription]) -> bool {
+    sub.uses.iter().any(|u| {
+        all_subs.iter().any(|other| {
+            other.pool != sub.pool && other.uses.iter().any(|ou| ou.provider == u.provider)
+        })
+    })
 }

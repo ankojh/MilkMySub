@@ -150,7 +150,7 @@ fn format_meter(
 ) {
     let label = meter_label(meter);
     let usage = meter_usage(&meter.reading);
-    let reset = meter_reset(&meter.reset_at, now, zone);
+    let reset = meter_reset(&meter.reset_at, now, zone, false);
     let freshness = meter_freshness(&meter.freshness);
     match freshness {
         Some(note) => {
@@ -221,19 +221,24 @@ pub fn meter_usage(reading: &Field<Reading>) -> String {
     }
 }
 
-fn meter_reset(reset_at: &Field<UtcInstant>, now: UtcInstant, zone: Option<&str>) -> String {
+pub fn meter_reset(
+    reset_at: &Field<UtcInstant>,
+    now: UtcInstant,
+    zone: Option<&str>,
+    live: bool,
+) -> String {
     let Field::Known(at) = *reset_at else {
         let Field::Missing(reason) = *reset_at else {
             unreachable!()
         };
         return format!("reset missing ({})", missing_reason(reason));
     };
-    let time_text = format_local_time(at, zone);
+    let time_text = local_time(at, zone, !live);
     let left_secs = (at.value() - now.value()).whole_seconds();
     if left_secs > 0 {
         format!(
             "resets {time_text} (in {})",
-            format_duration(left_secs as u64)
+            format_duration(left_secs as u64, live)
         )
     } else {
         format!("reset due {time_text}")
@@ -241,9 +246,21 @@ fn meter_reset(reset_at: &Field<UtcInstant>, now: UtcInstant, zone: Option<&str>
 }
 
 pub fn format_local_time(at: UtcInstant, zone: Option<&str>) -> String {
-    let format_local = format_description!(
-        "[year]-[month]-[day] [hour]:[minute] [offset_hour sign:mandatory]:[offset_minute]"
-    );
+    local_time(at, zone, true)
+}
+
+pub fn format_clock(at: UtcInstant, zone: Option<&str>) -> String {
+    local_time(at, zone, false)
+}
+
+fn local_time(at: UtcInstant, zone: Option<&str>, offset: bool) -> String {
+    let format_local = if offset {
+        format_description!(
+            "[year]-[month]-[day] [hour]:[minute] [offset_hour sign:mandatory]:[offset_minute]"
+        )
+    } else {
+        format_description!("[year]-[month]-[day] [hour]:[minute]")
+    };
     let format_utc = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
     if let Some(local) = zone.and_then(|z| mms_scheduler::local(z, at))
         && let Ok(text) = local.format(format_local)
@@ -254,37 +271,12 @@ pub fn format_local_time(at: UtcInstant, zone: Option<&str>) -> String {
     utc.format(format_utc).unwrap_or_else(|_| String::from(at))
 }
 
-/// Compact local clock for the live header.
-pub fn format_clock(now: UtcInstant, zone: Option<&str>) -> String {
-    let format_local = format_description!("[year]-[month]-[day] [hour]:[minute]");
-    let format_utc = format_description!("[year]-[month]-[day] [hour]:[minute] UTC");
-    if let Some(local) = zone.and_then(|z| mms_scheduler::local(z, now))
-        && let Ok(text) = local.format(format_local)
-    {
-        return text;
-    }
-    let utc: OffsetDateTime = now.value();
-    utc.format(format_utc).unwrap_or_else(|_| String::from(now))
-}
-
-fn format_duration(secs: u64) -> String {
-    let days = secs / 86_400;
-    let hours = (secs % 86_400) / 3_600;
-    let mins = (secs % 3_600) / 60;
-    let rem_secs = secs % 60;
-    if days > 0 {
-        format!("{days}d {hours}h {mins}m")
-    } else if hours > 0 {
-        format!("{hours}h {mins}m")
-    } else if mins > 0 {
-        format!("{mins}m")
+fn format_duration(secs: u64, live: bool) -> String {
+    let seconds = if live {
+        format!(" {}s", secs % 60)
     } else {
-        format!("{rem_secs}s")
-    }
-}
-
-/// Live countdown matching the desktop Overview: includes seconds under 24 hours.
-pub fn format_countdown(secs: u64) -> String {
+        String::new()
+    };
     let days = secs / 86_400;
     let hours = (secs % 86_400) / 3_600;
     let mins = (secs % 3_600) / 60;
@@ -292,9 +284,9 @@ pub fn format_countdown(secs: u64) -> String {
     if days > 0 {
         format!("{days}d {hours}h {mins}m")
     } else if hours > 0 {
-        format!("{hours}h {mins}m {rem_secs}s")
+        format!("{hours}h {mins}m{seconds}")
     } else if mins > 0 {
-        format!("{mins}m {rem_secs}s")
+        format!("{mins}m{seconds}")
     } else {
         format!("{rem_secs}s")
     }

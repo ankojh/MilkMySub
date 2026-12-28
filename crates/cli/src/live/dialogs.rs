@@ -28,6 +28,20 @@ pub fn draw_centered_popup(frame: &mut Frame<'_>, area: Rect, max_w: u16, max_h:
     rect
 }
 
+fn dialog_lines(body: &str, inner_w: usize) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = Vec::new();
+    for raw in sanitize_lines(body) {
+        if raw.is_empty() {
+            lines.push(Line::raw(""));
+        } else {
+            for wrapped in wrap_line(&raw, inner_w) {
+                lines.push(Line::raw(format!(" {wrapped}")));
+            }
+        }
+    }
+    lines
+}
+
 /// Confirmation always starts on the safe cancel button.
 #[derive(Clone, Debug)]
 pub struct ConfirmDialog {
@@ -98,16 +112,7 @@ impl ConfirmDialog {
     pub fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, theme: Theme) {
         let rect = draw_centered_popup(frame, area, 72, 16);
         let inner_w = usize::from(rect.width.saturating_sub(4)).max(1);
-        let mut lines: Vec<Line<'static>> = Vec::new();
-        for raw in sanitize_lines(&self.body) {
-            if raw.is_empty() {
-                lines.push(Line::raw(""));
-            } else {
-                for wrapped in wrap_line(&raw, inner_w) {
-                    lines.push(Line::raw(format!(" {wrapped}")));
-                }
-            }
-        }
+        let mut lines = dialog_lines(&self.body, inner_w);
         lines.push(Line::raw(""));
         let confirm_style = if self.focus_confirm {
             theme.button_focused()
@@ -250,9 +255,9 @@ impl PathDialog {
 pub struct TextViewerDialog {
     pub title: String,
     pub text: String,
-    pub scroll: u16,
-    pub max_scroll: u16,
-    pub page_height: u16,
+    pub scroll: usize,
+    pub max_scroll: usize,
+    pub page_height: usize,
     pub action_hint: Option<String>,
 }
 
@@ -272,34 +277,39 @@ impl TextViewerDialog {
         }
     }
 
-    pub fn scroll_by(&mut self, delta: i32) {
-        let cur = i32::from(self.scroll);
-        self.scroll = (cur + delta).clamp(0, i32::from(self.max_scroll)) as u16;
+    pub fn scroll_key(&mut self, code: KeyCode) {
+        match code {
+            KeyCode::Up | KeyCode::Char('k') => self.scroll_by(-1),
+            KeyCode::Down | KeyCode::Char('j') => self.scroll_by(1),
+            KeyCode::PageUp => self.scroll_by(-((self.page_height / 2).max(1) as isize)),
+            KeyCode::PageDown => self.scroll_by((self.page_height / 2).max(1) as isize),
+            KeyCode::Home => self.scroll = 0,
+            KeyCode::End => self.scroll = self.max_scroll,
+            _ => {}
+        }
+    }
+
+    fn scroll_by(&mut self, delta: isize) {
+        self.scroll = self
+            .scroll
+            .saturating_add_signed(delta)
+            .min(self.max_scroll);
     }
 
     pub fn draw(&mut self, frame: &mut Frame<'_>, area: Rect, theme: Theme) {
         let rect = draw_centered_popup(frame, area, 76, area.height.saturating_sub(2).max(12));
         let inner_w = usize::from(rect.width.saturating_sub(4)).max(10);
-        let inner_h = usize::from(rect.height.saturating_sub(4)).max(3);
+        let inner_h = usize::from(rect.height.saturating_sub(3)).max(3);
 
-        let mut lines: Vec<Line<'static>> = Vec::new();
-        for raw in sanitize_lines(&self.text) {
-            if raw.is_empty() {
-                lines.push(Line::raw(""));
-            } else {
-                for wrapped in wrap_line(&raw, inner_w) {
-                    lines.push(Line::raw(format!(" {wrapped}")));
-                }
-            }
-        }
+        let lines = dialog_lines(&self.text, inner_w);
         let total = lines.len();
-        self.max_scroll = total.saturating_sub(inner_h).min(u16::MAX as usize) as u16;
-        self.page_height = inner_h.min(u16::MAX as usize) as u16;
+        self.max_scroll = total.saturating_sub(inner_h);
+        self.page_height = inner_h;
         self.scroll = self.scroll.min(self.max_scroll);
 
         let pos = if total > inner_h {
-            let start = usize::from(self.scroll) + 1;
-            let end = (usize::from(self.scroll) + inner_h).min(total);
+            let start = self.scroll + 1;
+            let end = (self.scroll + inner_h).min(total);
             format!(" ({start}-{end}/{total})")
         } else {
             String::new()
@@ -323,7 +333,16 @@ impl TextViewerDialog {
             inner.width,
             1,
         );
-        frame.render_widget(Paragraph::new(lines).scroll((self.scroll, 0)), body_area);
+        frame.render_widget(
+            Paragraph::new(
+                lines
+                    .into_iter()
+                    .skip(self.scroll)
+                    .take(inner_h)
+                    .collect::<Vec<_>>(),
+            ),
+            body_area,
+        );
 
         let hint = self
             .action_hint

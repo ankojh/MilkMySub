@@ -2,6 +2,7 @@
 mod activity;
 mod dialogs;
 mod overview;
+mod queue;
 mod schedule;
 mod schedule_form;
 mod settings;
@@ -12,6 +13,7 @@ mod terminal;
 mod tests;
 mod text;
 pub use terminal::run;
+pub(crate) use text::sanitize;
 mod ui;
 mod widgets;
 
@@ -39,6 +41,7 @@ use std::collections::HashSet;
 
 fn empty_data() -> LiveData {
     LiveData {
+        queue: None,
         subscriptions: Subscriptions {
             version: Version::V1,
             revision: 0,
@@ -77,6 +80,9 @@ fn handle_engine_event(
     ring: &mut bool,
 ) {
     match event {
+        EngineEvent::QueueDone { request_id, result } => {
+            *note_out = ui.queue.done(request_id, result, data);
+        }
         EngineEvent::ProviderChanged(provider) => ui.settings.reset_provider(provider),
         EngineEvent::Data(next) => {
             if let Some(ed) = &mut ui.schedule.editor
@@ -250,6 +256,7 @@ fn handle_paste(raw: &str, ui: &mut UiState) -> bool {
     }
     match ui.tab {
         Tab::Overview => false,
+        Tab::Queue => ui.queue.paste(raw),
         Tab::Schedule => ui.schedule.paste(raw),
         Tab::Activity => ui.activity.paste(raw),
         Tab::Settings => ui.settings.paste(raw),
@@ -293,11 +300,16 @@ pub(crate) fn handle_key_event(
     }
 
     // Route tab-specific interactions first; active forms/text inputs consume
-    // all keys so letters like `q`, `p`, `r`, `d`, `1-4` never act as commands.
+    // all keys so letters like `q`, `p`, `r`, `d`, `1-5` never act as commands.
     let mut handled = false;
 
     match ui.tab {
         Tab::Overview => {}
+        Tab::Queue => {
+            if let Some(cmd) = ui.queue.handle_key(key, data, &mut handled) {
+                commands.push(cmd);
+            }
+        }
         Tab::Schedule => {
             if let Some(cmd) = ui.schedule.handle_key(key, data, &mut handled, note_out) {
                 commands.push(cmd);
@@ -337,29 +349,9 @@ pub(crate) fn handle_key_event(
             ui.show_help = true;
             *dirty = true;
         }
-        KeyCode::Char('1') => {
-            if ui.tab != Tab::Overview {
-                ui.tab = Tab::Overview;
-                *dirty = true;
-            }
-        }
-        KeyCode::Char('2') => {
-            if ui.tab != Tab::Schedule {
-                ui.tab = Tab::Schedule;
-                *dirty = true;
-            }
-        }
-        KeyCode::Char('3') => {
-            if ui.tab != Tab::Activity {
-                ui.tab = Tab::Activity;
-                *dirty = true;
-            }
-        }
-        KeyCode::Char('4') => {
-            if ui.tab != Tab::Settings {
-                ui.tab = Tab::Settings;
-                *dirty = true;
-            }
+        KeyCode::Char(n @ '1'..='5') => {
+            ui.tab = Tab::ALL[n as usize - '1' as usize];
+            *dirty = true;
         }
         KeyCode::Tab => {
             ui.tab = ui.tab.next();
@@ -407,8 +399,21 @@ pub(crate) fn handle_key_event(
         KeyCode::Char('p') => {
             commands.push(EngineCommand::TogglePause);
         }
+        KeyCode::Left | KeyCode::Right if ui.tab == Tab::Overview && data.notices.len() > 1 => {
+            let count = data.notices.len();
+            let step = if key.code == KeyCode::Left {
+                count - 1
+            } else {
+                1
+            };
+            let index = (ui.notice_index(data) + step) % count;
+            ui.notice = Some(data.notices[index].number);
+            *dirty = true;
+        }
         KeyCode::Char('d') if !data.notices.is_empty() => {
-            commands.push(EngineCommand::DismissOldestNotice);
+            commands.push(EngineCommand::DismissNotice(
+                data.notices[ui.notice_index(data)].number,
+            ));
         }
         _ => {}
     }

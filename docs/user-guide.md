@@ -89,7 +89,7 @@ The app refuses a file if it finds a password, key or token. It replaces private
 
 A task uses your allowance. It also uses your weekly or monthly allowance, even if the short limit resets soon. To change when a task may run, edit the limits in **Settings**.
 
-The approval ends if you change the file, the subscription or the task. It also ends if you use another account or CLI installation, disconnect the CLI or switch off the queue.
+The app keeps a copy of the file. Changes to the original have no effect. The approval ends if you replace the saved copy or edit the subscription or task. It also ends if you use another account or CLI installation, disconnect the CLI or switch off the queue.
 
 For each task, the app shows every reason why it cannot run now. In this version, some reasons always apply. The app is not cleared to send requests, and no CLI has a confirmed limit for one task.
 
@@ -119,12 +119,23 @@ On first start, `mms` checks all three provider CLIs and connects those that ans
 
 While `mms` is open, it refreshes connected providers and updates readings and countdowns. Scheduling and reminders run only while `mms` or the desktop app is open. Automatic sending isn't available in this version. mms reminds you, and you send the first message yourself.
 
-Use `1`–`4`, `Tab` or `Shift+Tab` to switch tabs. The bottom line shows the keys for the current selection.
+Use `1`–`5`, `Tab` or `Shift+Tab` to switch tabs. The bottom line shows the keys for the current selection.
 
-- **1 Overview** shows limits, resets and the next request. Press `r` to refresh, `p` to pause or resume scheduling, and `d` to dismiss the oldest reminder.
+- **1 Overview** shows limits, resets and the next request. Press `r` to refresh, `p` to pause or resume scheduling, and `d` to dismiss the reminder shown at the top. Use `Left` and `Right` to choose a reminder when several are open.
 - **2 Schedule** lets you select a subscription with the arrow keys. Press `Enter` to create or edit its schedule. Use `Up` and `Down` to move between fields. Page through the preview with `PgUp` and `PgDn`. Choose **Save schedule** or press `Ctrl+S`. If another session changed the schedule, your draft stays open until you choose to load the saved version or discard your changes. On the schedule list, use `s` to skip or restore the next request and `o` to switch off automatic sending.
 - **3 Activity** filters recorded requests by provider, outcome and dates. Press `f` to filter, `c` to clear the filter or `m` to show more.
 - **4 Settings** lets you check and connect a provider with `c`, disconnect with `x` or choose its CLI with `u`. Confirm a file outside known folders only if you recognize the resolved path. Move down and press `Enter` to change or test reminders, manage history, or view and save a diagnostics report. Shortening retention, clearing history and overwriting a report all ask first.
+- **5 Queue** shows tasks in priority order. Press `t` to read the terms and switch on the queue, `l` to change its limits, and `n` to add a task. **No provider can run tasks in this version.** Select a task with `Up` or `Down` and use `PgDn` to read every reason it cannot run.
+
+#### Review and manage tasks
+
+1. Choose the kind of task and subscription with the arrow keys. Set the time limit and press `Enter`. Type or paste a path to one UTF-8 text file. Press `Enter` to save a local copy. Changes to the original are ignored. Use `f` (**Replace file**) to update the copy.
+2. Press `Enter` on the task and read the prepared text. Check for private data the app may have missed. A warning tells you when hidden characters and backslashes are shown as escapes. Use `PgDn` to reach the end. Resizing restarts the review.
+3. Only then does `a` (**Approve this task**) appear. Approval covers the text, task, subscription and time limit identified by the digest on screen. If they change before approval, `mms` refuses and shows the updated text from the start. Press `Esc` to go back without approving.
+
+Press `e` to edit, `K` or `J` to move up or down, and `Space` to pause or resume. Editing, replacing the copy, stopping with `x` or switching off the queue ends approval. Press `v` to read a saved result or `X` to delete it. Press `D` to remove the task, saved copy and result. Stopping and deleting ask first. The original file stays in place.
+
+#### Navigation and reminders
 
 Press `Esc` to go back. In a text field, letters are text and pasted line breaks are removed. Outside forms, press `?` for help or `q` to quit. `Ctrl+C` quits from any screen.
 
@@ -155,13 +166,12 @@ Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
 1. Install at least one provider CLI and sign in with it. `mms` uses that sign-in and never asks for a password or token.
 2. Run `mms` and check the results on the setup screen. Press `g` to continue, then `4` for **Settings** if you need to change a connection.
 
-For one-shot setup, run `mms providers` to list installations and `mms connect` to connect all providers that answer. To connect only one, name it with `mms connect codex`. Run `mms status` for a snapshot. Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
+### One-shot commands
 
-### Commands
+For one-shot setup, run `mms providers` to list installations and `mms connect` to connect all providers that answer. To connect only one, name it with `mms connect codex`. Run `mms status` for a snapshot. Claude Code 2.1.358 or later reports its 5-hour and weekly limits directly without changing Claude Code's settings.
 
 | Command | Example | What it does |
 | --- | --- | --- |
-| *(no command)* | `mms` | Opens the live terminal app (Overview, Schedule, Activity, Settings) and runs periodic checks and reminders while open. |
 | `providers` | `mms providers` | Lists providers, connection state and installed CLIs. |
 | `connect` | `mms connect codex` | Checks one provider (or all three) and connects those that answer. |
 | `disconnect` | `mms disconnect codex` | Stops MilkMySub from reading the provider. The CLI stays signed in and history stays. |

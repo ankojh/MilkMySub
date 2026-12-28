@@ -381,12 +381,6 @@ impl SettingsModals {
                 KeyCode::Esc => {
                     self.report_viewer = None;
                 }
-                KeyCode::Up | KeyCode::Char('k') => viewer.scroll_by(-1),
-                KeyCode::Down | KeyCode::Char('j') => viewer.scroll_by(1),
-                KeyCode::PageUp => viewer.scroll_by(-i32::from((viewer.page_height / 2).max(1))),
-                KeyCode::PageDown => viewer.scroll_by(i32::from((viewer.page_height / 2).max(1))),
-                KeyCode::Home => viewer.scroll = 0,
-                KeyCode::End => viewer.scroll = viewer.max_scroll,
                 KeyCode::Char('s') => {
                     let text = viewer.text.clone();
                     self.path_dialog = Some((
@@ -402,7 +396,7 @@ impl SettingsModals {
                         },
                     ));
                 }
-                _ => {}
+                code => viewer.scroll_key(code),
             }
         }
         ModalResult::None

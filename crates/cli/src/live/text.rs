@@ -9,6 +9,15 @@ use ratatui::{
 /// overrides so untrusted text from providers or the store cannot spoof or
 /// corrupt the terminal screen. Replaces tabs and newlines with spaces.
 pub fn sanitize(input: &str) -> String {
+    clean(input, false)
+}
+
+/// Single-line inputs must not retain pasted line breaks.
+pub fn sanitize_paste(input: &str) -> String {
+    clean(input, true)
+}
+
+fn clean(input: &str, paste: bool) -> String {
     let mut out = String::with_capacity(input.len());
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
@@ -16,34 +25,70 @@ pub fn sanitize(input: &str) -> String {
             skip_escape(&mut chars);
             continue;
         }
-        if matches!(ch, '\n' | '\r' | '\t') {
+        if !paste && matches!(ch, '\n' | '\r' | '\t') {
             out.push(' ');
-            continue;
+        } else if !unsafe_char(ch) {
+            out.push(ch);
         }
-        if ch.is_control() || is_bidi_control(ch) {
-            continue;
-        }
-        out.push(ch);
     }
     out
 }
 
-/// Sanitizes pasted text for single-line inputs by dropping line breaks, escape
-/// sequences, control characters, and Unicode bidi overrides.
-pub fn sanitize_paste(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut chars = input.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if ch == '\x1b' {
-            skip_escape(&mut chars);
-            continue;
+fn unsafe_char(ch: char) -> bool {
+    matches!(ch, '\u{2028}' | '\u{2029}') || ch.is_control() || is_bidi_control(ch)
+}
+
+/// Some terminals give invisible format characters and fillers a cell.
+/// Spell them out even when the width calculation says they are visible.
+/// Combining marks stay: they are visible, and many scripts need them.
+pub fn hidden_in_review(ch: char) -> bool {
+    unsafe_char(ch)
+        || matches!(ch,
+            '\u{00ad}' | '\u{034f}' | '\u{115f}' | '\u{1160}'
+            | '\u{17b4}'..='\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{fe00}'..='\u{fe0f}'
+            | '\u{feff}' | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}'
+            | '\u{1d173}'..='\u{1d17a}' | '\u{e0000}'..='\u{e0fff}'
+        )
+}
+
+/// In a review even an escape's payload matters. Keep it visible and
+/// distinguish literal backslashes from escaped characters.
+pub fn escape_hidden(line: &str) -> String {
+    let mut out = String::new();
+    for ch in line.chars() {
+        if hidden_in_review(ch) || ch == '\\' {
+            out.extend(ch.escape_default());
+        } else {
+            out.push(ch);
         }
-        if matches!(ch, '\u{2028}' | '\u{2029}') || ch.is_control() || is_bidi_control(ch) {
-            continue;
-        }
-        out.push(ch);
     }
     out
+}
+
+/// Preserve every space and never split a grapheme in prepared text.
+pub fn verbatim_rows(line: &str, width: usize) -> Vec<String> {
+    let mut rows = vec![];
+    let mut row = String::new();
+    let mut used = 0;
+    for word in line.split_inclusive(' ') {
+        if used > 0 && used + display_width(word) > width {
+            rows.push(std::mem::take(&mut row));
+            used = 0;
+        }
+        for g in Span::raw(word).styled_graphemes(Style::default()) {
+            let columns = display_width(g.symbol);
+            if used > 0 && used + columns > width {
+                rows.push(std::mem::take(&mut row));
+                used = 0;
+            }
+            row.push_str(g.symbol);
+            used += columns;
+        }
+    }
+    rows.push(row);
+    rows
 }
 
 /// Sanitizes multi-line text line by line while preserving line breaks.

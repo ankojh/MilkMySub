@@ -6,6 +6,7 @@
 use crate::{app, format::ALL_PROVIDERS};
 mod messages;
 mod ops;
+mod queue;
 pub use messages::*;
 use mms_dispatch::{
     Access, Dispatcher, Host, Notifier, Queue, Reminders, Runner, Schedules, Signals,
@@ -15,6 +16,7 @@ use mms_providers::{Catalog, Claude, Codex, OpenCode, Selected};
 use mms_refresh::{Ledger, Refresher};
 use mms_storage::{Chosen, Filter, Instance, Reminding, Saved, Setup, Unavailable};
 pub(crate) use ops::refused_summary;
+pub use queue::{QueueOp, QueueReply};
 use std::{
     path::Path,
     sync::{
@@ -165,7 +167,7 @@ impl Engine {
         ));
 
         let runner_tx = cmd_tx.clone();
-        let runner = Runner::new(queue, dispatcher.clone(), move |_event| {
+        let runner = Runner::new(queue.clone(), dispatcher.clone(), move |_event| {
             let _ = runner_tx.send(EngineCommand::RefreshView);
         });
 
@@ -185,6 +187,8 @@ impl Engine {
         runner.start().map_err(StartError::ThreadFailed)?;
 
         let worker_ctx = Worker {
+            queue,
+            refreshed_resets: Default::default(),
             catalog: runtime.catalog.clone(),
             codex: runtime.codex,
             claude: runtime.claude,
@@ -261,6 +265,8 @@ impl Drop for Engine {
 }
 
 struct Worker {
+    refreshed_resets: std::collections::HashMap<mms_domain::MeterId, mms_domain::UtcInstant>,
+    queue: Arc<Queue>,
     catalog: Arc<Catalog>,
     codex: Arc<Codex>,
     claude: Arc<Claude>,
@@ -312,7 +318,6 @@ impl Worker {
             let mut refresh_view = false;
             let mut refresh_all = false;
             let mut toggle_pause = false;
-            let mut dismiss_notice = false;
             let mut ops: Vec<EngineCommand> = Vec::new();
 
             for cmd in batch {
@@ -321,7 +326,6 @@ impl Worker {
                     EngineCommand::RefreshView => refresh_view = true,
                     EngineCommand::RefreshAll => refresh_all = true,
                     EngineCommand::TogglePause => toggle_pause = true,
-                    EngineCommand::DismissOldestNotice => dismiss_notice = true,
                     other => ops.push(other),
                 }
             }
@@ -332,10 +336,6 @@ impl Worker {
 
             if toggle_pause {
                 self.handle_toggle_pause();
-                refresh_view = true;
-            }
-            if dismiss_notice {
-                self.handle_dismiss_oldest();
                 refresh_view = true;
             }
             for op in ops {
@@ -391,13 +391,6 @@ impl Worker {
                     "Couldn't save pause state. Check local storage.".to_owned(),
                 ));
             }
-        }
-    }
-
-    fn handle_dismiss_oldest(&self) {
-        let notices = self.reminders.notices();
-        if let Some(oldest) = notices.first() {
-            self.reminders.dismiss(oldest.number);
         }
     }
 
@@ -496,11 +489,13 @@ impl Worker {
     fn publish_snapshot(&mut self) {
         let pause = PauseState::from_reading(app::read_paused(&self.ledger));
         let subscriptions = self.refresher.subscriptions();
+        self.refresh_expired(&subscriptions);
         let schedule_view = self.schedules.view();
         let suggestions = self.schedules.suggestions();
         let activity = self
             .schedules
             .activity(&self.activity_filter, self.activity_limit);
+        let queue = self.queue.view();
         let notices = self.reminders.notices();
         let zone = app::system_zone();
         let mut setup = SetupSnapshot::from_parts(
@@ -535,6 +530,17 @@ impl Worker {
             &zone,
             &setup,
             &reminder_choices,
+            // The checked time is displayed to the minute.
+            queue.as_ref().map(|q| {
+                (
+                    q.on,
+                    &q.limits,
+                    &q.tasks,
+                    &q.accounts,
+                    q.first,
+                    q.checked_at.value().unix_timestamp() / 60,
+                )
+            }),
         ))
         .ok();
 
@@ -545,6 +551,7 @@ impl Worker {
         if changed {
             self.last_fingerprint = fingerprint;
             let data = LiveData {
+                queue,
                 subscriptions,
                 schedule_view,
                 suggestions,

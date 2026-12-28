@@ -64,7 +64,7 @@ Start the desktop app with **`npm run dev`**. It can run offline after installat
 
 ## Command line
 
-`mms` reads subscriptions, manages provider connections, plans schedules, shows activity and history, and exports diagnostics reports from a terminal without opening a window, Tauri or WebKit. It shares the desktop app's data folder and can run while the desktop app is open. Reading sends no prompt and never asks for a password, token or API key.
+Run `mms` in a terminal for live usage, schedules, activity, settings and the task queue. No window, Tauri or WebKit is required. The terminal and desktop apps share one data folder and only one can run at a time. One-shot commands such as `mms status` also work while the app is open. Reading sends no prompt and never asks for a password, token or API key.
 
 See [Use the command line](docs/user-guide.md#use-the-command-line) in the user guide for installation, setup, commands, `--json` output, exit codes and polling rate.
 
@@ -188,7 +188,7 @@ The window's tests use `fixtures/schedules-v1.json`, which a test in `crates/dis
 
 The [queue](crates/dispatch/src/queue.rs) is optional and off by default. It shows what each read-only task sends and what blocks it. The [runner](crates/dispatch/src/run.rs) can run one approved task in a usage period that is active. **It is locked for every provider, so this version runs no task and sends no request.**
 
-- **Consent.** The queue has its own switch in Settings. A schedule or the pause cannot switch it on. The user also approves each task. The approval is a SHA-256 digest of the exact text, the provider, the account, the kind of task and the time limit. The host compares it each time.
+- **Consent.** The queue has its own switch in desktop Settings or on tab 5 in `mms`. A schedule or the pause cannot switch it on. The user also approves each task. The approval is a SHA-256 digest of the exact text, the provider, the account, the kind of task and the time limit. The host compares it each time.
 - **End of consent.** These changes end an approval: another file, an edited task, another account in that CLI, a disconnect, another CLI installation, a new link, **Cancel task**, switching the queue off, or the upgrade with migration 011. If the first account returns, the user must approve again. A new order, a pause or new limits do not end it.
 - **Input.** The host opens the native file dialog. The window cannot send a path. The host reads only the selected file and keeps a copy, so a later change on disk is not sent. The limit is 64 KB of UTF-8 text for each task and 20 tasks.
 - **Filter.** The host [refuses](crates/dispatch/src/input.rs) a file with a known type of credential and replaces private paths with `[private path]`. It cannot find everything. An unquoted path with a space is replaced only up to the space. The user must read the exact text before the approval.

@@ -144,3 +144,119 @@ fn edit_on_old_revision_is_refused_and_keeps_what_was_typed() {
     assert_eq!(editor.message.value(), "custom typed text");
     assert!(editor.reminder);
 }
+
+#[test]
+fn review_escapes_controls_and_refuses_a_replaced_copy() {
+    use mms_dispatch::{Queue, Signals, TaskForm};
+    use mms_domain::{JobPermission, adapter::Inspection};
+    use mms_storage::TaskKind;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    let dir = tempfile::tempdir().expect("home");
+    let (runtime, _) = app::build_runtime(dir.path(), |_| {}).expect("runtime");
+    let snapshot = sample_snapshot();
+    let provider = snapshot.installation.provider;
+    runtime
+        .refresher
+        .check(provider, || {
+            (
+                (),
+                Ok(Inspection {
+                    snapshot,
+                    problem: None,
+                }),
+            )
+        })
+        .expect("synthetic reading");
+    let queue = Queue::new(
+        runtime.schedules,
+        Signals {
+            idle: Box::new(|| None),
+            bounded: mms_providers::job_bound,
+            job_permission: JobPermission::of,
+            next_start: Box::new(|_| None),
+        },
+        Some(dir.path().into()),
+    );
+    queue.switch(true).expect("switch on");
+    let pool = queue.view().expect("queue").accounts[0].pool;
+    let file = dir.path().join("input.txt");
+    let pick = || Some(file.clone());
+    let tail = "more data\n".repeat(20);
+    std::fs::write(&file, format!("first\x1b[2J\x07\u{202e} copy\n{tail}last")).expect("write");
+    queue
+        .add(
+            &TaskForm {
+                kind: TaskKind::ReviewDiff,
+                provider,
+                pool,
+                minutes: "10".into(),
+            },
+            &pick,
+        )
+        .expect("add");
+    let mut data = empty_data();
+    data.queue = queue.view();
+    let view = data.queue.as_ref().expect("queue");
+    let id = view.tasks[0].id;
+    let mut ui = UiState::default();
+    ui.tab = Tab::Queue;
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("terminal");
+    let mut draw = |ui: &mut UiState| {
+        terminal
+            .draw(|frame| {
+                ui::draw(
+                    frame,
+                    &data,
+                    ui,
+                    view.checked_at,
+                    text::Theme { no_color: true },
+                )
+            })
+            .expect("draw");
+        terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>()
+    };
+    let key = |ui: &mut UiState, code| {
+        ui.queue
+            .handle_key(KeyEvent::new(code, KeyModifiers::NONE), &data, &mut false)
+    };
+    let apply = |ui: &mut UiState, code| {
+        let Some(EngineCommand::Queue { request_id, op }) = key(ui, code) else {
+            panic!("expected queue action");
+        };
+        ui.queue.done(request_id, op.apply(&queue), &data);
+    };
+    apply(&mut ui, KeyCode::Enter);
+    let first = draw(&mut ui);
+    assert!(first.contains("Hidden characters") && first.contains("first"));
+    assert!(!first.contains(['\x1b', '\x07', '\u{202e}']));
+    assert!(!first.contains("Approve this task"));
+    assert!(key(&mut ui, KeyCode::Char('a')).is_none());
+    let shown = queue.preview(id).expect("preview");
+    assert!(first.contains(&shown.digest));
+    for _ in 0..3 {
+        key(&mut ui, KeyCode::PageDown);
+        draw(&mut ui);
+    }
+    let last = draw(&mut ui);
+    assert!(last.contains("last") && last.contains("Approve this task"));
+
+    std::fs::write(&file, format!("new copy\u{200b}\n{tail}")).expect("replace");
+    queue.replace_input(id, &pick).expect("replace input");
+    let updated = queue.preview(id).expect("new preview");
+    assert_ne!(shown.digest, updated.digest);
+    assert_eq!(queue.approve(id, &shown.digest), Err(Refused::Outdated));
+    apply(&mut ui, KeyCode::Char('a'));
+    let refused = draw(&mut ui);
+    assert!(refused.contains("Approval refused") && refused.contains("Lines 1–"));
+    assert!(refused.contains("Hidden characters") && refused.contains(&updated.digest));
+    assert!(refused.contains(r"new copy\u{200b}") && !refused.contains('\u{200b}'));
+    assert!(!refused.contains("Approve this task"));
+    assert!(!queue.view().expect("queue").tasks[0].approved);
+}

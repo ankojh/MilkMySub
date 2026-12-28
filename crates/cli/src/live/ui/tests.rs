@@ -92,6 +92,7 @@ fn overview_at_80x24_shows_both_limits_reset_and_pause_state() {
     .expect("fixture snapshot");
 
     let data = LiveData {
+        queue: None,
         subscriptions: Subscriptions {
             version: Version::V1,
             revision: 1,
