@@ -19,6 +19,7 @@ beforeEach(() => {
     const file = join(root, "bin", cli);
     writeFileSync(file, `#!/bin/sh
 { echo "$(basename "$0") $*"; pwd; echo "keys:$OPENAI_API_KEY$CODEX_API_KEY$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN"; cat; } > "$LOG"
+[ -z "$FAKE_WORKTREE" ] || git worktree add -q --detach "$FAKE_WORKTREE"
 exit "\${FAKE_EXIT:-0}"
 `);
     chmodSync(file, 0o755);
@@ -56,7 +57,12 @@ describe.skipIf(process.platform === "win32")("milk.sh", () => {
     git("commit", "-q", "--allow-empty", "-m", "first");
     const result = milk([cli, folder, prompt]);
     expect(got().split("\n")[0]).toContain(" --worktree");
-    expect(result.stderr).toContain("No new worktree is left.");
+    expect(result.stderr).toBe("milk.sh: No new worktree is left.\n");
+    // The long path changes how Git aligns the lines of the older ones.
+    for (const name of ["a", "a much longer name than before"]) {
+      const made = join(root, name);
+      expect(milk([cli, folder, prompt], { env: { FAKE_WORKTREE: made } }).stderr).toBe(`milk.sh: New worktree: ${made}\n`);
+    }
   });
 
   it("returns the exit code of the CLI", () => {

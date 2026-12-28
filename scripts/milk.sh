@@ -38,7 +38,7 @@ cd -- "$folder" || exit 2
 worktree=''
 if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
   worktree=--worktree
-  before=$(git worktree list)
+  before=$(git worktree list --porcelain | grep '^worktree ')
 fi
 
 # With one of these, the CLI would use a paid API and not the subscription.
@@ -74,7 +74,11 @@ printf '%s\n' "$prompt" | perl -e '
   exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
 ' "$minutes" "$@" || code=$?
 if [ -n "$worktree" ]; then
-  new=$(git worktree list | grep -vxF -- "$before") || new='No new worktree is left.'
-  printf 'milk.sh: Result: %s\n' "$new" >&2
+  # More than one if something else made a worktree at the same time.
+  if new=$(git worktree list --porcelain | grep '^worktree ' | grep -vxF -- "$before"); then
+    printf '%s\n' "$new" | sed 's/^worktree /milk.sh: New worktree: /' >&2
+  else
+    echo "milk.sh: No new worktree is left." >&2
+  fi
 fi
 exit "$code"
