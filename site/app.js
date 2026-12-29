@@ -15,8 +15,8 @@
 
   function syncThemeIcons() {
     const dark = effectiveTheme() === "dark";
-    if (moonIcon) moonIcon.hidden = dark;
-    if (sunIcon) sunIcon.hidden = !dark;
+    moonIcon?.toggleAttribute("hidden", dark);
+    sunIcon?.toggleAttribute("hidden", !dark);
     if (themeBtn) {
       themeBtn.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
     }
