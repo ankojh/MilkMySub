@@ -957,58 +957,15 @@ code, pre, .mono {
   max-width: 60ch;
 }
 
-.download-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
-  gap: 18px;
-}
-
-.dl-card {
+#release-links {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 22px 24px;
-  position: relative;
-  transition: transform 0.14s ease, box-shadow 0.14s ease;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.dl-card.is-detected {
-  border-color: var(--edge);
-  box-shadow: 0 6px 0 var(--shadow);
-  background: color-mix(in srgb, var(--blush) 45%, var(--card));
-}
-
-.dl-badge {
-  display: inline-flex;
-  align-self: flex-start;
-  padding: 3px 10px;
-  font-size: 0.76rem;
-  font-weight: 800;
-  color: #15120f;
-  background: var(--butter);
-  border: 1.5px solid #15120f;
-  border-radius: 999px;
-}
-
-.dl-pkg {
-  display: inline-block;
-  align-self: flex-start;
-  padding: 3px 9px;
-  font-size: 0.84rem;
-  font-weight: 600;
-  background: var(--well);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  color: var(--ink);
-}
-
-.dl-card p {
-  font-size: 0.92rem;
-}
-
-.dl-card .dl-footer {
-  margin-top: auto;
-  padding-top: 10px;
+#download p a, .hero-os-hint a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .checksum-box {
@@ -1042,7 +999,8 @@ code, pre, .mono {
 
 .code-inline-box code {
   font-size: 0.88rem;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .copy-btn {
@@ -1138,13 +1096,13 @@ details.source-details[open] summary {
   font-size: 0.86rem;
   line-height: 1.6;
   color: var(--term-ink);
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .cli-code-block .copy-btn {
-  position: absolute;
-  top: 10px;
-  right: 10px;
+  display: block;
+  margin: 0 0 8px auto;
 }
 
 .cli-highlights {

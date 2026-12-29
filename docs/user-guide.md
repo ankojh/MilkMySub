@@ -1,10 +1,16 @@
 # MilkMySub user guide
 
-MilkMySub shows the limits of your AI subscriptions and previews a schedule around your work hours. You do not need Rust, Node.js or Python. No public release exists yet.
+MilkMySub shows the limits of your AI subscriptions and previews a schedule around your work hours. Choose the terminal app or the desktop app. Both use the same local data.
 
 ## Install
 
-Get the package for your computer from the project's [releases page](https://github.com/ankojh/MilkMySub/releases). Do not use a file with `unsigned` in its name. Such a file is an internal test build.
+For the standalone terminal app, follow [Install `mms`](#install-mms). Prebuilt binaries need no compiler or Node.js.
+
+### Desktop app
+
+If no desktop release is available, follow the [build instructions](../README.md#develop) and run `npm run package` for a local install. The following instructions apply to published desktop packages only.
+
+Get the desktop package for your computer from the project's [releases page](https://github.com/ankojh/MilkMySub/releases). Do not use a file with `unsigned` in its name. Such a file is an internal test build.
 
 | Computer | Package | Minimum system |
 | --- | --- | --- |
@@ -105,7 +111,7 @@ If a later version is cleared for a provider, tasks run in this way:
 
 ## Use the command line
 
-`mms` runs as a live terminal app or as one-shot commands without opening the desktop window. Installing it from source needs Rust and Cargo. It does not need Node.js or WebKit.
+`mms` runs as a live terminal app or as one-shot commands without opening the desktop window. Building from source needs Rust, Cargo, and a C toolchain. It does not need Node.js or WebKit.
 
 ### Open `mms` as a running app
 
@@ -153,13 +159,57 @@ Running `mms` with no subcommand outside a terminal (for example in a pipe or cr
 
 ### Install `mms`
 
-From the repository root, run:
+#### Prebuilt downloads
+
+On [GitHub Releases](https://github.com/ankojh/MilkMySub/releases), open a **MilkMySub CLI** release tagged `cli-v…`. If none is available, [build with Cargo](#build-with-cargo). Download your file and `SHA256SUMS` from the same release into an empty directory. Open a terminal there.
+
+| Computer | File | Verify in Terminal or PowerShell |
+| --- | --- | --- |
+| Apple silicon Mac | `mms-macos-arm64` | `shasum -a 256 mms-macos-arm64` |
+| Intel Mac | `mms-macos-x64` | `shasum -a 256 mms-macos-x64` |
+| Linux x64 (Ubuntu 24.04) | `mms-linux-x64` | `sha256sum mms-linux-x64` |
+| Windows x64 | `mms-windows-x64.exe` | `Get-FileHash .\mms-windows-x64.exe -Algorithm SHA256` |
+
+Check **About This Mac** for your processor. Compare the hash with the matching filename in `SHA256SUMS`, ignoring letter case. **Stop if the entry is missing or differs.** This checks the file against the release, but cannot authenticate the publisher.
+
+Mac binaries use ad hoc signatures. They have no Apple Developer ID or notarization. Windows and Linux files are unsigned. If your system blocks the download, leave its protections enabled and use the source instructions below.
+
+**macOS and Linux**
+
+Set `file` to the exact name from the table. This example uses Apple silicon.
 
 ```sh
-cargo install --locked --path crates/cli
+file=mms-macos-arm64
+mkdir -p "$HOME/.local/bin" &&
+  chmod +x "$file" &&
+  mv -i "$file" "$HOME/.local/bin/mms"
+export PATH="$HOME/.local/bin:$PATH"
+mms --version
 ```
 
-Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
+Add the `export` line to your shell profile if that directory isn't already on your PATH. On Linux, use Cargo if your system has an older glibc than the binary requires.
+
+**Windows PowerShell**
+
+```powershell
+$bin = Join-Path $HOME "bin"
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+Move-Item .\mms-windows-x64.exe "$bin\mms.exe"
+$env:Path = "$bin;$env:Path"
+mms --version
+```
+
+Add the bin directory to your user Path for new terminals. Run `mms` to open the live app.
+
+#### Build with Cargo
+
+Install stable Rust, Cargo, and a native C toolchain (Xcode Command Line Tools on macOS). From any folder, run
+
+```sh
+cargo install --locked --git https://github.com/ankojh/MilkMySub.git mms-cli
+```
+
+This compiles the default branch locally. From an existing checkout, use `cargo install --locked --path crates/cli`. Cargo puts `mms` in its bin folder (usually `~/.cargo/bin`).
 
 ### First setup
 
@@ -233,7 +283,9 @@ Live `mms` and the desktop app share the same [data folder](#data-folders) and s
 
 ## Update
 
-Updates are manual.
+Updates are manual. For the CLI, quit `mms` and back up the [data folder](#data-folders). Verify the new executable before replacing the previous one in your bin directory. For a Cargo install, repeat the Cargo command.
+
+For the desktop app, follow these steps.
 
 1. Select **Quit** in the app. Do not only close the window.
 2. Copy the [data folder](#data-folders) to a safe place. The app does not make this backup.
@@ -261,7 +313,9 @@ You can go back to the old app only together with the backup from before the upd
 
 ## Uninstall
 
-Do these steps in this order. They do not remove a provider CLI or its sign-in.
+For the CLI, quit `mms` and remove the executable you placed in your bin directory, or run `cargo uninstall mms-cli` for a Cargo install. Keep the shared data folder if you still use the desktop app.
+
+For the desktop app, do these steps in this order. They do not remove a provider CLI or its sign-in.
 
 1. If you use the Claude Code helper, open **Settings → Claude Code → Status line**. Select **Preview removal** and confirm it. This restores your own status line command. If the app no longer opens, follow the [manual steps](providers/claude-code.md#the-status-line-helper).
 2. Clear **Start at login**.

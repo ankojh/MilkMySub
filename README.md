@@ -9,7 +9,7 @@
     <strong>If MilkMySub saves you time, please give this repo a ⭐ Star on GitHub!</strong>
   </p>
   <p>
-    <a href="https://milkmysub.ankojh.com">Website</a> ·
+    <a href="https://mms.ankojh.com">Website</a> ·
     <a href="#download">Download</a> ·
     <a href="#terminal--cli-mms">Terminal &amp; CLI</a> ·
     <a href="docs/user-guide.md">User Guide</a> ·
@@ -62,30 +62,35 @@ MilkMySub works with your existing local CLI sign-ins and never asks for passwor
 
 ## Download
 
-Grab the desktop installer for your OS from the [GitHub Releases](https://github.com/ankojh/MilkMySub/releases) page (use signed release packages, skip any internal `unsigned` builds, and verify checksums against `SHA256SUMS`).
+### Prebuilt terminal app
 
-| Platform | Package | Requirements |
-| --- | --- | --- |
-| **macOS (Apple Silicon)** | `aarch64.dmg` | macOS 13+ · Drag MilkMySub to Applications |
-| **macOS (Intel)** | `x64.dmg` | macOS 13+ · Drag MilkMySub to Applications |
-| **Windows (x64)** | `x64-setup.exe` | Windows 10 22H2+ · Per-user installer, no admin needed |
-| **Ubuntu / Debian (x64)** | `amd64.deb` | Ubuntu 24.04+ · Install with `sudo apt install ./FILE.deb` |
-| **Other Linux (x64)** | `amd64.AppImage` | glibc 2.39+ · `chmod +x MilkMySub.AppImage` |
+Look for **MilkMySub CLI** (tag `cli-v…`) on [GitHub Releases](https://github.com/ankojh/MilkMySub/releases). Grab one executable and its release's `SHA256SUMS`. No Rust, Node.js, or desktop app required. If there's no CLI release yet, [install with Cargo](#terminal--cli-mms).
 
-For full installation, checksum verification, update, and uninstall steps, see the [User Guide](docs/user-guide.md).
+| Computer | File |
+| --- | --- |
+| Mac with Apple silicon | `mms-macos-arm64` |
+| Intel Mac | `mms-macos-x64` |
+| Linux x64 (Ubuntu 24.04) | `mms-linux-x64` |
+| Windows x64 | `mms-windows-x64.exe` |
+
+[Verify and install the file as `mms`](docs/user-guide.md#install-mms) before running it. The Mac builds use ad hoc signatures without Developer ID or notarization. Windows and Linux binaries are unsigned. If your OS blocks a download, use Cargo below.
+
+### Desktop app
+
+[Build the desktop app locally](#develop) with `npm ci` and `npm run package`. The installer goes into `target/packages/`. Signed desktop releases have a separate [release process](docs/releasing.md).
 
 ---
 
 ## Terminal & CLI (`mms`)
 
-Prefer the terminal or working over SSH? **`mms`** gives you both a full live interactive TUI and scriptable one-shot commands with no GUI, Tauri, or WebKit required.
+Use `mms` as a live interactive terminal app or run one-shot commands over SSH. No GUI, Tauri, or WebKit required.
 
-### Install `mms` from source
+### Install from source
+
+With stable Rust, Cargo, and a native C toolchain installed, run this from any folder.
 
 ```sh
-git clone https://github.com/ankojh/MilkMySub.git
-cd MilkMySub
-cargo install --locked --path crates/cli
+cargo install --locked --git https://github.com/ankojh/MilkMySub.git mms-cli
 ```
 
 ### Live terminal app
@@ -151,7 +156,7 @@ cargo test --locked --workspace --exclude milkmysub
 
 ### More Documentation
 
-- [**Landing Page (`site/`)**](site/): Static marketing site ready to deploy at `milkmysub.ankojh.com`.
+- [**Landing Page (`site/`)**](site/): Static marketing site for `mms.ankojh.com`.
 - [**User Guide**](docs/user-guide.md): Detailed install, quick start, CLI reference, updates, and uninstall instructions.
 - [**Provider Compatibility**](docs/providers/README.md): Tested CLI versions, capability matrix, and limitations.
 - [**Architecture & Specification**](docs/architecture.md): Full technical design, crate layout, SQLite schema, scheduler rules, and security boundaries.

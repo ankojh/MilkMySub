@@ -8,25 +8,25 @@
       name="description"
       content="MilkMySub sends a small first message before you wake up or start work to kick off your 5-hour AI usage window early, and tracks Codex, Claude Code, and OpenCode limits locally in a desktop app or terminal CLI."
     />
-    <link rel="canonical" href="https://milkmysub.ankojh.com/" />
+    <link rel="canonical" href="https://mms.ankojh.com/" />
     <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
 
     <!-- Open Graph / Social -->
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://milkmysub.ankojh.com/" />
+    <meta property="og:url" content="https://mms.ankojh.com/" />
     <meta property="og:title" content="MilkMySub | Start your 5-hour AI limit clock before you wake up" />
     <meta
       property="og:description"
       content="Sends a pre-work message to start your 5-hour AI window early, and tracks Codex, Claude Code, and OpenCode limits locally. No passwords, no API keys, zero telemetry."
     />
-    <meta property="og:image" content="https://milkmysub.ankojh.com/assets/overview.png" />
+    <meta property="og:image" content="https://mms.ankojh.com/assets/overview.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="MilkMySub | Start your 5-hour AI limit clock before you wake up" />
     <meta
       name="twitter:description"
       content="Local-first desktop app and live terminal CLI (mms) that starts your 5-hour AI subscription clock before work and tracks all your limits."
     />
-    <meta name="twitter:image" content="https://milkmysub.ankojh.com/assets/overview.png" />
+    <meta name="twitter:image" content="https://mms.ankojh.com/assets/overview.png" />
 
     <!-- Fonts matching the MilkMySub app (Caprasimo + Figtree + JetBrains Mono) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -35,7 +35,7 @@
       href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./styles.css?v=cli2" />
   </head>
   <body>
     <!-- Sticky Top Bar -->
@@ -122,14 +122,14 @@
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16" />
                 </svg>
-                <span id="hero-dl-label">Download Desktop App</span>
+                <span>Get the CLI</span>
               </a>
               <a class="btn btn-secondary" href="#cli">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polyline points="4 17 10 11 4 5" />
                   <line x1="12" y1="19" x2="20" y2="19" />
                 </svg>
-                Install CLI (mms)
+                Build with Cargo
               </a>
               <a
                 class="btn btn-butter"
@@ -166,9 +166,9 @@
               </a>
             </div>
 
-            <p class="hero-os-hint" id="hero-os-hint">
-              Native installers for <strong>macOS</strong>, <strong>Windows</strong>, and
-              <strong>Linux</strong>, or run <code>mms</code> headless in any terminal.
+            <p class="hero-os-hint">
+              Run <code>mms</code> on macOS, Windows, or Linux. Prefer a window?
+              <a href="#desktop-source">Build the desktop app</a>.
             </p>
 
             <ul class="trust-strip" aria-label="Key guarantees">
@@ -626,160 +626,66 @@
         </div>
       </section>
 
-      <!-- DOWNLOAD DESKTOP APP -->
+      <!-- STANDALONE CLI -->
       <section class="section" id="download">
         <div class="container">
           <div class="section-head">
-            <div class="eyebrow pink">Desktop App Downloads</div>
-            <h2>Download MilkMySub for your computer.</h2>
+            <div class="eyebrow pink">Standalone CLI</div>
+            <h2>Get MilkMySub in your terminal.</h2>
             <p>
-              Native desktop packages for macOS, Windows, and Linux. No Rust, Node.js, or Python
-              required. Just download, verify, and open.
+              One executable, no Rust or Node.js needed. Check for a prebuilt version or
+              <a href="#cli">install from source with Cargo</a> any time.
             </p>
           </div>
 
           <div class="card download-banner">
             <div>
-              <h3>Get signed installers on GitHub Releases</h3>
-              <p style="margin-top: 6px; font-size: 0.96rem">
-                Pick the package for your OS from the releases page. Skip any internal file with
-                <code>unsigned</code> in its name, and verify checksums against
-                <code>SHA256SUMS</code>.
+              <h3>1. Find a CLI release</h3>
+              <p id="release-status" role="status">
+                Look for a <code>cli-v</code> tag on
+                <a href="https://github.com/ankojh/MilkMySub/releases">GitHub Releases</a>.
+                If there's no CLI release yet, use Cargo below.
               </p>
             </div>
-            <a
-              class="btn btn-primary"
-              href="https://github.com/ankojh/MilkMySub/releases"
-              target="_blank"
-              rel="noopener"
-            >
-              Open GitHub Releases ↗
-            </a>
+            <button type="button" class="btn btn-primary" id="check-release" hidden>Check GitHub for builds</button>
+            <a class="btn btn-primary" href="#cli" id="cargo-fallback" hidden>Install with Cargo</a>
           </div>
 
-          <div class="download-grid" id="download-grid">
-            <article class="card dl-card" data-os="mac-arm">
-              <span class="dl-badge" hidden>Detected for your OS</span>
-              <h3>macOS · Apple Silicon</h3>
-              <code class="dl-pkg">aarch64.dmg</code>
-              <p>
-                <strong>macOS 13+</strong>. Open the DMG and drag <strong>MilkMySub</strong> into
-                Applications before launching. Supports Close to tray &amp; Start at login.
-              </p>
-              <div class="dl-footer">
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href="https://github.com/ankojh/MilkMySub/releases"
-                  target="_blank"
-                  rel="noopener"
-                  >Get aarch64.dmg ↗</a
-                >
-              </div>
-            </article>
-
-            <article class="card dl-card" data-os="mac-x64">
-              <span class="dl-badge" hidden>Detected for your OS</span>
-              <h3>macOS · Intel</h3>
-              <code class="dl-pkg">x64.dmg</code>
-              <p>
-                <strong>macOS 13+</strong>. Open the DMG and move <strong>MilkMySub</strong> to
-                Applications before opening. Uses your existing Terminal CLI sign-ins.
-              </p>
-              <div class="dl-footer">
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href="https://github.com/ankojh/MilkMySub/releases"
-                  target="_blank"
-                  rel="noopener"
-                  >Get x64.dmg ↗</a
-                >
-              </div>
-            </article>
-
-            <article class="card dl-card" data-os="windows">
-              <span class="dl-badge" hidden>Detected for your OS</span>
-              <h3>Windows · x64</h3>
-              <code class="dl-pkg">x64-setup.exe</code>
-              <p>
-                <strong>Windows 10 22H2+</strong>. Installs for your user account only, with no
-                admin access needed. Fetches Microsoft Edge WebView2 automatically if missing.
-              </p>
-              <div class="dl-footer">
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href="https://github.com/ankojh/MilkMySub/releases"
-                  target="_blank"
-                  rel="noopener"
-                  >Get x64-setup.exe ↗</a
-                >
-              </div>
-            </article>
-
-            <article class="card dl-card" data-os="linux-deb">
-              <span class="dl-badge" hidden>Detected for your OS</span>
-              <h3>Ubuntu / Debian · x64</h3>
-              <code class="dl-pkg">amd64.deb</code>
-              <p>
-                <strong>Ubuntu 24.04+</strong>. Install via
-                <code>sudo apt install ./FILE.deb</code> (pulls WebKitGTK 4.1 automatically).
-                Optional tray uses <code>libayatana-appindicator3-1</code>.
-              </p>
-              <div class="dl-footer">
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href="https://github.com/ankojh/MilkMySub/releases"
-                  target="_blank"
-                  rel="noopener"
-                  >Get amd64.deb ↗</a
-                >
-              </div>
-            </article>
-
-            <article class="card dl-card" data-os="linux-appimage">
-              <span class="dl-badge" hidden>Detected for your OS</span>
-              <h3>Other Linux · x64</h3>
-              <code class="dl-pkg">amd64.AppImage</code>
-              <p>
-                <strong>glibc 2.39+</strong> (some distros also need FUSE 2). Save in a permanent
-                folder as <code>MilkMySub.AppImage</code>, run
-                <code>chmod +x MilkMySub.AppImage</code>, and launch.
-              </p>
-              <div class="dl-footer">
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href="https://github.com/ankojh/MilkMySub/releases"
-                  target="_blank"
-                  rel="noopener"
-                  >Get amd64.AppImage ↗</a
-                >
-              </div>
-            </article>
-          </div>
-
-          <!-- Checksum Verification Helper -->
-          <div class="card checksum-box">
+          <div class="card checksum-box" id="binary-steps">
             <div class="checksum-head">
-              <div>
-                <h3>Verify your download against <code>SHA256SUMS</code></h3>
-                <p style="font-size: 0.92rem; margin-top: 2px">
-                  Compare the output with the matching line in <code>SHA256SUMS</code> from the
-                  release. (Linux packages are unsigned.)
-                </p>
-              </div>
-              <div class="segmented" role="group" aria-label="Checksum command by OS">
-                <button type="button" data-hash-os="mac" aria-pressed="true">macOS</button>
-                <button type="button" data-hash-os="win" aria-pressed="false">Windows</button>
-                <button type="button" data-hash-os="linux" aria-pressed="false">Linux</button>
+              <h3>2. Choose your platform</h3>
+              <div class="segmented" role="group" aria-label="CLI platform">
+                <button type="button" data-asset="mms-macos-arm64" aria-pressed="true">Mac · Apple Silicon</button>
+                <button type="button" data-asset="mms-macos-x64" aria-pressed="false">Mac · Intel</button>
+                <button type="button" data-asset="mms-windows-x64.exe" aria-pressed="false">Windows · x64</button>
+                <button type="button" data-asset="mms-linux-x64" aria-pressed="false">Linux · x64</button>
               </div>
             </div>
+            <p id="platform-note">Check About This Mac for your chip. Mac builds are ad hoc signed and not notarized. If Gatekeeper blocks the file, build with Cargo below.</p>
+            <p>Save <strong><code id="asset-name">mms-macos-arm64</code></strong> and <code>SHA256SUMS</code> from the same release in an empty folder.</p>
+            <div id="release-links" hidden>
+              <a class="btn btn-primary btn-sm" id="binary-link">Download CLI</a>
+              <a class="btn btn-secondary btn-sm" id="sums-link">Download SHA256SUMS</a>
+            </div>
+            <h3>3. Verify the file</h3>
+            <p>In that folder, run this command. Continue only if the hash matches the file's entry in <code>SHA256SUMS</code>.</p>
             <div class="code-inline-box">
-              <code id="hash-cmd">shasum -a 256 MilkMySub_*_aarch64.dmg</code>
+              <code id="hash-cmd">shasum -a 256 mms-macos-arm64</code>
               <button class="copy-btn" type="button" data-copy-target="hash-cmd">Copy</button>
             </div>
+            <h3>4. Run the CLI</h3>
+            <div class="code-inline-box">
+              <code id="run-cmd">chmod +x mms-macos-arm64 &amp;&amp; ./mms-macos-arm64 --version</code>
+              <button class="copy-btn" type="button" data-copy-target="run-cmd">Copy</button>
+            </div>
+            <p>Omit <code>--version</code> to open the live terminal app.
+              <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md#install-mms">Install as <code>mms</code> on your PATH ↗</a>
+            </p>
           </div>
+          <noscript>See the <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md#install-mms">guide for all platforms</a>.</noscript>
 
-          <details class="source-details">
-            <summary>Want to build the desktop app from source right now?</summary>
+          <details class="source-details" id="desktop-source">
+            <summary>Build the desktop app from source</summary>
             <p style="font-size: 0.94rem; margin-bottom: 12px">
               Requires Node.js 24, stable Rust, and Tauri native prerequisites (Xcode CLI tools on
               macOS, VS 2022 C++ Build Tools on Windows, or <code>libwebkit2gtk-4.1-dev</code> on
@@ -791,8 +697,7 @@
 cd MilkMySub
 npm ci
 cargo fetch --locked
-npm run dev       # run desktop app locally
-npm run package   # build native installer</pre>
+npm run package   # local build in target/packages</pre>
             </div>
           </details>
         </div>
@@ -816,16 +721,14 @@ npm run package   # build native installer</pre>
               <div>
                 <h3>Install <code>mms</code> via Cargo</h3>
                 <p style="font-size: 0.93rem; margin-top: 6px">
-                  Needs Rust &amp; Cargo only. Installs the <code>mms</code> binary into
+                  Needs stable Rust, Cargo, and a native C toolchain. Installs the <code>mms</code> binary into
                   <code>~/.cargo/bin</code>.
                 </p>
               </div>
 
               <div class="cli-code-block">
                 <button class="copy-btn" type="button" data-copy-target="cli-install-code">Copy</button>
-                <pre id="cli-install-code">git clone https://github.com/ankojh/MilkMySub.git
-cd MilkMySub
-cargo install --locked --path crates/cli</pre>
+                <pre id="cli-install-code">cargo install --locked --git https://github.com/ankojh/MilkMySub.git mms-cli</pre>
               </div>
 
               <ul class="cli-highlights">
@@ -1130,7 +1033,7 @@ Switch off paid credits / extra usage at your provider first.</pre>
           <div class="card card-raised closing-cta">
             <h2>Ready to start your 5-hour clock before work?</h2>
             <p>
-              Install the desktop app, fire up <code>mms</code> in your terminal, and please drop a
+              Fire up <code>mms</code> in your terminal, and please drop a
               star on GitHub if MilkMySub helps you get more out of your AI subscriptions!
             </p>
             <div class="hero-ctas">
@@ -1145,8 +1048,8 @@ Switch off paid credits / extra usage at your provider first.</pre>
                 </svg>
                 Star MilkMySub on GitHub ↗
               </a>
-              <a class="btn btn-secondary" href="#download">Download Desktop App</a>
-              <a class="btn btn-secondary" href="#cli">Install CLI (mms)</a>
+              <a class="btn btn-secondary" href="#download">Get the CLI</a>
+              <a class="btn btn-secondary" href="#cli">Build with Cargo</a>
             </div>
           </div>
         </div>
@@ -1183,6 +1086,6 @@ Switch off paid credits / extra usage at your provider first.</pre>
       </div>
     </footer>
 
-    <script src="./app.js" defer></script>
+    <script src="./app.js?v=cli2" defer></script>
   </body>
 </html>

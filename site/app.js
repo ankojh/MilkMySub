@@ -80,44 +80,82 @@
     }
   });
 
-  // 4. OS detection for smart download highlighting & checksum default
-  function detectPlatform() {
-    const ua = navigator.userAgent || "";
-    const plat = (navigator.userAgentData?.platform || navigator.platform || "").toLowerCase();
-    if (/win/i.test(plat) || /windows/i.test(ua)) {
-      return { key: "windows", label: "Download for Windows", pkg: "x64-setup.exe", hashOs: "win" };
+  // Only contact GitHub on request. Never guess a release URL before publication.
+  const repo = "ankojh/MilkMySub";
+  const platforms = [...document.querySelectorAll("[data-asset]")];
+  const check = document.getElementById("check-release");
+  const status = document.getElementById("release-status");
+  const releases = `https://github.com/${repo}/releases`;
+  let downloadBase = "";
+
+  function selectAsset(asset) {
+    const windows = asset.endsWith(".exe");
+    const mac = asset.startsWith("mms-macos");
+    for (const button of platforms) {
+      button.setAttribute("aria-pressed", String(button.dataset.asset === asset));
     }
-    if (/mac/i.test(plat) || /mac os x/i.test(ua)) {
-      // Modern Safari/Chrome on Apple Silicon rarely exposes arm64 directly; default to Apple Silicon
-      return { key: "mac-arm", label: "Download for macOS", pkg: "aarch64.dmg / x64.dmg", hashOs: "mac" };
+    document.getElementById("asset-name").textContent = asset;
+    document.getElementById("platform-note").textContent = windows
+      ? "Use PowerShell. This executable is unsigned. If Windows blocks it, use the Cargo option below."
+      : mac
+        ? "Check About This Mac for your chip. Mac builds are ad hoc signed and not notarized. If Gatekeeper blocks the file, build with Cargo below."
+        : "Built on Ubuntu 24.04 for x86-64 Linux. On older systems, use Cargo below.";
+    document.getElementById("hash-cmd").textContent = windows
+      ? `Get-FileHash .\\${asset} -Algorithm SHA256`
+      : `${mac ? "shasum -a 256" : "sha256sum"} ${asset}`;
+    document.getElementById("run-cmd").textContent = windows
+      ? `.\\${asset} --version`
+      : `chmod +x ${asset} && ./${asset} --version`;
+    if (downloadBase) {
+      document.getElementById("binary-link").href = downloadBase + asset;
+      document.getElementById("sums-link").href = downloadBase + "SHA256SUMS";
+      document.getElementById("release-links").hidden = false;
     }
-    if (/linux/i.test(plat) || /linux/i.test(ua)) {
-      const isDeb = /ubuntu|debian/i.test(ua);
-      return {
-        key: isDeb ? "linux-deb" : "linux-appimage",
-        label: "Download for Linux",
-        pkg: isDeb ? "amd64.deb" : "amd64.AppImage",
-        hashOs: "linux",
-      };
-    }
-    return null;
   }
 
-  const detected = detectPlatform();
-  if (detected) {
-    const heroLabel = document.getElementById("hero-dl-label");
-    const heroHint = document.getElementById("hero-os-hint");
-    if (heroLabel) heroLabel.textContent = detected.label;
-    if (heroHint) {
-      heroHint.innerHTML = `Recommended package: <strong>${detected.pkg}</strong> · Also available for macOS, Windows, Linux &amp; <code>mms</code> CLI.`;
-    }
-    const card = document.querySelector(`.dl-card[data-os="${detected.key}"]`);
-    if (card) {
-      card.classList.add("is-detected");
-      const badge = card.querySelector(".dl-badge");
-      if (badge) badge.hidden = false;
-    }
+  const selectedAsset = () => platforms.find((b) => b.getAttribute("aria-pressed") === "true").dataset.asset;
+  for (const button of platforms) {
+    button.addEventListener("click", () => selectAsset(button.dataset.asset));
   }
+  const platform = navigator.userAgentData?.platform || navigator.platform;
+  if (/^win/i.test(platform)) selectAsset("mms-windows-x64.exe");
+  if (/^linux/i.test(platform) && !/android/i.test(navigator.userAgent)) selectAsset("mms-linux-x64");
+
+  check.hidden = false;
+  check.addEventListener("click", async () => {
+    check.disabled = true;
+    status.textContent = "Checking GitHub Releases…";
+    try {
+      const response = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`, {
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!response.ok) throw new Error("GitHub unavailable");
+      const required = [...platforms.map((b) => b.dataset.asset), "SHA256SUMS"];
+      const release = (await response.json()).find((r) =>
+        !r.draft && !r.prerelease && /^cli-v\d+\.\d+\.\d+$/.test(r.tag_name) &&
+        required.every((name) => r.assets.some((a) => a.name === name && a.size > 0))
+      );
+      if (release) {
+        downloadBase = `${releases}/download/${release.tag_name}/`;
+        status.textContent = `Found ${release.tag_name}. Choose your computer below to download both files. `;
+        check.hidden = true;
+        selectAsset(selectedAsset());
+      } else {
+        status.textContent = "No prebuilt CLI release is available yet. You can build with Cargo or check ";
+        check.hidden = true;
+        document.getElementById("binary-steps").hidden = true;
+        document.getElementById("cargo-fallback").hidden = false;
+      }
+    } catch {
+      status.textContent = "Could not load the release list. Check ";
+    } finally {
+      const link = document.createElement("a");
+      link.href = releases;
+      link.textContent = "GitHub Releases ↗";
+      status.append(link);
+      check.disabled = false;
+    }
+  });
 
   // 5. Workday Reset Simulator
   const PRESETS = {
@@ -266,31 +304,7 @@
     });
   });
 
-  // 8. Checksum OS Switcher
-  const HASH_CMDS = {
-    mac: "shasum -a 256 MilkMySub_*_aarch64.dmg",
-    win: "Get-FileHash .\\MilkMySub_*_x64-setup.exe -Algorithm SHA256",
-    linux: "sha256sum MilkMySub_*_amd64.deb",
-  };
-
-  function setHashOs(os) {
-    const cmd = HASH_CMDS[os];
-    if (!cmd) return;
-    const el = document.getElementById("hash-cmd");
-    if (el) el.textContent = cmd;
-    document.querySelectorAll("[data-hash-os]").forEach((btn) => {
-      btn.setAttribute("aria-pressed", String(btn.getAttribute("data-hash-os") === os));
-    });
-  }
-
-  document.querySelectorAll("[data-hash-os]").forEach((btn) => {
-    btn.addEventListener("click", () => setHashOs(btn.getAttribute("data-hash-os")));
-  });
-  if (detected?.hashOs) {
-    setHashOs(detected.hashOs);
-  }
-
-  // 9. Copy-to-clipboard buttons
+  // 8. Copy-to-clipboard buttons
   document.querySelectorAll("[data-copy-target]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const targetId = btn.getAttribute("data-copy-target");
