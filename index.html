@@ -1,0 +1,1091 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MilkMySub | Start your 5-hour AI limit clock before you wake up</title>
+    <meta
+      name="description"
+      content="MilkMySub sends a small first message before you wake up or start work to kick off your 5-hour AI usage window early, and tracks Codex, Claude Code, and OpenCode limits locally in a desktop app or terminal CLI."
+    />
+    <link rel="canonical" href="https://mms.ankojh.com/" />
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+
+    <!-- Open Graph / Social -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://mms.ankojh.com/" />
+    <meta property="og:title" content="MilkMySub | Start your 5-hour AI limit clock before you wake up" />
+    <meta
+      property="og:description"
+      content="Sends a pre-work message to start your 5-hour AI window early, and tracks Codex, Claude Code, and OpenCode limits locally. No passwords, no API keys, zero telemetry."
+    />
+    <meta property="og:image" content="https://mms.ankojh.com/assets/overview.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="MilkMySub | Start your 5-hour AI limit clock before you wake up" />
+    <meta
+      name="twitter:description"
+      content="Local-first desktop app and live terminal CLI (mms) that starts your 5-hour AI subscription clock before work and tracks all your limits."
+    />
+    <meta name="twitter:image" content="https://mms.ankojh.com/assets/overview.png" />
+
+    <!-- Fonts matching the MilkMySub app (Caprasimo + Figtree + JetBrains Mono) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caprasimo&family=Figtree:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css?v=cli2" />
+  </head>
+  <body>
+    <!-- Sticky Top Bar -->
+    <header class="topbar">
+      <div class="container topbar-inner">
+        <a class="brand" href="#top" aria-label="MilkMySub home">
+          <span class="brand-mark">
+            <img src="./assets/icon.svg" alt="" width="40" height="40" />
+          </span>
+          <span class="brand-name">MilkMySub</span>
+        </a>
+
+        <nav class="nav-links" id="nav-links" aria-label="Primary">
+          <a href="#how-it-works">How it works</a>
+          <a href="#providers">Providers</a>
+          <a href="#download">Download</a>
+          <a href="#cli">CLI (mms)</a>
+          <a href="#privacy">Privacy</a>
+        </nav>
+
+        <div class="nav-actions">
+          <button
+            class="icon-btn"
+            id="theme-toggle"
+            type="button"
+            aria-label="Toggle dark mode"
+            title="Switch light or dark theme"
+          >
+            <svg id="theme-icon-moon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+            <svg id="theme-icon-sun" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          </button>
+          <a
+            class="btn btn-butter btn-sm nav-cta-desktop"
+            href="https://github.com/ankojh/MilkMySub"
+            target="_blank"
+            rel="noopener"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 2.5 14.94 8.46 21.5 9.41 16.75 14.04 17.87 20.57 12 17.48 6.13 20.57 7.25 14.04 2.5 9.41 9.06 8.46 12 2.5Z" />
+            </svg>
+            Star on GitHub
+          </a>
+          <a class="btn btn-primary btn-sm nav-cta-desktop" href="#download">Download</a>
+          <button
+            class="icon-btn menu-btn"
+            id="menu-toggle"
+            type="button"
+            aria-label="Toggle menu"
+            aria-expanded="false"
+            aria-controls="nav-links"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- HERO -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              Local-first · Desktop + Terminal · Open Source
+            </div>
+            <h1>Start your 5&#8209;hour AI limit clock before you wake up.</h1>
+            <p class="lead">
+              MilkMySub sends a small message to <strong>Codex</strong> or <strong>Claude Code</strong>
+              before you wake up or sit down to work, kicking off your 5&#8209;hour usage window early so
+              it resets right around lunch instead of leaving you stalled mid&#8209;day. Track every
+              subscription limit locally in the desktop app or terminal CLI.
+            </p>
+
+            <div class="hero-ctas">
+              <a class="btn btn-primary" href="#download" id="hero-dl-cta">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 19h16" />
+                </svg>
+                <span>Get the CLI</span>
+              </a>
+              <a class="btn btn-secondary" href="#cli">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+                Build with Cargo
+              </a>
+              <a
+                class="btn btn-butter"
+                href="https://github.com/ankojh/MilkMySub"
+                target="_blank"
+                rel="noopener"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2.5 14.94 8.46 21.5 9.41 16.75 14.04 17.87 20.57 12 17.48 6.13 20.57 7.25 14.04 2.5 9.41 9.06 8.46 12 2.5Z" />
+                </svg>
+                Star on GitHub
+              </a>
+            </div>
+
+            <div class="star-strip">
+              <div class="star-strip-text">
+                <span class="star-badge-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                    <path d="M12 2.5 14.94 8.46 21.5 9.41 16.75 14.04 17.87 20.57 12 17.48 6.13 20.57 7.25 14.04 2.5 9.41 9.06 8.46 12 2.5Z" />
+                  </svg>
+                </span>
+                <span>
+                  <strong>MilkMySub is free and open source.</strong> If it saves you time, please
+                  give the repo a star on GitHub!
+                </span>
+              </div>
+              <a
+                class="btn btn-secondary btn-sm"
+                href="https://github.com/ankojh/MilkMySub"
+                target="_blank"
+                rel="noopener"
+              >
+                Star ankojh/MilkMySub ↗
+              </a>
+            </div>
+
+            <p class="hero-os-hint">
+              Run <code>mms</code> on macOS, Windows, or Linux. Prefer a window?
+              <a href="#desktop-source">Build the desktop app</a>.
+            </p>
+
+            <ul class="trust-strip" aria-label="Key guarantees">
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+                No passwords or API keys
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <ellipse cx="12" cy="5" rx="9" ry="3" />
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                  <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                </svg>
+                100% local SQLite
+              </li>
+              <li>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                </svg>
+                Zero telemetry
+              </li>
+            </ul>
+          </div>
+
+          <!-- Hero Interactive Stage: Authentic Cow + Live Usage Preview -->
+          <div class="card card-raised hero-stage">
+            <div class="hero-stall">
+              <span class="stall-hint" id="stall-hint">Hover or tap to milk</span>
+              <svg
+                class="cow"
+                id="hero-cow"
+                viewBox="0 0 256 240"
+                fill="none"
+                role="img"
+                aria-label="MilkMySub animated cow and kitten mascot"
+                stroke="#15120f"
+                stroke-width="5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <g class="tail">
+                  <path d="M194 62c18 4 20 22 14 40" />
+                  <path d="M208 98c-9 7-10 19-4 27 9-4 13-17 4-27Z" fill="#15120f" />
+                </g>
+                <path d="M92 118v80h17v-76M158 118v80h17v-80" fill="#d9d3ca" />
+                <path d="M92 188h17v11H92zM158 188h17v11h-17z" fill="#15120f" />
+                <g class="udder">
+                  <path d="M106 152v9a6 6 0 0 0 12 0v-9M126 152v9a6 6 0 0 0 12 0v-9M150 152v9a6 6 0 0 0 12 0v-9" fill="#ff9db5" />
+                  <path d="M91 122c-5 27 12 38 42 38s47-11 42-38Z" fill="#ff9db5" />
+                  <g stroke="none">
+                    <circle cx="122" cy="138" r="4.2" fill="#15120f" />
+                    <circle cx="145" cy="138" r="4.2" fill="#15120f" />
+                    <circle cx="123.5" cy="136.5" r="1.4" fill="#fff" />
+                    <circle cx="146.5" cy="136.5" r="1.4" fill="#fff" />
+                    <ellipse cx="111" cy="145" rx="5.5" ry="3.5" fill="#f2708f" />
+                    <ellipse cx="156" cy="145" rx="5.5" ry="3.5" fill="#f2708f" />
+                  </g>
+                  <path d="M126 144c1 8 14 8 15 0Z" fill="#7a1f2b" stroke-width="3" />
+                </g>
+                <path d="M70 50c20-10 92-12 112-4 18 8 22 30 20 50-2 24-14 32-38 32H88c-22 0-32-14-32-38 0-18 2-34 14-40Z" fill="#fff" />
+                <g fill="#15120f" stroke="none">
+                  <path d="M96 43c12-2 24-2 34-2 4 10-2 19-14 20-12 0-22-6-20-18Z" />
+                  <path d="M166 41c8 1 14 2 18 5 14 7 19 25 18 44-12 2-20-4-22-14-2-12-18-16-14-35Z" />
+                  <path d="M72 112c8-6 20-3 21 6 0 5-2 8-4 10-10 0-17-3-22-9Z" />
+                </g>
+                <path d="M68 116v82h19v-78M179 118v80h19v-94" fill="#fff" />
+                <path d="M68 187h19v12H68zM179 187h19v12h-19z" fill="#15120f" />
+                <path d="M112 210h60l-6 23h-48Z" fill="#b9c4cc" />
+                <ellipse cx="142" cy="210" rx="30" ry="5.5" fill="#fff" />
+                <g class="splash" fill="#fff" stroke-width="3">
+                  <circle cx="112" cy="196" r="4" />
+                  <circle cx="144.5" cy="194" r="3.2" />
+                  <circle cx="172" cy="196" r="2.8" />
+                </g>
+                <g stroke-width="4.5">
+                  <path d="M196 218l-7 16M224 218l7 16" stroke-width="6" />
+                  <rect x="184" y="211" width="52" height="9" rx="4.5" fill="#e5484d" />
+                  <path d="M232 206c18 0 18-18 10-26" />
+                  <path d="M190 211c-3-22 5-34 20-34s25 12 22 34Z" fill="#f5a94b" />
+                  <path d="M186 142l-2-18 13 9h20l13-9-2 18c5 18-5 30-21 30s-26-12-21-30Z" fill="#f5a94b" />
+                  <path d="M200 134v7M207 133v9M214 134v7" stroke-width="3.5" />
+                  <circle cx="196" cy="150" r="3.5" fill="#15120f" stroke="none" />
+                  <circle cx="216" cy="150" r="3.5" fill="#15120f" stroke="none" />
+                  <path d="M194 158c4-3 8-2 12 1 4-3 8-4 12-1-4 7-20 7-24 0Z" fill="#fff" stroke-width="3" />
+                </g>
+                <g class="jet"><path d="M157.5 182v27" stroke-width="8.5" /><path d="M157.5 182v27" stroke="#fff" stroke-width="3.5" /></g>
+                <g class="jet"><path d="M131.5 182v27" stroke-width="8.5" /><path d="M131.5 182v27" stroke="#fff" stroke-width="3.5" /></g>
+                <g class="paw">
+                  <path d="M197 188c-12 0-26-4-38-14" stroke-width="15" />
+                  <path d="M197 188c-12 0-26-4-38-14" stroke="#f5a94b" stroke-width="7" />
+                  <rect x="146" y="161" width="23" height="18" rx="8" fill="#f5a94b" stroke-width="4.5" />
+                  <path d="M154 173v5M161 173v5" stroke-width="3" />
+                </g>
+                <g class="paw">
+                  <path d="M200 200c-24 2-50-8-66-26" stroke-width="15" />
+                  <path d="M200 200c-24 2-50-8-66-26" stroke="#f5a94b" stroke-width="7" />
+                  <rect x="120" y="161" width="23" height="18" rx="8" fill="#f5a94b" stroke-width="4.5" />
+                  <path d="M128 173v5M135 173v5" stroke-width="3" />
+                </g>
+                <g class="head">
+                  <path d="M30 34c-6-6-8-14-5-21 8 2 14 8 15 16M68 32c5-6 6-14 2-20-8 2-13 9-13 17" fill="#f3d9a4" />
+                  <path d="M22 46C10 38 2 42 2 50c3 9 13 12 22 8Z" fill="#15120f" />
+                  <path d="M76 46c12-8 20-4 20 4-3 9-13 12-22 8Z" fill="#fff" />
+                  <path d="M22 50c0-16 11-24 27-24s27 8 27 24c0 11-3 18-4 28H26c-1-10-4-17-4-28Z" fill="#fff" />
+                  <path d="M22 50c0-13 7-21 18-23 5 9 4 20-1 27-4 6-9 9-15 9-1-4-2-8-2-13Z" fill="#15120f" stroke="none" />
+                  <path d="M18 86c0-13 13-19 31-19s31 6 31 19-13 20-31 20-31-7-31-20Z" fill="#ff9db5" />
+                  <path d="M37 77v3M61 77v3" stroke-width="6" />
+                  <path d="M36 92c7 6 17 6 25-2" stroke-width="4" />
+                  <circle cx="35" cy="49" r="9.5" fill="#fff" stroke-width="3.5" />
+                  <circle cx="62" cy="49" r="8.5" fill="#fff" stroke-width="3.5" />
+                  <circle cx="39" cy="53" r="4.2" fill="#15120f" stroke="none" />
+                  <circle cx="65.5" cy="52.5" r="4" fill="#15120f" stroke="none" />
+                </g>
+              </svg>
+            </div>
+
+            <div class="hero-meters" aria-label="Simulated live subscription preview">
+              <div class="mini-sub">
+                <div class="mini-sub-top">
+                  <div class="mini-sub-id">
+                    <img class="provider-logo provider-logo-sm" src="./assets/logo-codex.svg" alt="Codex logo" width="38" height="38" />
+                    <div>
+                      <div class="mini-sub-name">Codex</div>
+                      <div class="mini-sub-plan">ChatGPT Plus · 5-hour window</div>
+                    </div>
+                  </div>
+                  <span class="mood">Full udder</span>
+                </div>
+                <div class="meter" aria-hidden="true"><span style="width: 24%"></span></div>
+                <div class="mini-sub-foot">
+                  <span><strong>76%</strong> left</span>
+                  <span>Pre-work message at <strong>06:45</strong> · Resets 11:45</span>
+                </div>
+              </div>
+
+              <div class="mini-sub">
+                <div class="mini-sub-top">
+                  <div class="mini-sub-id">
+                    <img class="provider-logo provider-logo-sm" src="./assets/logo-claude.svg" alt="Claude logo" width="38" height="38" />
+                    <div>
+                      <div class="mini-sub-name">Claude Code</div>
+                      <div class="mini-sub-plan">Claude Subscription · 5-hour window</div>
+                    </div>
+                  </div>
+                  <span class="mood mood-low">Last drops</span>
+                </div>
+                <div class="meter meter-low" aria-hidden="true"><span style="width: 82%"></span></div>
+                <div class="mini-sub-foot">
+                  <span><strong>18%</strong> left</span>
+                  <span>Resets in 38m · Fallback ready: Codex</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- INTERACTIVE WORKDAY TIMELINE -->
+      <section class="section" id="how-it-works">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow pink">How MilkMySub saves hours</div>
+            <h2>Send one tiny message before you wake up so your 5-hour limit starts early.</h2>
+            <p>
+              Most AI plans start a 5-hour rolling countdown the moment you send your very first
+              message. If you wait until 9:00 AM to start, you burn through your cap by noon and sit
+              idle for two hours. MilkMySub fires off a quick pre-work message before you start your
+              day so your window resets cleanly during lunch.
+            </p>
+          </div>
+
+          <div class="steps-3">
+            <article class="card step-card">
+              <span class="step-num">1 · Before you wake up (e.g. 06:45)</span>
+              <h3>MilkMySub kicks off your 5-hour timer</h3>
+              <p>
+                While you are still asleep or having coffee, MilkMySub sends your approved starter
+                message (or pings you with a reminder) to start the 5-hour rolling clock early.
+              </p>
+            </article>
+
+            <article class="card step-card">
+              <span class="step-num">2 · You start work (e.g. 09:00)</span>
+              <h3>Code at full speed all morning</h3>
+              <p>
+                When you sit down at your desk, the 5-hour timer has already been running for over
+                two hours, with virtually your entire allowance still ready to use.
+              </p>
+            </article>
+
+            <article class="card step-card">
+              <span class="step-num">3 · Lunchtime (e.g. 11:45)</span>
+              <h3>Your limit resets right on cue</h3>
+              <p>
+                Right as you finish your morning session and step away for lunch, your 5-hour window
+                rolls over to a fresh 100% allowance for the afternoon.
+              </p>
+            </article>
+          </div>
+
+          <div class="card card-raised sim-card">
+            <div class="sim-controls">
+              <div>
+                <h3 style="margin-bottom: 8px">Pick your workday</h3>
+                <div class="segmented" role="group" aria-label="Choose workday schedule preset">
+                  <button type="button" data-preset="early" aria-pressed="false">08:00 - 17:00</button>
+                  <button type="button" data-preset="standard" aria-pressed="true">09:00 - 18:00</button>
+                  <button type="button" data-preset="late" aria-pressed="false">10:00 - 19:00</button>
+                </div>
+              </div>
+              <div class="sim-savings" id="sim-savings">
+                <span>MilkMySub saves</span>
+                <strong>~1h 15m less waiting</strong>
+              </div>
+            </div>
+
+            <div class="sim-rows">
+              <div>
+                <div class="sim-row-head">
+                  <h3>Without MilkMySub (first prompt when work starts)</h3>
+                  <span class="sim-meta" id="sim-normal-meta">
+                    5h clock starts at <strong>09:00</strong> · Hits limit at <strong>12:00</strong> · Stalled until <strong>14:00</strong>
+                  </span>
+                </div>
+                <div class="bar" id="sim-normal-bar" aria-label="Normal workday timeline">
+                  <div class="bar-seg bar-working" style="flex-grow: 180">Working (3h)</div>
+                  <div class="bar-seg bar-break" style="flex-grow: 60">Lunch</div>
+                  <div class="bar-seg bar-waiting" style="flex-grow: 60">Waiting (1h)</div>
+                  <div class="bar-seg bar-working" style="flex-grow: 180">Working (3h)</div>
+                  <div class="bar-seg bar-waiting" style="flex-grow: 60">Waiting</div>
+                </div>
+              </div>
+
+              <div>
+                <div class="sim-row-head">
+                  <h3>With MilkMySub (pre-work message starts the clock early)</h3>
+                  <span class="sim-meta" id="sim-early-meta">
+                    Pre-work message sent at <strong>07:00</strong> · Resets cleanly at <strong>12:00</strong> during lunch
+                  </span>
+                </div>
+                <div class="bar" id="sim-early-bar" aria-label="Scheduled workday timeline">
+                  <div class="bar-seg bar-working" style="flex-grow: 180">Working (3h)</div>
+                  <div class="bar-seg bar-break" style="flex-grow: 60">Lunch &amp; Reset</div>
+                  <div class="bar-seg bar-working" style="flex-grow: 180">Working (3h)</div>
+                  <div class="bar-seg bar-waiting" style="flex-grow: 45">Brief pause</div>
+                  <div class="bar-seg bar-working" style="flex-grow: 75">Working</div>
+                </div>
+                <div class="bar-ticks" id="sim-ticks" aria-hidden="true">
+                  <span>09:00</span>
+                  <span>11:00</span>
+                  <span>13:00</span>
+                  <span>15:00</span>
+                  <span>18:00</span>
+                </div>
+              </div>
+            </div>
+
+            <ul class="sim-legend">
+              <li><span class="swatch swatch-working"></span> Working with active allowance</li>
+              <li><span class="swatch swatch-waiting"></span> Waiting on 5-hour limit reset</li>
+              <li><span class="swatch swatch-break"></span> Scheduled break</li>
+            </ul>
+          </div>
+
+          <div class="card coming-soon-card" id="coming-soon">
+            <div class="coming-soon-copy">
+              <span class="coming-soon-badge">Coming soon</span>
+              <h3>Can't finish your tokens? Run an automated task in the background.</h3>
+              <p>
+                Have leftover allowance right before your 5&#8209;hour window resets? Soon, you will
+                be able to queue up something you actually want done, and MilkMySub will
+                automatically run it in the background for you while you are away from your
+                computer so none of your paid tokens go to waste.
+              </p>
+            </div>
+
+            <div class="coming-soon-preview" aria-label="Preview of upcoming automated background task queue">
+              <div class="queue-demo-head">
+                <span>Background task queue</span>
+                <span class="mood">Coming soon</span>
+              </div>
+              <div class="queue-demo-item">
+                <div class="queue-demo-title">
+                  <span>Review docs &amp; draft release notes</span>
+                  <span class="mood mood-low">Queued</span>
+                </div>
+                <div class="queue-demo-meta">
+                  Triggers before reset when &gt;40% short limit remains and you step away
+                </div>
+              </div>
+              <div class="queue-demo-item" style="padding-top: 10px; border-top: 1px solid var(--line)">
+                <div class="queue-demo-title">
+                  <span>Summarize open TODOs in repo</span>
+                  <span class="mood">Next up</span>
+                </div>
+                <div class="queue-demo-meta">
+                  Stops immediately when you return so your active work is never interrupted
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- REAL APP SCREENSHOTS -->
+      <section class="section" style="padding-top: 0">
+        <div class="container">
+          <div class="card showcase-card">
+            <div class="showcase-bar">
+              <div>
+                <h2>See the real desktop app</h2>
+                <p style="margin-top: 4px; font-size: 0.98rem">
+                  Built with Rust and Tauri. Fast, native, and light on resources.
+                </p>
+              </div>
+              <div class="segmented" role="tablist" aria-label="App screenshots">
+                <button type="button" role="tab" id="tab-overview" aria-selected="true" data-shot="overview">
+                  Overview
+                </button>
+                <button type="button" role="tab" id="tab-schedule" aria-selected="false" data-shot="schedule">
+                  Schedule
+                </button>
+              </div>
+            </div>
+
+            <div class="showcase-frame">
+              <img
+                id="showcase-img"
+                src="./assets/overview.png"
+                alt="MilkMySub Overview screen showing Codex 5-hour and weekly usage meters"
+                loading="lazy"
+              />
+            </div>
+
+            <div class="showcase-caption">
+              <p id="showcase-caption-text">
+                <strong>Overview:</strong> Every 5-hour and weekly limit in one view, complete with
+                reset countdowns, status moods (<em>Full udder</em> to <em>Milked dry</em>), and
+                <strong>While you wait</strong> suggestions when another connected subscription has
+                confirmed headroom.
+              </p>
+              <a
+                href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md"
+                target="_blank"
+                rel="noopener"
+                class="btn btn-secondary btn-sm"
+              >
+                Read the User Guide ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROMINENT GITHUB STAR CALLOUT -->
+      <section class="section" style="padding-top: 0">
+        <div class="container">
+          <div class="card card-raised star-banner">
+            <div>
+              <h2>Love MilkMySub? Give it a star on GitHub!</h2>
+              <p>
+                MilkMySub is 100% free, local-first, and open source. Starring the repository helps
+                other developers find it and keeps new provider support and releases moving.
+              </p>
+            </div>
+            <a
+              class="btn btn-dark"
+              href="https://github.com/ankojh/MilkMySub"
+              target="_blank"
+              rel="noopener"
+            >
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="#ffcf4a" aria-hidden="true">
+                <path d="M12 2.5 14.94 8.46 21.5 9.41 16.75 14.04 17.87 20.57 12 17.48 6.13 20.57 7.25 14.04 2.5 9.41 9.06 8.46 12 2.5Z" />
+              </svg>
+              Star ankojh/MilkMySub on GitHub ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- PROVIDERS -->
+      <section class="section" id="providers">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">Provider Support</div>
+            <h2>Works with the CLIs you already signed into.</h2>
+            <p>
+              MilkMySub checks your installed local CLIs without ever asking for a password, OAuth
+              cookie, or API key, and stays honest about what each CLI reports today.
+            </p>
+          </div>
+
+          <div class="grid-3">
+            <article class="card provider-card">
+              <div class="provider-head">
+                <img class="provider-logo" src="./assets/logo-codex.svg" alt="Codex logo" width="46" height="46" />
+                <div>
+                  <h3>Codex</h3>
+                  <div class="provider-version">Tested CLI: <code>0.180.0</code></div>
+                </div>
+              </div>
+              <ul class="provider-list">
+                <li><strong>Reads:</strong> Account, plan, 5-hour &amp; weekly limits, exact reset times via <code>codex app-server</code>.</li>
+                <li><strong>While you wait:</strong> Qualifies as a verified fallback when paid credits are off.</li>
+                <li><strong>Pre-work scheduled start:</strong> Supported for ChatGPT Plus after explicit confirmation.</li>
+              </ul>
+              <span class="provider-pill ready">Limits + Opt-in Schedule</span>
+            </article>
+
+            <article class="card provider-card">
+              <div class="provider-head">
+                <img class="provider-logo" src="./assets/logo-claude.svg" alt="Claude logo" width="46" height="46" />
+                <div>
+                  <h3>Claude Code</h3>
+                  <div class="provider-version">Tested CLI: <code>2.1.358+</code></div>
+                </div>
+              </div>
+              <ul class="provider-list">
+                <li><strong>Reads:</strong> Sign-in, 5-hour &amp; weekly limits directly via <code>/usage</code> (<code>num_turns: 0</code>, sends no prompt).</li>
+                <li><strong>Desktop fallback:</strong> Optional status-line helper for older CLI versions.</li>
+                <li><strong>Pre-work scheduled start:</strong> Supported for first-party Claude subscriptions (turn off paid extras first).</li>
+              </ul>
+              <span class="provider-pill ready">Limits + Opt-in Schedule</span>
+            </article>
+
+            <article class="card provider-card">
+              <div class="provider-head">
+                <img class="provider-logo" src="./assets/logo-opencode.svg" alt="OpenCode logo" width="46" height="46" />
+                <div>
+                  <h3>OpenCode</h3>
+                  <div class="provider-version">Tested CLI: <code>1.19.6</code></div>
+                </div>
+              </div>
+              <ul class="provider-list">
+                <li><strong>Reads:</strong> Installed CLI detection and saved provider list via <code>opencode auth list</code>.</li>
+                <li><strong>Transparent status:</strong> OpenCode does not yet expose Go plan limits through its CLI.</li>
+                <li><strong>Prompt helper:</strong> Works with <code>scripts/milk.sh</code> for manual time-boxed prompts.</li>
+              </ul>
+              <span class="provider-pill">CLI Discovery &amp; Status</span>
+            </article>
+          </div>
+
+          <p style="margin-top: 18px; font-size: 0.94rem">
+            Want the full technical matrix and billing safeguards? Read the
+            <a
+              href="https://github.com/ankojh/MilkMySub/blob/main/docs/providers/README.md"
+              target="_blank"
+              rel="noopener"
+              >Provider Compatibility Report ↗</a
+            >.
+          </p>
+        </div>
+      </section>
+
+      <!-- STANDALONE CLI -->
+      <section class="section" id="download">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow pink">Standalone CLI</div>
+            <h2>Get MilkMySub in your terminal.</h2>
+            <p>
+              One executable, no Rust or Node.js needed. Check for a prebuilt version or
+              <a href="#cli">install from source with Cargo</a> any time.
+            </p>
+          </div>
+
+          <div class="card download-banner">
+            <div>
+              <h3>1. Find a CLI release</h3>
+              <p id="release-status" role="status">
+                Look for a <code>cli-v</code> tag on
+                <a href="https://github.com/ankojh/MilkMySub/releases">GitHub Releases</a>.
+                If there's no CLI release yet, use Cargo below.
+              </p>
+            </div>
+            <button type="button" class="btn btn-primary" id="check-release" hidden>Check GitHub for builds</button>
+            <a class="btn btn-primary" href="#cli" id="cargo-fallback" hidden>Install with Cargo</a>
+          </div>
+
+          <div class="card checksum-box" id="binary-steps">
+            <div class="checksum-head">
+              <h3>2. Choose your platform</h3>
+              <div class="segmented" role="group" aria-label="CLI platform">
+                <button type="button" data-asset="mms-macos-arm64" aria-pressed="true">Mac · Apple Silicon</button>
+                <button type="button" data-asset="mms-macos-x64" aria-pressed="false">Mac · Intel</button>
+                <button type="button" data-asset="mms-windows-x64.exe" aria-pressed="false">Windows · x64</button>
+                <button type="button" data-asset="mms-linux-x64" aria-pressed="false">Linux · x64</button>
+              </div>
+            </div>
+            <p id="platform-note">Check About This Mac for your chip. Mac builds are ad hoc signed and not notarized. If Gatekeeper blocks the file, build with Cargo below.</p>
+            <p>Save <strong><code id="asset-name">mms-macos-arm64</code></strong> and <code>SHA256SUMS</code> from the same release in an empty folder.</p>
+            <div id="release-links" hidden>
+              <a class="btn btn-primary btn-sm" id="binary-link">Download CLI</a>
+              <a class="btn btn-secondary btn-sm" id="sums-link">Download SHA256SUMS</a>
+            </div>
+            <h3>3. Verify the file</h3>
+            <p>In that folder, run this command. Continue only if the hash matches the file's entry in <code>SHA256SUMS</code>.</p>
+            <div class="code-inline-box">
+              <code id="hash-cmd">shasum -a 256 mms-macos-arm64</code>
+              <button class="copy-btn" type="button" data-copy-target="hash-cmd">Copy</button>
+            </div>
+            <h3>4. Run the CLI</h3>
+            <div class="code-inline-box">
+              <code id="run-cmd">chmod +x mms-macos-arm64 &amp;&amp; ./mms-macos-arm64 --version</code>
+              <button class="copy-btn" type="button" data-copy-target="run-cmd">Copy</button>
+            </div>
+            <p>Omit <code>--version</code> to open the live terminal app.
+              <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md#install-mms">Install as <code>mms</code> on your PATH ↗</a>
+            </p>
+          </div>
+          <noscript>See the <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md#install-mms">guide for all platforms</a>.</noscript>
+
+          <details class="source-details" id="desktop-source">
+            <summary>Build the desktop app from source</summary>
+            <p style="font-size: 0.94rem; margin-bottom: 12px">
+              Requires Node.js 24, stable Rust, and Tauri native prerequisites (Xcode CLI tools on
+              macOS, VS 2022 C++ Build Tools on Windows, or <code>libwebkit2gtk-4.1-dev</code> on
+              Ubuntu 24.04).
+            </p>
+            <div class="cli-code-block">
+              <button class="copy-btn" type="button" data-copy-target="source-build-code">Copy</button>
+              <pre id="source-build-code">git clone https://github.com/ankojh/MilkMySub.git
+cd MilkMySub
+npm ci
+cargo fetch --locked
+npm run package   # local build in target/packages</pre>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- TERMINAL & CLI SECTION -->
+      <section class="section cli-band" id="cli">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">Terminal &amp; CLI</div>
+            <h2>Live in the terminal? Meet <code>mms</code>.</h2>
+            <p>
+              A full interactive 5-tab terminal app plus scriptable one-shot commands with
+              <code>--json</code> output, sharing the exact same local SQLite database as the
+              desktop app. No GUI, Tauri, or WebKit needed.
+            </p>
+          </div>
+
+          <div class="cli-layout">
+            <div class="cli-install-card">
+              <div>
+                <h3>Install <code>mms</code> via Cargo</h3>
+                <p style="font-size: 0.93rem; margin-top: 6px">
+                  Needs stable Rust, Cargo, and a native C toolchain. Installs the <code>mms</code> binary into
+                  <code>~/.cargo/bin</code>.
+                </p>
+              </div>
+
+              <div class="cli-code-block">
+                <button class="copy-btn" type="button" data-copy-target="cli-install-code">Copy</button>
+                <pre id="cli-install-code">cargo install --locked --git https://github.com/ankojh/MilkMySub.git mms-cli</pre>
+              </div>
+
+              <ul class="cli-highlights">
+                <li>
+                  <span class="cli-bullet" aria-hidden="true">→</span>
+                  <span>
+                    <strong>Live TUI over SSH:</strong> Run <code>tmux new -s mms mms</code> to
+                    keep pre-work scheduling, live tracking, and reminders running on a remote
+                    machine.
+                  </span>
+                </li>
+                <li>
+                  <span class="cli-bullet" aria-hidden="true">→</span>
+                  <span>
+                    <strong>5 keyboard-driven tabs:</strong> <code>1 Overview</code>,
+                    <code>2 Schedule</code>, <code>3 Activity</code>, <code>4 Settings</code>,
+                    <code>5 Queue</code> (plus <code>r</code> refresh, <code>p</code> pause,
+                    <code>?</code> help, <code>q</code> quit).
+                  </span>
+                </li>
+                <li>
+                  <span class="cli-bullet" aria-hidden="true">→</span>
+                  <span>
+                    <strong>Script &amp; status-bar friendly:</strong> Pass <code>--json</code> to
+                    <code>status</code>, <code>providers</code>, <code>schedule</code>,
+                    <code>suggest</code>, and <code>activity</code>. Poll at most once every 5
+                    minutes.
+                  </span>
+                </li>
+                <li>
+                  <span class="cli-bullet" aria-hidden="true">→</span>
+                  <span>
+                    <strong>Clean exit codes:</strong> <code>0</code> success, <code>1</code> error /
+                    lock held by running app, <code>2</code> invalid args or non-TTY,
+                    <code>130</code> Ctrl+C. Respects <code>NO_COLOR=1</code>.
+                  </span>
+                </li>
+              </ul>
+            </div>
+
+            <!-- Interactive Terminal Preview -->
+            <div class="terminal-window">
+              <div class="terminal-chrome">
+                <div class="terminal-dots" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+                <div class="terminal-tabs" role="tablist" aria-label="CLI examples">
+                  <button type="button" role="tab" aria-selected="true" data-term="tui">mms (TUI)</button>
+                  <button type="button" role="tab" aria-selected="false" data-term="status">mms status</button>
+                  <button type="button" role="tab" aria-selected="false" data-term="schedule">mms schedule</button>
+                  <button type="button" role="tab" aria-selected="false" data-term="milk">milk.sh</button>
+                </div>
+              </div>
+
+              <div class="terminal-body" id="terminal-panel" role="tabpanel">
+                <pre id="term-tui"><span class="t-inv"> 1 Overview </span> <span class="t-dim"> 2 Schedule   3 Activity   4 Settings   5 Queue </span>   <span class="t-butter">● LIVE</span>
+
+<span class="t-pink">CODEX</span>  <span class="t-dim">ChatGPT Plus · observed 2m ago</span>
+  5-hour   [██████░░░░░░░░░░░░░░░░░░]  <span class="t-green">25% used</span>  (75% left · resets in 2h 41m)
+  Weekly   [██████████████░░░░░░░░░░]  <span class="t-butter">60% used</span>  (40% left · resets Thu 09:00)
+  Next     Pre-work message at <span class="t-cyan">06:45</span> tomorrow · <span class="t-green">Enabled</span>
+
+<span class="t-pink">CLAUDE CODE</span>  <span class="t-dim">Claude subscription · /usage 1m ago</span>
+  5-hour   [███████████████████░░░░░]  <span class="t-butter">82% used</span>  (18% left · resets in 38m)
+  Weekly   [████████░░░░░░░░░░░░░░░░]  <span class="t-green">34% used</span>  (66% left · resets Mon 00:00)
+
+<span class="t-dim">────────────────────────────────────────────────────────────────────────</span>
+<span class="t-dim">Keys:</span> <span class="t-butter">1-5</span> tabs  <span class="t-butter">r</span> refresh  <span class="t-butter">p</span> pause/resume  <span class="t-butter">d</span> dismiss  <span class="t-butter">?</span> help  <span class="t-butter">q</span> quit</pre>
+
+                <pre id="term-status" hidden><span class="t-dim">$</span> <span class="t-pink">mms connect</span>
+Connected: codex (0.180.0), claude (2.1.358)
+
+<span class="t-dim">$</span> <span class="t-pink">mms status</span>
+codex   Plus         5h: 25% used (resets 12:00)   weekly: 60% used   [Full udder]
+claude  Subscription 5h: 82% used (resets 10:18)   weekly: 34% used   [Last drops]
+
+<span class="t-dim">$</span> <span class="t-pink">mms status codex --json</span>
+{
+  <span class="t-cyan">"provider"</span>: <span class="t-green">"codex"</span>,
+  <span class="t-cyan">"plan"</span>: <span class="t-green">"plus"</span>,
+  <span class="t-cyan">"limits"</span>: [
+    { <span class="t-cyan">"window"</span>: <span class="t-green">"5h"</span>, <span class="t-cyan">"used_percent"</span>: <span class="t-butter">25</span>, <span class="t-cyan">"resets_at"</span>: <span class="t-green">"2026-12-28T12:00:00Z"</span> },
+    { <span class="t-cyan">"window"</span>: <span class="t-green">"weekly"</span>, <span class="t-cyan">"used_percent"</span>: <span class="t-butter">60</span> }
+  ]
+}</pre>
+
+                <pre id="term-schedule" hidden><span class="t-dim">$</span> <span class="t-pink">mms schedule set codex \</span>
+    --start 09:00 --end 18:00 --zone America/Los_Angeles \
+    --days mon-fri --break 12:00-13:00 --active-minutes 180 --reserve 15
+
+<span class="t-dim">$</span> <span class="t-pink">mms schedule preview codex --learn</span>
+Workday:  Mon-Fri 09:00-18:00 (America/Los_Angeles)
+Planned:  Pre-work message at <span class="t-butter">06:45</span> → 5h window resets at <span class="t-green">11:45</span>
+Savings:  <span class="t-green">~1h 15m less mid-day waiting</span> (based on 5 local sessions)
+Status:   Saved (sending OFF until confirmed)
+
+<span class="t-dim">$</span> <span class="t-pink">mms schedule on codex</span>      <span class="t-dim"># Review message &amp; confirm opt-in</span>
+<span class="t-dim">$</span> <span class="t-pink">mms resume</span>                 <span class="t-dim"># Unpause global scheduler</span>
+<span class="t-dim">$</span> <span class="t-pink">mms pause</span>                  <span class="t-dim"># Pause everything anytime</span></pre>
+
+                <pre id="term-milk" hidden><span class="t-dim"># Run one time-boxed prompt on your subscription in an isolated git worktree</span>
+<span class="t-dim"># Automatically strips OPENAI_API_KEY &amp; ANTHROPIC_API_KEY so you stay off metered billing</span>
+
+<span class="t-dim">$</span> <span class="t-pink">scripts/milk.sh codex ~/Projects/app "Add a CSV export and test it"</span>
+
+<span class="t-dim">$</span> <span class="t-pink">scripts/milk.sh claude ~/Projects/app - --minutes 20 &lt; task.md</span>
+
+<span class="t-dim">$</span> <span class="t-pink">scripts/milk.sh opencode ~/Data/sales \</span>
+    "Join the files into all.csv" --model opencode-go/kimi-k3
+
+<span class="t-butter">Note:</span> Runs unattended with a 40-minute default timeout (or --minutes).
+Switch off paid credits / extra usage at your provider first.</pre>
+              </div>
+            </div>
+          </div>
+
+          <!-- Full Command Reference Table -->
+          <div class="cmd-table-wrap">
+            <div class="cmd-table-head">
+              <h3><code>mms</code> Command Reference</h3>
+              <a
+                href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md#use-the-command-line"
+                target="_blank"
+                rel="noopener"
+                style="color: var(--term-pink); font-weight: 700; font-size: 0.92rem"
+              >
+                Full CLI Guide ↗
+              </a>
+            </div>
+            <div class="cmd-table-scroll">
+              <table class="cmd-table">
+                <thead>
+                  <tr>
+                    <th>Command</th>
+                    <th>Example</th>
+                    <th>What it does</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>mms</code></td>
+                    <td><code>mms</code> / <code>tmux new -s mms mms</code></td>
+                    <td>Launch the live 5-tab terminal app with live refreshes, pre-work scheduling, and reminders.</td>
+                  </tr>
+                  <tr>
+                    <td><code>providers</code> <span class="json-badge">--json</span></td>
+                    <td><code>mms providers</code></td>
+                    <td>List Codex, Claude Code, and OpenCode connection status and discovered CLI binaries.</td>
+                  </tr>
+                  <tr>
+                    <td><code>connect</code> / <code>disconnect</code></td>
+                    <td><code>mms connect codex</code></td>
+                    <td>Connect or disconnect a provider without signing out its CLI or erasing local history.</td>
+                  </tr>
+                  <tr>
+                    <td><code>use</code></td>
+                    <td><code>mms use codex /path/to/codex --yes</code></td>
+                    <td>Pin a specific CLI executable path (confirms paths outside known install folders).</td>
+                  </tr>
+                  <tr>
+                    <td><code>status</code> <span class="json-badge">--json</span></td>
+                    <td><code>mms status codex --json</code></td>
+                    <td>Read connected providers and print plans, usage percentages, and reset countdowns.</td>
+                  </tr>
+                  <tr>
+                    <td><code>schedule</code> <span class="json-badge">--json</span></td>
+                    <td><code>mms schedule --message</code></td>
+                    <td>Show global pause state, saved schedules, next planned pre-work messages, and unplanned accounts.</td>
+                  </tr>
+                  <tr>
+                    <td><code>schedule set</code></td>
+                    <td><code>mms schedule set codex --start 09:00 --end 18:00 --reserve 15</code></td>
+                    <td>Create or update work hours, timezone, breaks, active minutes, reserve, and reminders.</td>
+                  </tr>
+                  <tr>
+                    <td><code>schedule preview</code> <span class="json-badge">--json</span></td>
+                    <td><code>mms schedule preview codex --learn</code></td>
+                    <td>Dry-run workdays, calculated resets, waiting savings, and local history estimates.</td>
+                  </tr>
+                  <tr>
+                    <td><code>schedule on</code> / <code>off</code></td>
+                    <td><code>mms schedule on claude</code> · <code>mms schedule off --all</code></td>
+                    <td>Review and enable a saved pre-work schedule in the terminal, or switch automatic sending off.</td>
+                  </tr>
+                  <tr>
+                    <td><code>schedule skip</code> / <code>unskip</code></td>
+                    <td><code>mms schedule skip codex</code></td>
+                    <td>Skip or restore the next planned pre-work message for a single workday.</td>
+                  </tr>
+                  <tr>
+                    <td><code>pause</code> / <code>resume</code></td>
+                    <td><code>mms pause</code> · <code>mms resume</code></td>
+                    <td>Pause or resume scheduling globally across all subscriptions (shared with desktop app).</td>
+                  </tr>
+                  <tr>
+                    <td><code>suggest</code> <span class="json-badge">--json</span></td>
+                    <td><code>mms suggest</code></td>
+                    <td>Recommend another connected subscription with confirmed capacity when a limit runs dry.</td>
+                  </tr>
+                  <tr>
+                    <td><code>activity</code> <span class="json-badge">--json</span></td>
+                    <td><code>mms activity --provider codex --limit 10</code></td>
+                    <td>Inspect recorded requests and blocked-start reasons with provider, outcome, and date filters.</td>
+                  </tr>
+                  <tr>
+                    <td><code>history</code></td>
+                    <td><code>mms history keep 14</code> · <code>mms history clear</code></td>
+                    <td>View, shorten, disable (<code>0</code>), or clear local usage history readings.</td>
+                  </tr>
+                  <tr>
+                    <td><code>report</code></td>
+                    <td><code>mms report --output diagnostics.txt</code></td>
+                    <td>Generate a scrubbed diagnostics report without personal data or raw credentials.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PRIVACY & SAFETY -->
+      <section class="section" id="privacy">
+        <div class="container">
+          <div class="section-head">
+            <div class="eyebrow">Safety &amp; Privacy</div>
+            <h2>Built to respect your machine and your subscriptions.</h2>
+            <p>
+              MilkMySub is engineered defensively from the ground up. Every check is transparent,
+              every run is tightly scoped, and all your data stays local.
+            </p>
+          </div>
+
+          <div class="grid-2">
+            <article class="card safety-card">
+              <div class="safety-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </div>
+              <h3>Zero credentials stored</h3>
+              <p>
+                Reuses your existing local CLI sign-ins. MilkMySub never asks for a password, token,
+                or API key, and strips <code>OPENAI_API_KEY</code> and <code>ANTHROPIC_API_KEY</code>
+                from spawned CLI environments so requests stay off metered billing.
+              </p>
+            </article>
+
+            <article class="card safety-card">
+              <div class="safety-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="m9 12 2 2 4-4" />
+                </svg>
+              </div>
+              <h3>Opt-in, single-shot &amp; fail-safe</h3>
+              <p>
+                Scheduling starts paused by default. Automatic pre-work starts require explicit
+                confirmation of the exact message and first start time, re-verify fresh limits and
+                reserves right before dispatch, and never retry an uncertain send.
+              </p>
+            </article>
+
+            <article class="card safety-card">
+              <div class="safety-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <ellipse cx="12" cy="5" rx="9" ry="3" />
+                  <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" />
+                  <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3" />
+                </svg>
+              </div>
+              <h3>100% local SQLite, zero telemetry</h3>
+              <p>
+                No MilkMySub account, no analytics, and no remote server. Your schedules, usage
+                readings, and activity ledger live strictly on your machine, and diagnostics reports
+                are saved only when and where you choose.
+              </p>
+            </article>
+
+            <article class="card safety-card">
+              <div class="safety-icon" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+              </div>
+              <h3>Hardened CLI execution</h3>
+              <p>
+                No shell is ever invoked. MilkMySub resolves symlinks, refuses executables in
+                world-writable or project folders, enforces strict deadlines and output caps, and
+                tears down process trees cleanly on cancel or quit.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLOSING CTA -->
+      <section class="section" style="padding-top: 0">
+        <div class="container">
+          <div class="card card-raised closing-cta">
+            <h2>Ready to start your 5-hour clock before work?</h2>
+            <p>
+              Fire up <code>mms</code> in your terminal, and please drop a
+              star on GitHub if MilkMySub helps you get more out of your AI subscriptions!
+            </p>
+            <div class="hero-ctas">
+              <a
+                class="btn btn-butter"
+                href="https://github.com/ankojh/MilkMySub"
+                target="_blank"
+                rel="noopener"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M12 2.5 14.94 8.46 21.5 9.41 16.75 14.04 17.87 20.57 12 17.48 6.13 20.57 7.25 14.04 2.5 9.41 9.06 8.46 12 2.5Z" />
+                </svg>
+                Star MilkMySub on GitHub ↗
+              </a>
+              <a class="btn btn-secondary" href="#download">Get the CLI</a>
+              <a class="btn btn-secondary" href="#cli">Build with Cargo</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="site-footer">
+      <div class="container">
+        <div class="footer-inner">
+          <a class="brand" href="#top">
+            <span class="brand-mark">
+              <img src="./assets/icon.svg" alt="" width="40" height="40" />
+            </span>
+            <span class="brand-name">MilkMySub</span>
+          </a>
+
+          <div class="footer-links">
+            <a href="https://github.com/ankojh/MilkMySub" target="_blank" rel="noopener">★ Star on GitHub</a>
+            <a href="https://github.com/ankojh/MilkMySub/releases" target="_blank" rel="noopener">Releases</a>
+            <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/user-guide.md" target="_blank" rel="noopener">User Guide</a>
+            <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/providers/README.md" target="_blank" rel="noopener">Provider Matrix</a>
+            <a href="https://github.com/ankojh/MilkMySub/blob/main/docs/architecture.md" target="_blank" rel="noopener">Architecture</a>
+            <a href="https://ankojh.com" target="_blank" rel="noopener">ankojh.com</a>
+          </div>
+        </div>
+
+        <p class="footer-note">
+          MilkMySub is an independent open-source project by
+          <a href="https://ankojh.com" target="_blank" rel="noopener">ankojh</a>. Not affiliated
+          with OpenAI, Anthropic, or OpenCode. Check your provider's terms and disable paid extra
+          usage before enabling scheduled starts.
+        </p>
+      </div>
+    </footer>
+
+    <script src="./app.js?v=cli2" defer></script>
+  </body>
+</html>
